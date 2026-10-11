@@ -19,10 +19,13 @@ import org.openmrs.security.OpenmrsAuthenticationToken;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.context.request.RequestContextHolder;
 
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * Proves {@link OpenmrsSecurityContextFilter} still correctly bridges the
@@ -64,6 +67,23 @@ class OpenmrsSecurityContextFilterTest {
 		// after the filter returns, the thread must be clean again (same finally-block guarantee
 		// Context.clearUserContext() has always provided)
 		assertNull(SecurityContextHolder.getContext().getAuthentication());
+	}
+
+	@Test
+	void aRequestWhoseSessionHasEnded_shouldNotStayBoundToTheThread() {
+		MockHttpServletRequest request = new MockHttpServletRequest();
+		request.setSession(new MockHttpSession() {
+
+			@Override
+			public Object getAttribute(String name) {
+				throw new IllegalStateException("ended by another request");
+			}
+		});
+
+		assertThrows(IllegalStateException.class, () -> new OpenmrsSecurityContextFilter().doFilter(request,
+		    new MockHttpServletResponse(), new MockFilterChain()));
+
+		assertNull(RequestContextHolder.getRequestAttributes());
 	}
 
 	private static final class CapturingServlet extends GenericServlet {

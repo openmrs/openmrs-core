@@ -77,6 +77,23 @@ class WebXmlTest {
 	}
 
 	/**
+	 * The Spring Session filter must wrap every request before CookieClearingFilter: with distributed
+	 * sessions on, CookieClearingFilter otherwise sees the container's empty session and clears the
+	 * Spring Session cookie, logging the user out on, for example, every REST delete.
+	 */
+	@Test
+	void springSessionRepositoryFilter_shouldFilterEveryRequestBeforeCookieClearingFilter() {
+		int springSession = firstMapping(mapping -> values(mapping, "filter-name").contains("springSessionRepositoryFilter")
+		        && values(mapping, "url-pattern").contains("/*") && appliesToRequests(mapping));
+		int cookieClearing = firstMapping(mapping -> values(mapping, "filter-name").contains("CookieClearingFilter"));
+
+		assertNotEquals(-1, springSession, "no <filter-mapping> sends every request to springSessionRepositoryFilter");
+		assertNotEquals(-1, cookieClearing, "no <filter-mapping> names CookieClearingFilter");
+		assertTrue(springSession < cookieClearing,
+		    "springSessionRepositoryFilter's <filter-mapping> comes after CookieClearingFilter's");
+	}
+
+	/**
 	 * @return whether the mapping applies to a request as the container received it, which is all a
 	 *         mapping without a {@code <dispatcher>} applies to
 	 */
