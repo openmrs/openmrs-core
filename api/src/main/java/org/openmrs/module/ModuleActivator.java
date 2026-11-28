@@ -59,7 +59,9 @@ public interface ModuleActivator {
 	/**
 	 * Called before Liquibase runs, but only if core or this module version changed.
 	 *
-	 * @param previousCoreVersion previous core version or <code>null</code> if first install
+	 * @param previousCoreVersion previous core version, as saved in the core.version global property
+	 *            (the version followed by the commit of the build, e.g. 2.9.0-5c0f16, or the version
+	 *            alone if saved by an older build), or <code>null</code> if first install
 	 * @param previousModuleVersion previous module version or <code>null</code> if first install
 	 * @since 2.9.0
 	 */
@@ -69,7 +71,9 @@ public interface ModuleActivator {
 	/**
 	 * Called after Liquibase runs, but only if core or this module version changed.
 	 *
-	 * @param previousCoreVersion previous core version or <code>null</code> if first install
+	 * @param previousCoreVersion previous core version, as saved in the core.version global property
+	 *            (the version followed by the commit of the build, e.g. 2.9.0-5c0f16, or the version
+	 *            alone if saved by an older build), or <code>null</code> if first install
 	 * @param previousModuleVersion previous module version or <code>null</code> if first install
 	 * @since 2.9.0
 	 */

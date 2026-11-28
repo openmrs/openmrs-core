@@ -276,8 +276,9 @@ public class DatabaseUpdater {
 	}
 
 	/**
-	 * Determine if Liquibase updates are required. If OpenMRS Core version did not change, then do not
-	 * run any checks unless <b>optimized.startup</b> runtime property is set to <b>false</b>.
+	 * Determine if Liquibase updates are required. If the stored core.version names this build of
+	 * OpenMRS Core (see {@link OpenmrsConstants#isCoreVersionChanged(String)}), then do not run any
+	 * checks unless <b>optimized.startup</b> runtime property is set to <b>false</b>.
 	 *
 	 * @return true/false whether database updates are required
 	 * @throws Exception when an exception is raised while processing Liquibase changelog files

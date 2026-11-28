@@ -49,8 +49,6 @@ public class OpenmrsConstantsCoreVersionTest {
 
 	private static final String CONSTANTS_CLASS = "org/openmrs/util/OpenmrsConstants.class";
 
-	private static final String OPENMRS_PROPERTIES = "org/openmrs/api/openmrs.properties";
-
 	@TempDir
 	Path tempDir;
 
@@ -80,8 +78,8 @@ public class OpenmrsConstantsCoreVersionTest {
 	}
 
 	/**
-	 * @return a jar holding OpenmrsConstants and openmrs.properties, with the org/openmrs/util/
-	 *         manifest section api/pom.xml writes
+	 * @return a jar holding OpenmrsConstants, with the org/openmrs/util/ manifest section api/pom.xml
+	 *         writes
 	 */
 	private URL packagedApiJar(String specificationVersion) throws IOException {
 		Manifest manifest = new Manifest();
@@ -93,20 +91,18 @@ public class OpenmrsConstantsCoreVersionTest {
 
 		Path jar = tempDir.resolve("openmrs-api.jar");
 		try (OutputStream out = Files.newOutputStream(jar); JarOutputStream jarOut = new JarOutputStream(out, manifest)) {
-			for (String entry : new String[] { CONSTANTS_CLASS, OPENMRS_PROPERTIES }) {
-				jarOut.putNextEntry(new JarEntry(entry));
-				try (InputStream in = getClass().getClassLoader().getResourceAsStream(entry)) {
-					IOUtils.copy(in, jarOut);
-				}
-				jarOut.closeEntry();
+			jarOut.putNextEntry(new JarEntry(CONSTANTS_CLASS));
+			try (InputStream in = getClass().getClassLoader().getResourceAsStream(CONSTANTS_CLASS)) {
+				IOUtils.copy(in, jarOut);
 			}
+			jarOut.closeEntry();
 		}
 		return jar.toUri().toURL();
 	}
 
 	/**
-	 * Loads OpenmrsConstants and openmrs.properties from the jar and everything else from the test
-	 * class path.
+	 * Loads OpenmrsConstants from the jar and everything else, openmrs.properties included, from the
+	 * test class path.
 	 */
 	private static class ChildFirstLoader extends URLClassLoader {
 
@@ -126,12 +122,6 @@ public class OpenmrsConstantsCoreVersionTest {
 				}
 				return super.loadClass(name, resolve);
 			}
-		}
-
-		@Override
-		public URL getResource(String name) {
-			URL url = findResource(name);
-			return url != null ? url : super.getResource(name);
 		}
 	}
 }

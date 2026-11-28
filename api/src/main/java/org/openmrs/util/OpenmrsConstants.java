@@ -85,7 +85,9 @@ public final class OpenmrsConstants {
 	 * This holds the short version of this build of openmrs, including the commit it was built from,
 	 * e.g. 2.9.0-5c0f16. Unlike {@link #OPENMRS_VERSION_SHORT}, which a packaged war reads from the
 	 * numeric-only Specification-Version of its manifest, it tells apart builds of the same SNAPSHOT
-	 * version made from different commits. It is saved as the core.version global property.
+	 * version made from different commits. It does not tell apart builds made without git, which all
+	 * end in -0, nor builds of one commit with uncommitted changes. It is saved as the core.version
+	 * global property.
 	 *
 	 * @since 3.0.0
 	 */
@@ -115,8 +117,8 @@ public final class OpenmrsConstants {
 	}
 
 	/**
-	 * @return build version without alpha characters (eg: 1.10.0.24858) defined in MANIFEST.MF
-	 *         (specification-Version)
+	 * @return the short version followed by the commit of the build (eg: 2.9.0-5c0f16) defined in
+	 *         openmrs.properties
 	 * @see #OPENMRS_VERSION_SHORT
 	 * @see #OPENMRS_VERSION
 	 */
