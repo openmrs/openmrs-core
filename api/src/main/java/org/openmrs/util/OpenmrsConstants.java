@@ -89,7 +89,7 @@ public final class OpenmrsConstants {
 	 * end in -0, nor builds of one commit with uncommitted changes. It is saved as the core.version
 	 * global property.
 	 *
-	 * @since 3.0.0
+	 * @since 2.9.0, 3.0.0
 	 */
 	public static final String OPENMRS_VERSION_BUILD = getBuildVersionShort() != null ? getBuildVersionShort()
 	        : OPENMRS_VERSION_SHORT;
@@ -100,7 +100,7 @@ public final class OpenmrsConstants {
 	 *
 	 * @param storedCoreVersion the core.version global property, or null if none is saved
 	 * @return true if storedCoreVersion is not {@link #OPENMRS_VERSION_BUILD}
-	 * @since 3.0.0
+	 * @since 2.9.0, 3.0.0
 	 */
 	public static boolean isCoreVersionChanged(String storedCoreVersion) {
 		return !Objects.equals(storedCoreVersion, OPENMRS_VERSION_BUILD);
