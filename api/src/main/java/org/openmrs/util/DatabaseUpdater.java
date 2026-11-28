@@ -32,7 +32,6 @@ import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Properties;
 import java.util.Set;
 
@@ -296,10 +295,9 @@ public class DatabaseUpdater {
 				}
 			}
 		}
-		String currentCoreVersion = OpenmrsConstants.OPENMRS_VERSION_SHORT;
 		boolean optimizedStartup = Context.isOptimizedStartup();
 
-		if (optimizedStartup && Objects.equals(storedCoreVersion, currentCoreVersion)) {
+		if (optimizedStartup && !OpenmrsConstants.isCoreVersionChanged(storedCoreVersion)) {
 			log.info("No core version changed. Skipping database updates.");
 			return false;
 		}

@@ -18,6 +18,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Properties;
 
 import org.apache.commons.io.IOUtils;
@@ -79,6 +80,29 @@ public final class OpenmrsConstants {
 	public static final String OPENMRS_VERSION_SHORT = THIS_PACKAGE.getSpecificationVersion() != null
 	        ? THIS_PACKAGE.getSpecificationVersion()
 	        : (getBuildVersionShort() != null ? getBuildVersionShort() : getVersion());
+
+	/**
+	 * This holds the short version of this build of openmrs, including the commit it was built from,
+	 * e.g. 2.9.0-5c0f16. Unlike {@link #OPENMRS_VERSION_SHORT}, which a packaged war reads from the
+	 * numeric-only Specification-Version of its manifest, it tells apart builds of the same SNAPSHOT
+	 * version made from different commits. It is saved as the core.version global property.
+	 *
+	 * @since 3.0.0
+	 */
+	public static final String OPENMRS_VERSION_BUILD = getBuildVersionShort() != null ? getBuildVersionShort()
+	        : OPENMRS_VERSION_SHORT;
+
+	/**
+	 * Tells whether the core version saved at the last startup names a different build than this one,
+	 * in which case startup has to look for database updates and run the setup on version change.
+	 *
+	 * @param storedCoreVersion the core.version global property, or null if none is saved
+	 * @return true if storedCoreVersion is not {@link #OPENMRS_VERSION_BUILD}
+	 * @since 3.0.0
+	 */
+	public static boolean isCoreVersionChanged(String storedCoreVersion) {
+		return !Objects.equals(storedCoreVersion, OPENMRS_VERSION_BUILD);
+	}
 
 	/**
 	 * @return build version with alpha characters (eg:1.10.0 SNAPSHOT Build 24858) defined in
