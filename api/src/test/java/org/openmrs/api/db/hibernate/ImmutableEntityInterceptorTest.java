@@ -201,6 +201,8 @@ public class ImmutableEntityInterceptorTest extends BaseContextSensitiveTest {
 			    new Object[] { new Person(999) }, new Object[] { new Person(2) }, propertyNames, null));
 			assertThrows(UnchangeableObjectException.class, () -> interceptor.onFlushDirty(obs, null,
 			    new Object[] { new Person(2) }, new Object[] { new Person(7) }, propertyNames, null));
+			assertThrows(UnchangeableObjectException.class, () -> interceptor.onFlushDirty(obs, null,
+			    new Object[] { new Person(7) }, new Object[] { new Person(999) }, propertyNames, null));
 		} finally {
 			ImmutableEntityInterceptor.removePatientMergeForThread();
 		}
