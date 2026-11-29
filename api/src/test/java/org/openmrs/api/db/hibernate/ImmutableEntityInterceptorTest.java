@@ -26,6 +26,7 @@ import org.openmrs.util.DateUtil;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.core.Is.is;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
@@ -132,7 +133,8 @@ public class ImmutableEntityInterceptorTest extends BaseContextSensitiveTest {
 		Object[] previousState = new Object[] { "old", true };
 		Object[] currentState = new Object[] { "new", true };
 		ImmutableEntityInterceptor interceptor = new SomeImmutableEntityInterceptor(true);
-		interceptor.onFlushDirty(new Order(), null, currentState, previousState, propertyNames, null);
+		assertDoesNotThrow(
+		    () -> interceptor.onFlushDirty(new Order(), null, currentState, previousState, propertyNames, null));
 	}
 
 	/**
@@ -144,8 +146,8 @@ public class ImmutableEntityInterceptorTest extends BaseContextSensitiveTest {
 		String[] propertyNames = new String[] { "name", "retired" };
 		Object[] previousState = new Object[] { "old", true };
 		Object[] currentState = new Object[] { "new", true };
-		new SomeImmutableMetadataInterceptor().onFlushDirty(new Location(), null, currentState, previousState, propertyNames,
-		    null);
+		assertDoesNotThrow(() -> new SomeImmutableMetadataInterceptor().onFlushDirty(new Location(), null, currentState,
+		    previousState, propertyNames, null));
 	}
 
 	/**
@@ -283,8 +285,8 @@ public class ImmutableEntityInterceptorTest extends BaseContextSensitiveTest {
 		String[] propertyNames = new String[] { SomeImmutableEntityInterceptor.IMMUTABLE_FIELD_NAME };
 		Object[] previousState = new Object[] { stored };
 		Object[] currentState = new Object[] { DateUtil.truncateToSeconds(stored) };
-		new SomeImmutableEntityInterceptor().onFlushDirty(new Order(), null, currentState, previousState, propertyNames,
-		    null);
+		assertDoesNotThrow(() -> new SomeImmutableEntityInterceptor().onFlushDirty(new Order(), null, currentState,
+		    previousState, propertyNames, null));
 	}
 
 	/**
@@ -297,8 +299,8 @@ public class ImmutableEntityInterceptorTest extends BaseContextSensitiveTest {
 		String[] propertyNames = new String[] { SomeImmutableEntityInterceptor.IMMUTABLE_FIELD_NAME };
 		Object[] previousState = new Object[] { stored };
 		Object[] currentState = new Object[] { DateUtil.truncateToSeconds(stored) };
-		new SomeImmutableEntityInterceptor().onFlushDirty(new Order(), null, currentState, previousState, propertyNames,
-		    null);
+		assertDoesNotThrow(() -> new SomeImmutableEntityInterceptor().onFlushDirty(new Order(), null, currentState,
+		    previousState, propertyNames, null));
 	}
 
 	/**
