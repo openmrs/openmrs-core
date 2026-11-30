@@ -147,7 +147,7 @@ public class GZIPResponseWrapper extends HttpServletResponseWrapper {
 	 */
 	@Override
 	public void sendError(int error, String message) throws IOException {
-		if (isIncluded()) {
+		if (isIncluded() || origResponse.isCommitted()) {
 			super.sendError(error, message);
 			return;
 		}
@@ -164,7 +164,7 @@ public class GZIPResponseWrapper extends HttpServletResponseWrapper {
 	 */
 	@Override
 	public void sendError(int error) throws IOException {
-		if (isIncluded()) {
+		if (isIncluded() || origResponse.isCommitted()) {
 			super.sendError(error);
 			return;
 		}

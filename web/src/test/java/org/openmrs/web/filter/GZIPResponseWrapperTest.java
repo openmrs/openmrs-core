@@ -16,6 +16,7 @@ import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.nullValue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import javax.servlet.DispatcherType;
 import javax.servlet.http.Cookie;
@@ -357,6 +358,40 @@ class GZIPResponseWrapperTest {
 	}
 	
 	@Test
+	void shouldFinishTheCompressedBodyWhenSendErrorIsCalledAfterTheResponseIsCommitted() throws Exception {
+		MockHttpServletRequest request = new MockHttpServletRequest();
+		MockHttpServletResponse response = new MockHttpServletResponse();
+		// commit as soon as anything reaches the response, as a container does once its buffer fills
+		response.setBufferSize(1);
+		GZIPResponseWrapper wrapper = new GZIPResponseWrapper(request, response);
+		
+		wrapper.getOutputStream().write(LARGE_BODY);
+		wrapper.flushBuffer();
+		// Spring's DefaultHandlerExceptionResolver catches this and carries on
+		assertThrows(IllegalStateException.class,
+		    () -> wrapper.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR));
+		wrapper.finishResponse();
+		
+		assertThat(gunzip(response.getContentAsByteArray()), equalTo(LARGE_BODY));
+	}
+	
+	@Test
+	void shouldFinishTheCompressedBodyWhenSendErrorWithAMessageIsCalledAfterTheResponseIsCommitted() throws Exception {
+		MockHttpServletRequest request = new MockHttpServletRequest();
+		MockHttpServletResponse response = new MockHttpServletResponse();
+		response.setBufferSize(1);
+		GZIPResponseWrapper wrapper = new GZIPResponseWrapper(request, response);
+		
+		wrapper.getOutputStream().write(LARGE_BODY);
+		wrapper.flushBuffer();
+		assertThrows(IllegalStateException.class,
+		    () -> wrapper.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR, "boom"));
+		wrapper.finishResponse();
+		
+		assertThat(gunzip(response.getContentAsByteArray()), equalTo(LARGE_BODY));
+	}
+	
+	@Test
 	void shouldKeepCookiesWhenSendErrorAbandonsAStreamingResponse() throws Exception {
 		MockHttpServletRequest request = new MockHttpServletRequest();
 		MockHttpServletResponse response = new MockHttpServletResponse();
@@ -423,6 +458,22 @@ class GZIPResponseWrapperTest {
 		GZIPResponseWrapper wrapper = new GZIPResponseWrapper(request, response);
 		
 		wrapper.getOutputStream().write(LARGE_BODY);
+		wrapper.resetBuffer();
+		wrapper.getOutputStream().write(SMALL_BODY);
+		wrapper.finishResponse();
+		
+		assertThat(response.getHeader("Content-Encoding"), is("gzip"));
+		assertThat(gunzip(response.getContentAsByteArray()), equalTo(SMALL_BODY));
+	}
+	
+	@Test
+	void shouldKeepCompressingTheReplacementWhenResetBufferIsCalledTwiceAfterStreaming() throws Exception {
+		MockHttpServletRequest request = new MockHttpServletRequest();
+		MockHttpServletResponse response = new MockHttpServletResponse();
+		GZIPResponseWrapper wrapper = new GZIPResponseWrapper(request, response);
+		
+		wrapper.getOutputStream().write(LARGE_BODY);
+		wrapper.resetBuffer();
 		wrapper.resetBuffer();
 		wrapper.getOutputStream().write(SMALL_BODY);
 		wrapper.finishResponse();

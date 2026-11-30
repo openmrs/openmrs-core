@@ -271,7 +271,7 @@ public class GZIPResponseStream extends ServletOutputStream {
 			forceCompression = keepCompressionHeader;
 		} else if (bufferedOutput instanceof ByteArrayOutputStream) {
 			((ByteArrayOutputStream) bufferedOutput).reset();
-			forceCompression = false;
+			forceCompression = forceCompression && keepCompressionHeader;
 		}
 	}
 	
