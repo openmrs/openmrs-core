@@ -578,9 +578,18 @@ public final class OpenmrsConstants {
 	public static final String AUTO_CLOSE_VISITS_TASK_NAME = "Auto Close Visits Task";
 	
 	public static final String GP_ALLOWED_FAILED_LOGINS_BEFORE_LOCKOUT = "security.allowedFailedLoginsBeforeLockout";
-
+	
 	public static final String GP_UNLOCK_ACCOUNT_WAITING_TIME  = "security.unlockAccountWaitingTime";
 	
+	/**
+	 * Global property name for the maximum number of seconds a login attempt is refused after
+	 * consecutive failed logins. A value of 0 disables the back-off.
+	 *
+	 * @since 3.0.0, 2.9.0
+	 */
+	public static final String GP_MAX_FAILED_LOGIN_BACKOFF_TIME = "security.maxFailedLoginBackoffTime";
+	
+
 	/**
 	 * @since 1.9.9, 1.10.2, 1.11
 	 */
@@ -1008,6 +1017,9 @@ public final class OpenmrsConstants {
 		props.add(new GlobalProperty(GP_UNLOCK_ACCOUNT_WAITING_TIME, "5",
 			"Waiting time for account to get automatically unlocked after getting locked due to multiple invalid login tries"));
 
+		props.add(new GlobalProperty(GP_MAX_FAILED_LOGIN_BACKOFF_TIME, "8",
+		        "Maximum number of seconds a login attempt is refused after consecutive failed logins. Set to 0 to disable the back-off"));
+
 		props.add(new GlobalProperty(GP_DEFAULT_CONCEPT_MAP_TYPE, "NARROWER-THAN",
 		        "Default concept map type which is used when no other is set"));
 		
@@ -1226,9 +1238,20 @@ public final class OpenmrsConstants {
 	 * @since 3.0.0, 2.9.0
 	 */
 	public static final String USER_SECURITY_STATE_LOCKOUT_TIMESTAMP = "core.lockoutTimestamp";
-
+	
+	/**
+	 * Key of the {@link org.openmrs.api.UserService#getSecurityState security state} entry that stores
+	 * the time, in milliseconds since the epoch, before which login attempts are refused after
+	 * consecutive failures; cleared on a successful login, on an unlock, when a lockout expires and
+	 * when the password is changed
+	 *
+	 * @since 3.0.0, 2.9.0
+	 */
+	public static final String USER_SECURITY_STATE_LOGIN_BACKOFF_TIMESTAMP = "core.loginBackoffTimestamp";
+	
 	/**
 	 * A user property name. The value should be a comma-separated ordered list of fully qualified
+
 	 * locales within which the user is a proficient speaker. The list should be ordered from the
 	 * most to the least proficiency. Example:
 	 * <code>proficientLocales = en_US, en_GB, en, fr_RW</code>
