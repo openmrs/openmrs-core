@@ -55,6 +55,7 @@ import org.openmrs.patient.impl.LuhnIdentifierValidator;
 import org.openmrs.util.LocaleUtility;
 import org.openmrs.util.OpenmrsConstants;
 import org.openmrs.util.OpenmrsUtil;
+import org.openmrs.util.PasswordUtil;
 import org.openmrs.util.PrivilegeConstants;
 import org.openmrs.util.RoleConstants;
 import org.openmrs.util.Security;
@@ -230,7 +231,7 @@ public class UserServiceImpl extends BaseOpenmrsService implements UserService, 
 		}
 
 		// TODO Check required fields for user!!
-		OpenmrsUtil.validatePassword(user.getUsername(), password, user.getSystemId());
+		PasswordUtil.validatePassword(user.getUsername(), password, user.getSystemId());
 
 		return daoSaveUser(user, password);
 	}
@@ -1091,7 +1092,7 @@ public class UserServiceImpl extends BaseOpenmrsService implements UserService, 
 	}
 
 	private void updatePassword(User user, String newPassword) {
-		OpenmrsUtil.validatePassword(user.getUsername(), newPassword, user.getSystemId());
+		PasswordUtil.validatePassword(user.getUsername(), newPassword, user.getSystemId());
 		daoChangePassword(user, newPassword);
 	}
 

@@ -165,167 +165,167 @@ public class OpenmrsUtilTest extends BaseContextSensitiveTest {
 	}
 
 	/**
-	 * @see OpenmrsUtil#validatePassword(String,String,String)
+	 * @see PasswordUtil#validatePassword(String, String, String)
 	 */
 	@Test
 	public void validatePassword_shouldFailWithDigitOnlyPasswordByDefault() {
 		assertThrows(InvalidCharactersPasswordException.class,
-		    () -> OpenmrsUtil.validatePassword("admin", "12345678", "1-8"));
+		    () -> PasswordUtil.validatePassword("admin", "12345678", "1-8"));
 	}
 
 	/**
-	 * @see OpenmrsUtil#validatePassword(String,String,String)
+	 * @see PasswordUtil#validatePassword(String, String, String)
 	 */
 	@Test
 	public void validatePassword_shouldFailWithDigitOnlyPasswordIfNotAllowed() {
 		TestUtil.saveGlobalProperty(OpenmrsConstants.GP_PASSWORD_REQUIRES_NON_DIGIT, "true");
 		assertThrows(InvalidCharactersPasswordException.class,
-		    () -> OpenmrsUtil.validatePassword("admin", "12345678", "1-8"));
+		    () -> PasswordUtil.validatePassword("admin", "12345678", "1-8"));
 	}
 
 	/**
-	 * @see OpenmrsUtil#validatePassword(String,String,String)
+	 * @see PasswordUtil#validatePassword(String, String, String)
 	 */
 	@Test
 	public void validatePassword_shouldPassWithDigitOnlyPasswordIfAllowed() {
 		TestUtil.saveGlobalProperty(OpenmrsConstants.GP_PASSWORD_REQUIRES_NON_DIGIT, "false");
 		TestUtil.saveGlobalProperty(OpenmrsConstants.GP_PASSWORD_REQUIRES_UPPER_AND_LOWER_CASE, "false");
-		assertDoesNotThrow(() -> OpenmrsUtil.validatePassword("admin", "12345678", "1-8"));
+		assertDoesNotThrow(() -> PasswordUtil.validatePassword("admin", "12345678", "1-8"));
 	}
 
 	/**
-	 * @see OpenmrsUtil#validatePassword(String,String,String)
+	 * @see PasswordUtil#validatePassword(String, String, String)
 	 */
 	@Test
 	public void validatePassword_shouldFailWithCharOnlyPasswordByDefault() {
 		assertThrows(InvalidCharactersPasswordException.class,
-		    () -> OpenmrsUtil.validatePassword("admin", "testonly", "1-8"));
+		    () -> PasswordUtil.validatePassword("admin", "testonly", "1-8"));
 	}
 
 	/**
-	 * @see OpenmrsUtil#validatePassword(String,String,String)
+	 * @see PasswordUtil#validatePassword(String, String, String)
 	 */
 	@Test
 	public void validatePassword_shouldFailWithCharOnlyPasswordIfNotAllowed() {
 		TestUtil.saveGlobalProperty(OpenmrsConstants.GP_PASSWORD_REQUIRES_DIGIT, "true");
 		assertThrows(InvalidCharactersPasswordException.class,
-		    () -> OpenmrsUtil.validatePassword("admin", "testonly", "1-8"));
+		    () -> PasswordUtil.validatePassword("admin", "testonly", "1-8"));
 	}
 
 	/**
-	 * @see OpenmrsUtil#validatePassword(String,String,String)
+	 * @see PasswordUtil#validatePassword(String, String, String)
 	 */
 	@Test
 	public void validatePassword_shouldPassWithCharOnlyPasswordIfAllowed() {
 		TestUtil.saveGlobalProperty(OpenmrsConstants.GP_PASSWORD_REQUIRES_DIGIT, "false");
 		TestUtil.saveGlobalProperty(OpenmrsConstants.GP_PASSWORD_REQUIRES_UPPER_AND_LOWER_CASE, "false");
-		assertDoesNotThrow(() -> OpenmrsUtil.validatePassword("admin", "testonly", "1-8"));
+		assertDoesNotThrow(() -> PasswordUtil.validatePassword("admin", "testonly", "1-8"));
 	}
 
 	/**
-	 * @see OpenmrsUtil#validatePassword(String,String,String)
+	 * @see PasswordUtil#validatePassword(String, String, String)
 	 */
 	@Test
 	public void validatePassword_shouldFailWithoutUpperAndLowerCasePasswordByDefault() {
 		assertThrows(InvalidCharactersPasswordException.class,
-		    () -> OpenmrsUtil.validatePassword("admin", "test0nl1", "1-8"));
+		    () -> PasswordUtil.validatePassword("admin", "test0nl1", "1-8"));
 	}
 
 	/**
-	 * @see OpenmrsUtil#validatePassword(String,String,String)
+	 * @see PasswordUtil#validatePassword(String, String, String)
 	 */
 	@Test
 	public void validatePassword_shouldFailWithoutUpperAndLowerCasePasswordIfNotAllowed() {
 		TestUtil.saveGlobalProperty(OpenmrsConstants.GP_PASSWORD_REQUIRES_UPPER_AND_LOWER_CASE, "true");
 		assertThrows(InvalidCharactersPasswordException.class,
-		    () -> OpenmrsUtil.validatePassword("admin", "test0nl1", "1-8"));
+		    () -> PasswordUtil.validatePassword("admin", "test0nl1", "1-8"));
 	}
 
 	/**
-	 * @see OpenmrsUtil#validatePassword(String,String,String)
+	 * @see PasswordUtil#validatePassword(String, String, String)
 	 */
 	@Test
 	public void validatePassword_shouldPassWithoutUpperAndLowerCasePasswordIfAllowed() {
 		TestUtil.saveGlobalProperty(OpenmrsConstants.GP_PASSWORD_REQUIRES_UPPER_AND_LOWER_CASE, "false");
-		assertDoesNotThrow(() -> OpenmrsUtil.validatePassword("admin", "test0nl1", "1-8"));
+		assertDoesNotThrow(() -> PasswordUtil.validatePassword("admin", "test0nl1", "1-8"));
 	}
 
 	/**
-	 * @see OpenmrsUtil#validatePassword(String,String,String)
+	 * @see PasswordUtil#validatePassword(String, String, String)
 	 */
 	@Test
 	public void validatePassword_shouldFailWithPasswordEqualsToUserNameByDefault() {
-		assertThrows(WeakPasswordException.class, () -> OpenmrsUtil.validatePassword("Admin1234", "Admin1234", "1-8"));
+		assertThrows(WeakPasswordException.class, () -> PasswordUtil.validatePassword("Admin1234", "Admin1234", "1-8"));
 	}
 
 	/**
-	 * @see OpenmrsUtil#validatePassword(String,String,String)
+	 * @see PasswordUtil#validatePassword(String, String, String)
 	 */
 	@Test
 	public void validatePassword_shouldFailWithPasswordEqualsToUserNameIfNotAllowed() {
 		TestUtil.saveGlobalProperty(OpenmrsConstants.GP_PASSWORD_CANNOT_MATCH_USERNAME_OR_SYSTEMID, "true");
-		assertThrows(WeakPasswordException.class, () -> OpenmrsUtil.validatePassword("Admin1234", "Admin1234", "1-8"));
+		assertThrows(WeakPasswordException.class, () -> PasswordUtil.validatePassword("Admin1234", "Admin1234", "1-8"));
 	}
 
 	/**
-	 * @see OpenmrsUtil#validatePassword(String,String,String)
+	 * @see PasswordUtil#validatePassword(String, String, String)
 	 */
 	@Test
 	public void validatePassword_shouldPassWithPasswordEqualsToUserNameIfAllowed() {
 		TestUtil.saveGlobalProperty(OpenmrsConstants.GP_PASSWORD_CANNOT_MATCH_USERNAME_OR_SYSTEMID, "false");
-		assertDoesNotThrow(() -> OpenmrsUtil.validatePassword("Admin1234", "Admin1234", "1-8"));
+		assertDoesNotThrow(() -> PasswordUtil.validatePassword("Admin1234", "Admin1234", "1-8"));
 	}
 
 	/**
-	 * @see OpenmrsUtil#validatePassword(String,String,String)
+	 * @see PasswordUtil#validatePassword(String, String, String)
 	 */
 	@Test
 	public void validatePassword_shouldFailWithPasswordEqualsToSystemIdByDefault() {
-		assertThrows(WeakPasswordException.class, () -> OpenmrsUtil.validatePassword("admin", "Admin1234", "Admin1234"));
+		assertThrows(WeakPasswordException.class, () -> PasswordUtil.validatePassword("admin", "Admin1234", "Admin1234"));
 	}
 
 	/**
-	 * @see OpenmrsUtil#validatePassword(String,String,String)
+	 * @see PasswordUtil#validatePassword(String, String, String)
 	 */
 	@Test
 	public void validatePassword_shouldFailWithPasswordEqualsToSystemIdIfNotAllowed() {
 		TestUtil.saveGlobalProperty(OpenmrsConstants.GP_PASSWORD_CANNOT_MATCH_USERNAME_OR_SYSTEMID, "true");
-		assertThrows(WeakPasswordException.class, () -> OpenmrsUtil.validatePassword("admin", "Admin1234", "Admin1234"));
+		assertThrows(WeakPasswordException.class, () -> PasswordUtil.validatePassword("admin", "Admin1234", "Admin1234"));
 	}
 
 	/**
-	 * @see OpenmrsUtil#validatePassword(String,String,String)
+	 * @see PasswordUtil#validatePassword(String, String, String)
 	 */
 	@Test
 	public void validatePassword_shouldPassWithPasswordEqualsToSystemIdIfAllowed() {
 		TestUtil.saveGlobalProperty(OpenmrsConstants.GP_PASSWORD_CANNOT_MATCH_USERNAME_OR_SYSTEMID, "false");
-		assertDoesNotThrow(() -> OpenmrsUtil.validatePassword("admin", "Admin1234", "Admin1234"));
+		assertDoesNotThrow(() -> PasswordUtil.validatePassword("admin", "Admin1234", "Admin1234"));
 	}
 
 	/**
-	 * @see OpenmrsUtil#validatePassword(String,String,String)
+	 * @see PasswordUtil#validatePassword(String, String, String)
 	 */
 	@Test
 	public void validatePassword_shouldFailWithShortPasswordByDefault() {
-		assertThrows(ShortPasswordException.class, () -> OpenmrsUtil.validatePassword("admin", "1234567", "1-8"));
+		assertThrows(ShortPasswordException.class, () -> PasswordUtil.validatePassword("admin", "1234567", "1-8"));
 	}
 
 	/**
-	 * @see OpenmrsUtil#validatePassword(String,String,String)
+	 * @see PasswordUtil#validatePassword(String, String, String)
 	 */
 	@Test
 	public void validatePassword_shouldFailWithShortPasswordIfNotAllowed() {
 		TestUtil.saveGlobalProperty(OpenmrsConstants.GP_PASSWORD_MINIMUM_LENGTH, "6");
-		assertThrows(ShortPasswordException.class, () -> OpenmrsUtil.validatePassword("admin", "12345", "1-8"));
+		assertThrows(ShortPasswordException.class, () -> PasswordUtil.validatePassword("admin", "12345", "1-8"));
 	}
 
 	/**
-	 * @see OpenmrsUtil#validatePassword(String,String,String)
+	 * @see PasswordUtil#validatePassword(String, String, String)
 	 */
 	@Test
 	public void validatePassword_shouldPassWithShortPasswordIfAllowed() {
 		TestUtil.saveGlobalProperty(OpenmrsConstants.GP_PASSWORD_MINIMUM_LENGTH, "0");
-		assertDoesNotThrow(() -> OpenmrsUtil.validatePassword("admin", "H4t", "1-8"));
+		assertDoesNotThrow(() -> PasswordUtil.validatePassword("admin", "H4t", "1-8"));
 	}
 
 	/**
@@ -333,7 +333,7 @@ public class OpenmrsUtilTest extends BaseContextSensitiveTest {
 	 * readable even for someone holding no privilege to read global properties. The forgot-password and
 	 * activation-key flows validate a password with no one authenticated at all.
 	 *
-	 * @see OpenmrsUtil#validatePassword(String,String,String)
+	 * @see PasswordUtil#validatePassword(String, String, String)
 	 */
 	@Test
 	public void validatePassword_shouldReadThePolicyWithoutRequiringGlobalPropertyPrivileges() {
@@ -342,44 +342,44 @@ public class OpenmrsUtilTest extends BaseContextSensitiveTest {
 
 		// 12 characters is only in force if the property was really read; the built-in fallback is 8, so
 		// a 10-character password distinguishes the two
-		assertThrows(ShortPasswordException.class, () -> OpenmrsUtil.validatePassword("someuser", "H4tt3rsHat", "1-8"));
+		assertThrows(ShortPasswordException.class, () -> PasswordUtil.validatePassword("someuser", "H4tt3rsHat", "1-8"));
 	}
 
 	/**
-	 * @see OpenmrsUtil#validatePassword(String,String,String)
+	 * @see PasswordUtil#validatePassword(String, String, String)
 	 */
 	@Test
 	public void validatePassword_shouldFailWithPasswordNotMatchingConfiguredRegex() {
 		TestUtil.saveGlobalProperty(OpenmrsConstants.GP_PASSWORD_CUSTOM_REGEX,
 		    "[A-Z][a-z][0-9][0-9][a-z][A-Z][a-z][a-z][a-z][a-z]");
 		assertThrows(InvalidCharactersPasswordException.class,
-		    () -> OpenmrsUtil.validatePassword("admin", "he11oWorld", "1-8"));
+		    () -> PasswordUtil.validatePassword("admin", "he11oWorld", "1-8"));
 	}
 
 	/**
-	 * @see OpenmrsUtil#validatePassword(String,String,String)
+	 * @see PasswordUtil#validatePassword(String, String, String)
 	 */
 	@Test
 	public void validatePassword_shouldPassWithPasswordMatchingConfiguredRegex() {
 		TestUtil.saveGlobalProperty(OpenmrsConstants.GP_PASSWORD_CUSTOM_REGEX,
 		    "[A-Z][a-z][0-9][0-9][a-z][A-Z][a-z][a-z][a-z][a-z]");
-		assertDoesNotThrow(() -> OpenmrsUtil.validatePassword("admin", "He11oWorld", "1-8"));
+		assertDoesNotThrow(() -> PasswordUtil.validatePassword("admin", "He11oWorld", "1-8"));
 	}
 
 	/**
-	 * @see OpenmrsUtil#validatePassword(String,String,String)
+	 * @see PasswordUtil#validatePassword(String, String, String)
 	 */
 	@Test
 	public void validatePassword_shouldAllowPasswordToContainNonAlphanumericCharacters() {
-		assertDoesNotThrow(() -> OpenmrsUtil.validatePassword("admin", "Test1234?", "1-8"));
+		assertDoesNotThrow(() -> PasswordUtil.validatePassword("admin", "Test1234?", "1-8"));
 	}
 
 	/**
-	 * @see OpenmrsUtil#validatePassword(String,String,String)
+	 * @see PasswordUtil#validatePassword(String, String, String)
 	 */
 	@Test
 	public void validatePassword_shouldAllowPasswordToContainWhiteSpaces() {
-		assertDoesNotThrow(() -> OpenmrsUtil.validatePassword("admin", "Test *&^ 1234? ", "1-8"));
+		assertDoesNotThrow(() -> PasswordUtil.validatePassword("admin", "Test *&^ 1234? ", "1-8"));
 	}
 
 	/**
@@ -395,74 +395,74 @@ public class OpenmrsUtilTest extends BaseContextSensitiveTest {
 	}
 
 	/**
-	 * @see OpenmrsUtil#containsUpperAndLowerCase(String)
+	 * @see PasswordUtil#containsUpperAndLowerCase(String)
 	 */
 	@Test
 	public void containsUpperAndLowerCase_shouldReturnTrueIfStringContainsUpperAndLowerCase() {
-		assertTrue(OpenmrsUtil.containsUpperAndLowerCase("Hello"));
-		assertTrue(OpenmrsUtil.containsUpperAndLowerCase("methodName"));
-		assertTrue(OpenmrsUtil.containsUpperAndLowerCase("the letter K"));
-		assertTrue(OpenmrsUtil.containsUpperAndLowerCase("The number 10"));
+		assertTrue(PasswordUtil.containsUpperAndLowerCase("Hello"));
+		assertTrue(PasswordUtil.containsUpperAndLowerCase("methodName"));
+		assertTrue(PasswordUtil.containsUpperAndLowerCase("the letter K"));
+		assertTrue(PasswordUtil.containsUpperAndLowerCase("The number 10"));
 	}
 
 	/**
-	 * @see OpenmrsUtil#containsUpperAndLowerCase(String)
+	 * @see PasswordUtil#containsUpperAndLowerCase(String)
 	 */
 	@Test
 	public void containsUpperAndLowerCase_shouldReturnFalseIfStringDoesNotContainLowerCaseCharacters() {
-		assertFalse(OpenmrsUtil.containsUpperAndLowerCase("HELLO"));
-		assertFalse(OpenmrsUtil.containsUpperAndLowerCase("THE NUMBER 10?"));
-		assertFalse(OpenmrsUtil.containsUpperAndLowerCase(""));
-		assertFalse(OpenmrsUtil.containsUpperAndLowerCase(null));
+		assertFalse(PasswordUtil.containsUpperAndLowerCase("HELLO"));
+		assertFalse(PasswordUtil.containsUpperAndLowerCase("THE NUMBER 10?"));
+		assertFalse(PasswordUtil.containsUpperAndLowerCase(""));
+		assertFalse(PasswordUtil.containsUpperAndLowerCase(null));
 	}
 
 	/**
-	 * @see OpenmrsUtil#containsUpperAndLowerCase(String)
+	 * @see PasswordUtil#containsUpperAndLowerCase(String)
 	 */
 	@Test
 	public void containsUpperAndLowerCase_shouldReturnFalseIfStringDoesNotContainUpperCaseCharacters() {
-		assertFalse(OpenmrsUtil.containsUpperAndLowerCase("hello"));
-		assertFalse(OpenmrsUtil.containsUpperAndLowerCase("the number 10?"));
-		assertFalse(OpenmrsUtil.containsUpperAndLowerCase(""));
-		assertFalse(OpenmrsUtil.containsUpperAndLowerCase(null));
+		assertFalse(PasswordUtil.containsUpperAndLowerCase("hello"));
+		assertFalse(PasswordUtil.containsUpperAndLowerCase("the number 10?"));
+		assertFalse(PasswordUtil.containsUpperAndLowerCase(""));
+		assertFalse(PasswordUtil.containsUpperAndLowerCase(null));
 	}
 
 	/**
-	 * @see OpenmrsUtil#containsOnlyDigits(String)
+	 * @see PasswordUtil#containsOnlyDigits(String)
 	 */
 	@Test
 	public void containsOnlyDigits_shouldReturnTrueIfStringContainsOnlyDigits() {
-		assertTrue(OpenmrsUtil.containsOnlyDigits("1234567890"));
+		assertTrue(PasswordUtil.containsOnlyDigits("1234567890"));
 	}
 
 	/**
-	 * @see OpenmrsUtil#containsOnlyDigits(String)
+	 * @see PasswordUtil#containsOnlyDigits(String)
 	 */
 	@Test
 	public void containsOnlyDigits_shouldReturnFalseIfStringContainsAnyNonDigits() {
-		assertFalse(OpenmrsUtil.containsOnlyDigits("1.23"));
-		assertFalse(OpenmrsUtil.containsOnlyDigits("123A"));
-		assertFalse(OpenmrsUtil.containsOnlyDigits("12 3"));
-		assertFalse(OpenmrsUtil.containsOnlyDigits(""));
-		assertFalse(OpenmrsUtil.containsOnlyDigits(null));
+		assertFalse(PasswordUtil.containsOnlyDigits("1.23"));
+		assertFalse(PasswordUtil.containsOnlyDigits("123A"));
+		assertFalse(PasswordUtil.containsOnlyDigits("12 3"));
+		assertFalse(PasswordUtil.containsOnlyDigits(""));
+		assertFalse(PasswordUtil.containsOnlyDigits(null));
 	}
 
 	/**
-	 * @see OpenmrsUtil#containsDigit(String)
+	 * @see PasswordUtil#containsDigit(String)
 	 */
 	@Test
 	public void containsDigit_shouldReturnTrueIfStringContainsAnyDigits() {
-		assertTrue(OpenmrsUtil.containsDigit("There is 1 digit here."));
+		assertTrue(PasswordUtil.containsDigit("There is 1 digit here."));
 	}
 
 	/**
-	 * @see OpenmrsUtil#containsDigit(String)
+	 * @see PasswordUtil#containsDigit(String)
 	 */
 	@Test
 	public void containsDigit_shouldReturnFalseIfStringContainsNoDigits() {
-		assertFalse(OpenmrsUtil.containsDigit("ABC .$!@#$%^&*()-+=/?><.,~`|[]"));
-		assertFalse(OpenmrsUtil.containsDigit(""));
-		assertFalse(OpenmrsUtil.containsDigit(null));
+		assertFalse(PasswordUtil.containsDigit("ABC .$!@#$%^&*()-+=/?><.,~`|[]"));
+		assertFalse(PasswordUtil.containsDigit(""));
+		assertFalse(PasswordUtil.containsDigit(null));
 	}
 
 	/**
@@ -471,12 +471,12 @@ public class OpenmrsUtilTest extends BaseContextSensitiveTest {
 	 * but that is not possible to set up on a test-by-test basis, so we settle by making the user
 	 * context not available.
 	 *
-	 * @see OpenmrsUtil#validatePassword(String,String,String)
+	 * @see PasswordUtil#validatePassword(String, String, String)
 	 */
 	@Test
 	public void validatePassword_shouldStillWorkWithoutAnOpenSession() {
 		Context.closeSession();
-		OpenmrsUtil.validatePassword("admin", "1234Password", "systemId");
+		PasswordUtil.validatePassword("admin", "1234Password", "systemId");
 	}
 
 	/**
