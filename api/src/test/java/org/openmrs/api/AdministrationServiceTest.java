@@ -562,6 +562,16 @@ public class AdministrationServiceTest extends BaseContextSensitiveTest {
 	}
 
 	@Test
+	public void getGlobalProperty_shouldGetPropertyInCaseInsensitiveWayWhenCaseSensitiveComparisonIsTurnedOff() {
+		executeDataSet("org/openmrs/api/include/AdministrationServiceTest-globalproperties.xml");
+		// the value new installations get from the core data, on every database
+		adminService.saveGlobalProperty(
+		    new GlobalProperty(OpenmrsConstants.GP_CASE_SENSITIVE_DATABASE_STRING_COMPARISON, "false"));
+
+		assertEquals("anothervalue", adminService.getGlobalProperty("ANOTher-global-property"));
+	}
+
+	@Test
 	public void getGlobalProperty_shouldReturnCachedValues() {
 		GlobalPropertyCacheTestUtil.seed(new GlobalProperty("another-global-property", "cached"));
 
