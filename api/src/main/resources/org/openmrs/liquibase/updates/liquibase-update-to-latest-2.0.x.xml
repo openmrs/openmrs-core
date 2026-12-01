@@ -36,7 +36,7 @@
 				]]>
 			</sqlCheck>
 		</preConditions>
-		<comment>Run the old sqldiff file to get database up to the 1.4.0.20 version if needed. (Requires 'mysql' to be on the PATH)</comment>
+		<comment>Run the old sqldiff file to get database up to the 1.4.0.20 version if needed. (Requires 'mysql' or 'mariadb' to be on the PATH)</comment>
 		<customChange class="org.openmrs.util.databasechange.SourceMySqldiffFile">
 			<param name="sqlFile">update-to-1.4.2.01-db.mysqldiff.sql</param>
 		</customChange>

@@ -140,7 +140,26 @@ public class SourceMySqldiffFile implements CustomTaskChange {
 		try {
 			exitValue = execCmd(tmpOutputFile.getParentFile(), commands.toArray(new String[] {}), output);
 		} catch (IOException io) {
-			if (io.getMessage().endsWith("not found")) {
+			if (io.getMessage().endsWith("not found") && "mariadb".equals(commands.get(0))) {
+				// mariadb binary not found; fall back to the mysql client (may be the only one installed)
+				log.warn("mariadb client binary not found on PATH; retrying with mysql");
+				commands.set(0, "mysql");
+				errorCommand = "\"mysql -u" + username + " -p -e\"source " + tmpOutputFile.getAbsolutePath() + "\""
+				        + databaseName;
+				try {
+					exitValue = execCmd(tmpOutputFile.getParentFile(), commands.toArray(new String[] {}), output);
+				} catch (IOException io2) {
+					if (io2.getMessage().endsWith("not found")) {
+						throw new CustomChangeException(
+						        "Unable to run command: mysql (also tried mariadb)."
+						                + "  Make sure that mysql or mariadb is on the PATH and then restart your server and try again. "
+						                + " Or run " + errorCommand + " at the command line with the appropriate full mysql path",
+						        io2);
+					}
+				} catch (Exception e2) {
+					throw new CustomChangeException("Error while executing command: 'mysql'", e2);
+				}
+			} else if (io.getMessage().endsWith("not found")) {
 				throw new CustomChangeException(
 				        "Unable to run command: " + commands.get(0)
 				                + ".  Make sure that it is on the PATH and then restart your server and try again. "
