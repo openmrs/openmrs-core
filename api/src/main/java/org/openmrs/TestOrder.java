@@ -74,4 +74,14 @@ public class TestOrder extends ServiceOrder {
 		super.cloneForRevisionHelper(newOrder);
 		return newOrder;
 	}
+
+	@Override
+	public String getDefaultOrderTypeUuid() {
+		return OrderType.TEST_ORDER_TYPE_UUID;
+	}
+
+	@Override
+	public Class<? extends Order> getDefaultOrderTypeClass() {
+		return TestOrder.class;
+	}
 }
