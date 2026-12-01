@@ -221,7 +221,6 @@ public class HibernateContextDAO implements ContextDAO {
 			}
 	
 			Object[] passwordAndSalt = (Object[]) session
-
 				.createNativeQuery("select password, salt from users where user_id = ?1")
 				.addScalar("password", StandardBasicTypes.STRING).addScalar("salt", StandardBasicTypes.STRING)
 				.setParameter(1, candidateUser.getUserId()).uniqueResult();
@@ -367,7 +366,6 @@ public class HibernateContextDAO implements ContextDAO {
 	/**
 	 * @see org.openmrs.api.db.ContextDAO#getUserByUuid(java.lang.String)
 	 */
-
 	@Override
 	@Transactional(readOnly = true)
 	public User getUserByUuid(String uuid) {

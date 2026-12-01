@@ -16,7 +16,6 @@ import org.openmrs.liquibase.ChangeLogDetective;
 import org.openmrs.liquibase.ChangeLogVersionFinder;
 import org.springframework.test.util.ReflectionTestUtils;
 
-import java.sql.SQLException;
 import java.util.List;
 import java.util.Map;
 
@@ -42,12 +41,8 @@ public class DatabaseUpdaterDatabaseIT extends DatabaseIT {
 	}
 	
 	@AfterEach
-	public void tearDown() throws SQLException {
-		try {
-			DatabaseUpdater.unsetLiquibaseProvider();
-		} finally {
-			super.tearDown();
-		}
+	public void tearDown() {
+		DatabaseUpdater.unsetLiquibaseProvider();
 	}
 	
 	@Test

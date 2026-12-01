@@ -585,11 +585,10 @@ public final class OpenmrsConstants {
 	 * Global property name for the maximum number of seconds a login attempt is refused after
 	 * consecutive failed logins. A value of 0 disables the back-off.
 	 *
-	 * @since 3.0.0, 2.9.0
+	 * @since 2.9.0
 	 */
 	public static final String GP_MAX_FAILED_LOGIN_BACKOFF_TIME = "security.maxFailedLoginBackoffTime";
 	
-
 	/**
 	 * @since 1.9.9, 1.10.2, 1.11
 	 */
@@ -1245,13 +1244,12 @@ public final class OpenmrsConstants {
 	 * consecutive failures; cleared on a successful login, on an unlock, when a lockout expires and
 	 * when the password is changed
 	 *
-	 * @since 3.0.0, 2.9.0
+	 * @since 2.9.0
 	 */
 	public static final String USER_SECURITY_STATE_LOGIN_BACKOFF_TIMESTAMP = "core.loginBackoffTimestamp";
 	
 	/**
 	 * A user property name. The value should be a comma-separated ordered list of fully qualified
-
 	 * locales within which the user is a proficient speaker. The list should be ordered from the
 	 * most to the least proficiency. Example:
 	 * <code>proficientLocales = en_US, en_GB, en, fr_RW</code>
