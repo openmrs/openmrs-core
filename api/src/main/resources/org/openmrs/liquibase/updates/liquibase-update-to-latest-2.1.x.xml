@@ -75,7 +75,6 @@
 		</addColumn>
 	</changeSet>
 	<changeSet author="vshankar" id="201609171146-2.1" dbms="mysql,mariadb">
-		<validCheckSum>ANY</validCheckSum>
 		<preConditions onFail="MARK_RAN">
 			<and>
 				<columnExists tableName="cohort_member" columnName="cohort_member_id"/>
@@ -90,7 +89,6 @@
 		<customChange class="org.openmrs.util.databasechange.UpdateCohortMemberIdsChangeset"/>
 	</changeSet>
 	<changeSet author="vshankar" id="201609171146-2.2" dbms="mysql,mariadb">
-		<validCheckSum>ANY</validCheckSum>
 		<preConditions onFail="MARK_RAN">
 			<columnExists tableName="cohort_member" columnName="cohort_member_id"/>
 		</preConditions>
@@ -98,7 +96,6 @@
 		<addPrimaryKey tableName="cohort_member" columnNames="cohort_member_id"/>
 	</changeSet>
 	<changeSet author="vshankar" id="201609171146-2.3" dbms="mysql,mariadb">
-		<validCheckSum>ANY</validCheckSum>
 		<preConditions onFail="MARK_RAN">
 			<columnExists tableName="cohort_member" columnName="cohort_member_id"/>
 		</preConditions>
