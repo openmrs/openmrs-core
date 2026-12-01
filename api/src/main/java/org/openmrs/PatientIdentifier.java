@@ -101,7 +101,7 @@ public class PatientIdentifier extends BaseChangeableOpenmrsData implements java
 
 	@Column(name = "preferred", nullable = false)
 	@GenericField
-	private Boolean preferred = false;
+	private boolean preferred;
 
 	/** default constructor */
 	public PatientIdentifier() {
@@ -160,7 +160,7 @@ public class PatientIdentifier extends BaseChangeableOpenmrsData implements java
 		return returnValue;
 	}
 
-	//property accessors
+	// property accessors
 
 	/**
 	 * @return Returns the identifier.
@@ -225,25 +225,25 @@ public class PatientIdentifier extends BaseChangeableOpenmrsData implements java
 
 	/**
 	 * @return Returns the preferred.
+	 * @deprecated as of 2.0, use {@link #isPreferred()}
 	 */
+	@Deprecated
 	public Boolean getPreferred() {
-		return preferred;
+		return isPreferred();
 	}
 
 	/**
 	 * @param preferred The preferred to set.
 	 */
 	public void setPreferred(Boolean preferred) {
-		this.preferred = preferred;
+		this.preferred = Boolean.TRUE.equals(preferred);
 	}
 
 	/**
 	 * @return the preferred status
-	 * @deprecated as of 2.0, use {@link #getPreferred()}
 	 */
-	@Deprecated
-	public Boolean isPreferred() {
-		return getPreferred();
+	public boolean isPreferred() {
+		return preferred;
 	}
 
 	/**
@@ -323,9 +323,9 @@ public class PatientIdentifier extends BaseChangeableOpenmrsData implements java
 		public int compare(PatientIdentifier pi1, PatientIdentifier pi2) {
 			int retValue = 0;
 			if (pi2 != null) {
-				retValue = pi1.getVoided().compareTo(pi2.getVoided());
+				retValue = Boolean.compare(pi1.getVoided(), pi2.getVoided());
 				if (retValue == 0) {
-					retValue = pi1.getPreferred().compareTo(pi2.getPreferred());
+					retValue = Boolean.compare(pi1.isPreferred(), pi2.isPreferred());
 				}
 				if (retValue == 0) {
 					retValue = OpenmrsUtil.compareWithNullAsLatest(pi1.getDateCreated(), pi2.getDateCreated());
@@ -347,8 +347,8 @@ public class PatientIdentifier extends BaseChangeableOpenmrsData implements java
 					retValue = OpenmrsUtil.compareWithNullAsGreatest(pi1.getIdentifier(), pi2.getIdentifier());
 				}
 
-				// if we've gotten this far, just check all identifier values.  If they are
-				// equal, leave the objects at 0.  If not, arbitrarily pick retValue=1
+				// if we've gotten this far, just check all identifier values. If they are
+				// equal, leave the objects at 0. If not, arbitrarily pick retValue=1
 				// and return that (they are not equal).
 				if (retValue == 0 && !pi1.equalsContent(pi2)) {
 					retValue = 1;

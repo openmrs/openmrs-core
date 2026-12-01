@@ -58,7 +58,7 @@ public class PersonAddress extends BaseChangeableOpenmrsData implements java.io.
 	private Person person;
 
 	@Column(name = "preferred", length = 1, nullable = false)
-	private Boolean preferred = false;
+	private boolean preferred;
 
 	@Column(name = "address1")
 	private String address1;
@@ -269,23 +269,25 @@ public class PersonAddress extends BaseChangeableOpenmrsData implements java.io.
 
 	/**
 	 * @return Returns the preferred.
-	 * @deprecated as of 2.0, use {@link #getPreferred()}
 	 */
-	@Deprecated
 	@JsonIgnore
-	public Boolean isPreferred() {
-		return getPreferred();
+	public boolean isPreferred() {
+		return preferred;
 	}
 
+	/**
+	 * @deprecated as of 2.0, use {@link #isPreferred()}
+	 */
+	@Deprecated
 	public Boolean getPreferred() {
-		return preferred == null ? Boolean.FALSE : preferred;
+		return isPreferred();
 	}
 
 	/**
 	 * @param preferred The preferred to set.
 	 */
 	public void setPreferred(Boolean preferred) {
-		this.preferred = preferred;
+		this.preferred = Boolean.TRUE.equals(preferred);
 	}
 
 	/**
@@ -423,9 +425,9 @@ public class PersonAddress extends BaseChangeableOpenmrsData implements java.io.
 	public int compareTo(PersonAddress other) {
 		int retValue = 0;
 		if (other != null) {
-			retValue = getVoided().compareTo(other.getVoided());
+			retValue = Boolean.compare(getVoided(), other.getVoided());
 			if (retValue == 0) {
-				retValue = other.getPreferred().compareTo(getPreferred());
+				retValue = Boolean.compare(other.isPreferred(), isPreferred());
 			}
 			if (retValue == 0 && getDateCreated() != null) {
 				retValue = OpenmrsUtil.compareWithNullAsLatest(getDateCreated(), other.getDateCreated());
