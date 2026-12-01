@@ -9,6 +9,8 @@
  */
 package org.openmrs.api.context;
 
+import java.io.IOException;
+import java.io.ObjectInputStream;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -81,9 +83,9 @@ public class UserContext implements Serializable {
 	private volatile Principal principal = Principal.NONE;
 
 	/**
-	 * User's permission proxies
+	 * Proxy privileges belong to the request thread, even when it shares this user context.
 	 */
-	private final List<String> proxies = Collections.synchronizedList(new ArrayList<>());
+	private transient ThreadLocal<List<String>> proxies = new ThreadLocal<>();
 
 	/**
 	 * User's locale
@@ -341,7 +343,30 @@ public class UserContext implements Serializable {
 		setUser(null);
 		locationId = null;
 		locale = null;
-		proxies.clear();
+		clearProxyPrivileges();
+	}
+
+	/**
+	 * Releases the current thread's privileges when it finishes using this context.
+	 */
+	void clearProxyPrivileges() {
+		proxies.remove();
+	}
+
+	/**
+	 * @return the proxy privileges added on the current thread, or an empty list if there are none
+	 */
+	private List<String> getCurrentThreadProxies() {
+		List<String> privileges = proxies.get();
+		return privileges != null ? privileges : Collections.emptyList();
+	}
+
+	/**
+	 * Proxy privileges aren't serialized with the session, so a deserialized context starts with none.
+	 */
+	private void readObject(ObjectInputStream in) throws IOException, ClassNotFoundException {
+		in.defaultReadObject();
+		proxies = new ThreadLocal<>();
 	}
 
 	/**
@@ -364,7 +389,12 @@ public class UserContext implements Serializable {
 		}
 
 		log.debug("Adding proxy privilege: {}", privilege);
-		proxies.add(privilege);
+		List<String> privileges = proxies.get();
+		if (privileges == null) {
+			privileges = new ArrayList<>();
+			proxies.set(privileges);
+		}
+		privileges.add(privilege);
 	}
 
 	/**
@@ -381,14 +411,15 @@ public class UserContext implements Serializable {
 		}
 
 		log.debug("Removing privilege: {}", privilege);
-		// Collections.synchronizedList requires manual synchronization to iterate
-		synchronized (proxies) {
-			for (Iterator<String> i = proxies.iterator(); i.hasNext();) {
-				if (i.next().equalsIgnoreCase(privilege)) {
-					i.remove();
-					return;
-				}
+		List<String> privileges = getCurrentThreadProxies();
+		for (Iterator<String> i = privileges.iterator(); i.hasNext();) {
+			if (i.next().equalsIgnoreCase(privilege)) {
+				i.remove();
+				break;
 			}
+		}
+		if (privileges.isEmpty()) {
+			clearProxyPrivileges();
 		}
 	}
 
@@ -455,17 +486,16 @@ public class UserContext implements Serializable {
 	 * @since 2.9.0
 	 */
 	public boolean hasProxyPrivileges() {
-		return !proxies.isEmpty();
+		return !getCurrentThreadProxies().isEmpty();
 	}
 
 	/**
-	 * @return a snapshot of the privilege names currently added via
-	 *         {@link #addProxyPrivilege(String...)} on this context - a defensive copy, since
-	 *         {@link #proxies} may be mutated concurrently by the thread that owns this context
+	 * @return a snapshot of the privilege names added on the current thread via
+	 *         {@link #addProxyPrivilege(String...)}
 	 * @since 3.0.0
 	 */
 	public List<String> getProxyPrivileges() {
-		return new ArrayList<>(proxies);
+		return new ArrayList<>(getCurrentThreadProxies());
 	}
 
 	/**
@@ -611,9 +641,9 @@ public class UserContext implements Serializable {
 	 */
 	public boolean hasPrivilege(String privilege, boolean includeProxyPrivileges) {
 		if (includeProxyPrivileges) {
-			log.debug("Checking '{}' against proxies: {}", privilege, proxies);
-			// check proxied privileges; ArrayList so we have a consistent view
-			for (String s : new ArrayList<>(proxies)) {
+			List<String> privileges = getCurrentThreadProxies();
+			log.debug("Checking '{}' against proxies: {}", privilege, privileges);
+			for (String s : privileges) {
 				if (s.equalsIgnoreCase(privilege)) {
 					notifyPrivilegeListeners(getAuthenticatedUser(), privilege, true);
 					return true;
