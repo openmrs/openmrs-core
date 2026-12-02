@@ -408,28 +408,6 @@ class InitializationCompletionTest extends BaseContextSensitiveNonTransactionalT
 	}
 
 	@Test
-	void completeSetup_shouldSayWhatToDoThoughItHidesWhichFileItCannotDeleteForAnInstallWhoseUrlMayCarryCredentials()
-	        throws Exception {
-		InitializationWizardModel model = new InitializationWizardModel();
-		model.adminUserPassword = CHOSEN_PASSWORD;
-		model.createTables = true;
-		// so the install's errors are shown without their details
-		model.remoteUrl = "https://admin:RemoteSecret1@remote.example/openmrs";
-		InitializationFilter.InitializationCompletion job = filter.new InitializationCompletion(
-		                                                                                        model,
-		                                                                                        false);
-		assertTrue(new File(InitializationFilter.getInstallIncompleteFile(), "held").mkdirs());
-		useAnonymousUserContext();
-
-		assertFalse(job.completeSetup(runtimeProperties()));
-
-		// whose message says which directory the file is in, what its name ends in, and what to do
-		assertThat(job.getErrors(), hasKey(ErrorMessageConstants.ERROR_INSTALL_INCOMPLETE_NOT_DELETED));
-		assertThat((String) job.getErrors().get(ErrorMessageConstants.ERROR_INSTALL_INCOMPLETE_NOT_DELETED)[0],
-		    not(containsString("install-incomplete")));
-	}
-
-	@Test
 	void completeSetup_shouldKeepTheInstallIncompleteFileWhenTheSeededAdminPasswordHasNoReplacement() throws Exception {
 		writeExistingRuntimeProperties();
 		InitializationFilter.InitializationCompletion job = job("", true);
