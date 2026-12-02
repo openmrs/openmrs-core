@@ -349,7 +349,7 @@ class InitializationCompletionTest extends BaseContextSensitiveNonTransactionalT
 	@Test
 	void completeSetup_shouldFailWhenItCannotDeleteTheInstallIncompleteFileOnceItHasWrittenTheRuntimeProperties()
 	        throws Exception {
-		InitializationFilter.InitializationCompletion job = job(CHOSEN_PASSWORD, true, true);
+		InitializationFilter.InitializationCompletion job = job(CHOSEN_PASSWORD, true);
 		// a directory with a file in it, which cannot be deleted as a file can, whoever runs the test
 		File installIncompleteFile = InitializationFilter.getInstallIncompleteFile();
 		assertTrue(new File(installIncompleteFile, "held").mkdirs());
@@ -359,7 +359,6 @@ class InitializationCompletionTest extends BaseContextSensitiveNonTransactionalT
 
 		assertEquals(installIncompleteFile.getAbsolutePath(),
 		    job.getErrors().get(ErrorMessageConstants.ERROR_INSTALL_INCOMPLETE_NOT_DELETED)[0]);
-		assertTrue(filter.automaticSetupFailed);
 		// written, since the admin user no longer has the seeded password, so the install thread leaves the web
 		// application context, which refuses any other install until OpenMRS restarts
 		assertTrue(runtimePropertiesFile.exists());
@@ -370,7 +369,7 @@ class InitializationCompletionTest extends BaseContextSensitiveNonTransactionalT
 
 	@Test
 	void endFailedSetup_shouldLeaveTheWebApplicationContextOnceTheRuntimePropertiesFileIsWritten() throws Exception {
-		InitializationFilter.InitializationCompletion job = job(CHOSEN_PASSWORD, true, true);
+		InitializationFilter.InitializationCompletion job = job(CHOSEN_PASSWORD, true);
 		assertTrue(new File(InitializationFilter.getInstallIncompleteFile(), "held").mkdirs());
 		useAnonymousUserContext();
 		assertFalse(job.completeSetup(runtimeProperties()));
@@ -522,51 +521,6 @@ class InitializationCompletionTest extends BaseContextSensitiveNonTransactionalT
 		// not even until the install ends
 		assertFalse(runtimePropertiesFile.exists());
 		assertThat(filesTheInstallBeganToWrite(), empty());
-	}
-
-	@Test
-	void completeSetup_shouldRefuseTheAutomaticInstallsAfterAnAutomaticInstallItFailsUntilARestart() throws Exception {
-		// stricter than the default the configured password was checked against, as a database's own policy can be
-		Context.getAdministrationService().setGlobalProperty(OpenmrsConstants.GP_PASSWORD_MINIMUM_LENGTH, "50");
-		// an automatic install into an existing database, whose admin user still has the seeded password
-		InitializationFilter.InitializationCompletion job = job(CHOSEN_PASSWORD, false, true);
-		useAnonymousUserContext();
-
-		assertFalse(job.completeSetup(runtimeProperties()));
-
-		assertTrue(filter.automaticSetupFailed);
-	}
-
-	@Test
-	void completeSetup_shouldRefuseTheAutomaticInstallsAfterAnAutomaticInstallWhoseLastStepFailsUntilARestart()
-	        throws Exception {
-		InitializationFilter.InitializationCompletion job = job(CHOSEN_PASSWORD, false, true);
-		useAnonymousUserContext();
-
-		assertFalse(job.completeSetup(failingPartWayThroughWriting(runtimeProperties())));
-
-		assertTrue(filter.automaticSetupFailed);
-	}
-
-	@Test
-	void completeSetup_shouldNotRefuseTheAutomaticInstallsAfterAnInstallFromTheWizardPagesItFails() throws Exception {
-		Context.getAdministrationService().setGlobalProperty(OpenmrsConstants.GP_PASSWORD_MINIMUM_LENGTH, "50");
-		InitializationFilter.InitializationCompletion job = job(CHOSEN_PASSWORD, false);
-		useAnonymousUserContext();
-
-		assertFalse(job.completeSetup(runtimeProperties()));
-
-		assertFalse(filter.automaticSetupFailed);
-	}
-
-	@Test
-	void completeSetup_shouldNotRefuseTheAutomaticInstallsAfterAnAutomaticInstallItCompletes() throws Exception {
-		InitializationFilter.InitializationCompletion job = job(CHOSEN_PASSWORD, false, true);
-		useAnonymousUserContext();
-
-		assertTrue(job.completeSetup(runtimeProperties()));
-
-		assertFalse(filter.automaticSetupFailed);
 	}
 
 	@Test
@@ -809,17 +763,12 @@ class InitializationCompletionTest extends BaseContextSensitiveNonTransactionalT
 	}
 
 	private InitializationFilter.InitializationCompletion job(String adminUserPassword, boolean createTables) {
-		return job(adminUserPassword, createTables, false);
-	}
-
-	private InitializationFilter.InitializationCompletion job(String adminUserPassword, boolean createTables,
-	        boolean automatic) {
 		InitializationWizardModel model = new InitializationWizardModel();
 		model.adminUserPassword = adminUserPassword;
 		model.createTables = createTables;
 		return filter.new InitializationCompletion(
 		                                           model,
-		                                           automatic);
+		                                           false);
 	}
 
 	/**
