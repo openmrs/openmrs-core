@@ -349,7 +349,7 @@ class InitializationCompletionTest extends BaseContextSensitiveNonTransactionalT
 		assertEquals(installIncompleteFile.getAbsolutePath(),
 		    job.getErrors().get(ErrorMessageConstants.ERROR_INSTALL_INCOMPLETE_NOT_DELETED)[0]);
 		// written, since the admin user no longer has the seeded password, so the install thread leaves the web
-		// application context, which refuses any other install until OpenMRS restarts
+		// application context, so that any other install fails when it starts its own until OpenMRS restarts
 		assertTrue(runtimePropertiesFile.exists());
 		assertTrue(job.runtimePropertiesWritten);
 		assertNotEquals(SEEDED_PASSWORD_HASH, storedAdminPassword());
@@ -369,7 +369,7 @@ class InitializationCompletionTest extends BaseContextSensitiveNonTransactionalT
 			job.endFailedSetup(contextLoader, new MockServletContext());
 		}
 
-		// so every wizard request gets the page saying OpenMRS has to restart until it does
+		// so that no other install starts one, and replaces the runtime properties file, until OpenMRS restarts
 		verify(contextLoader, never()).closeWebApplicationContext(any());
 	}
 
