@@ -464,13 +464,9 @@ public class HibernateAdministrationDAO implements AdministrationDAO, Applicatio
 
 				@Override
 				public void execute(Connection con) throws SQLException {
-					try (Statement stmt = con.createStatement()) {
-						// one statement per entry: pgjdbc 42.7.13 and later refuse an entry holding several
-						for (String sql : postgresSequences.split(";")) {
-							stmt.addBatch(sql);
-						}
-						stmt.executeBatch();
-					}
+					Statement stmt = con.createStatement();
+					stmt.addBatch(postgresSequences);
+					stmt.executeBatch();
 				}
 			});
 		}
