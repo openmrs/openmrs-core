@@ -19,6 +19,7 @@ import java.io.PrintWriter;
 import java.io.Serializable;
 import java.io.Writer;
 import java.net.URI;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardOpenOption;
@@ -32,6 +33,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.Base64.Encoder;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -42,6 +44,7 @@ import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.ZipInputStream;
 
@@ -210,6 +213,21 @@ public class InitializationFilter extends StartupFilter {
 	private static final int DATABASE_NAME_MAX_LENGTH = 64;
 
 	/**
+	 * The authority of a URL, where it holds user info: from its first // to the next /, ? or #
+	 */
+	private static final Pattern URL_AUTHORITY = Pattern.compile("//[^/?#]*");
+
+	/**
+	 * The placeholders the install fills in a connection URL, each with an @ of its own
+	 */
+	private static final Pattern URL_PLACEHOLDERS = Pattern.compile("@(DBNAME|APPLICATIONDATADIR)@");
+
+	/**
+	 * What starts a parameter of a URL
+	 */
+	private static final Pattern URL_PARAMETER_START = Pattern.compile("[?&;]");
+
+	/**
 	 * What a database name must not hold, even one the wizard puts into no SQL: backticks and quotes,
 	 * the comment sequences of MySQL, MariaDB, PostgreSQL and H2, $ and \
 	 */
@@ -227,6 +245,18 @@ public class InitializationFilter extends StartupFilter {
 	private static final Object INSTALLATION_LOCK = new Object();
 
 	volatile InitializationCompletion initJob;
+
+	/**
+	 * Set once an install has run with a connection URL or remote system URL that may carry
+	 * credentials. A driver can name such a URL, or a part of it, in an exception, which the server log
+	 * records, so no session gets server log lines from then on until OpenMRS restarts.
+	 */
+	volatile boolean installedWithUrlThatMayCarryCredentials;
+
+	/**
+	 * What a page shows in place of a URL that may carry credentials, or of an error's details
+	 */
+	private static final String HIDDEN = "********";
 
 	/**
 	 * Variable set to true as soon as the installation begins and set to false when the process ends
@@ -433,7 +463,11 @@ public class InitializationFilter extends StartupFilter {
 		}
 
 		if (startedBySession) {
-			addLogLinesToResponse(result);
+			if (installedWithUrlThatMayCarryCredentials) {
+				result.put("logLines", Collections.emptyList());
+			} else {
+				addLogLinesToResponse(result);
+			}
 		}
 		return result;
 	}
@@ -559,8 +593,10 @@ public class InitializationFilter extends StartupFilter {
 	/**
 	 * Renders the template with the given session model and its errors and messages. Rendering the page
 	 * that asks to confirm the install records that on the model, which an install from the wizard
-	 * requires. Pages show the connection URL as displayedDatabaseConnection, which is empty when the
-	 * URL may carry credentials.
+	 * requires. Pages show the connection URL as displayedDatabaseConnection and the remote system's
+	 * URL as displayedRemoteUrl, each empty when the URL may carry credentials, and
+	 * databaseConnectionKept and remoteUrlKept tell whether posting such a field empty keeps the URL,
+	 * see {@link #keepsUrl(String, String)}.
 	 */
 	private void renderTemplate(String templateName, Map<String, Object> referenceMap, HttpServletResponse httpResponse,
 	        InitializationWizardModel wizardModel) throws IOException {
@@ -570,6 +606,10 @@ public class InitializationFilter extends StartupFilter {
 		String databaseConnection = wizardModel.databaseConnection;
 		referenceMap.put("displayedDatabaseConnection",
 		    databaseConnection == null || mayCarryCredentials(databaseConnection) ? "" : databaseConnection);
+		referenceMap.put("databaseConnectionKept", keepsUrl(databaseConnection, wizardModel.enteredDatabaseConnection));
+		String remoteUrl = wizardModel.remoteUrl;
+		referenceMap.put("displayedRemoteUrl", remoteUrl == null || mayCarryCredentials(remoteUrl) ? "" : remoteUrl);
+		referenceMap.put("remoteUrlKept", keepsUrl(remoteUrl, wizardModel.enteredRemoteUrl));
 		renderTemplate(templateName, referenceMap, httpResponse, wizardModel, wizardModel.errors, wizardModel.msgs);
 	}
 
@@ -677,6 +717,9 @@ public class InitializationFilter extends StartupFilter {
 		wizardModel.createUserPassword = "";
 		wizardModel.currentDatabasePassword = "";
 		wizardModel.remotePassword = "";
+		// a URL the session entered may hold a password too, so it is no longer kept without being entered again
+		wizardModel.enteredDatabaseConnection = null;
+		wizardModel.enteredRemoteUrl = null;
 	}
 
 	/**
@@ -864,7 +907,9 @@ public class InitializationFilter extends StartupFilter {
 				return;
 			}
 
-			wizardModel.databaseConnection = httpRequest.getParameter("database_connection");
+			wizardModel.databaseConnection = urlAfterPost(httpRequest.getParameter("database_connection"),
+			    wizardModel.databaseConnection, wizardModel.enteredDatabaseConnection);
+			wizardModel.enteredDatabaseConnection = wizardModel.databaseConnection;
 			checkForEmptyValue(wizardModel.databaseConnection, wizardModel.errors, ErrorMessageConstants.ERROR_DB_CONN_REQ);
 
 			wizardModel.databaseDriver = httpRequest.getParameter("database_driver");
@@ -1114,7 +1159,9 @@ public class InitializationFilter extends StartupFilter {
 				return;
 			}
 
-			wizardModel.remoteUrl = httpRequest.getParameter("remoteUrl");
+			wizardModel.remoteUrl = urlAfterPost(httpRequest.getParameter("remoteUrl"), wizardModel.remoteUrl,
+			    wizardModel.enteredRemoteUrl);
+			wizardModel.enteredRemoteUrl = wizardModel.remoteUrl;
 			checkForEmptyValue(wizardModel.remoteUrl, wizardModel.errors, "install.testing.remote.url.required");
 			if (wizardModel.errors.isEmpty()) {
 				//Check if the remote system is running
@@ -1140,6 +1187,14 @@ public class InitializationFilter extends StartupFilter {
 								log.debug("Error generated: ", e);
 								page = TESTING_REMOTE_DETAILS_SETUP;
 								wizardModel.errors.put(ErrorMessageConstants.UPDATE_ERROR_UNABLE_AUTHENTICATE, null);
+								renderTemplate(page, referenceMap, httpResponse, wizardModel);
+								return;
+							} catch (IOException e) {
+								// its message names the URL, which may carry credentials
+								log.debug("Error generated: ", e);
+								page = TESTING_REMOTE_DETAILS_SETUP;
+								wizardModel.errors.put("install.testing.invalidProductionUrl",
+								    new Object[] { shownUrl(wizardModel.remoteUrl) });
 								renderTemplate(page, referenceMap, httpResponse, wizardModel);
 								return;
 							}
@@ -1172,7 +1227,8 @@ public class InitializationFilter extends StartupFilter {
 						wizardModel.errors.put("install.testing.noTestingModule", null);
 					}
 				} else {
-					wizardModel.errors.put("install.testing.invalidProductionUrl", new Object[] { wizardModel.remoteUrl });
+					wizardModel.errors.put("install.testing.invalidProductionUrl",
+					    new Object[] { shownUrl(wizardModel.remoteUrl) });
 				}
 			}
 
@@ -1687,14 +1743,111 @@ public class InitializationFilter extends StartupFilter {
 	/**
 	 * Drivers take credentials in a connection URL in several forms, such as a password parameter or
 	 * user info before an @, so rather than parse them out, the wizard shows no URL that names a
-	 * password or holds an @ other than the one in its @DBNAME@ placeholder.
+	 * password or holds an @ in its authority, from its first // to the next /, ? or #, where user info
+	 * goes, or an @ after it other than those of the placeholders &#64;DBNAME&#64; and
+	 * &#64;APPLICATIONDATADIR&#64;, which the install fills in, nor one with a placeholder in the name
+	 * of a parameter, which what the install fills in can make the name of a password.
 	 *
-	 * @param connectionUrl a connection URL
-	 * @return true if the URL contains "pass", ignoring case, or an @ outside @DBNAME@
+	 * @param connectionUrl a connection URL or the remote system's URL, or null
+	 * @return true if the URL contains "pass", ignoring case, or an @ in its authority or outside those
+	 *         placeholders, or a placeholder in the name of a parameter, once its percent encoding is
+	 *         decoded, or if it cannot be decoded. MySQL Connector/J decodes the names of its
+	 *         parameters and compares them ignoring case, which takes the long s for an s, so the URL
+	 *         is compared in upper case.
 	 */
 	static boolean mayCarryCredentials(String connectionUrl) {
-		String url = connectionUrl.replace("@DBNAME@", "");
-		return url.toLowerCase(Locale.ROOT).contains("pass") || url.contains("@");
+		if (connectionUrl == null) {
+			return false;
+		}
+		String url;
+		try {
+			if (hasPlaceholderInParameterName(URLDecoder.decode(connectionUrl, StandardCharsets.UTF_8))) {
+				return true;
+			}
+			Matcher authority = URL_AUTHORITY.matcher(connectionUrl);
+			int authorityEnd = authority.find() ? authority.end() : 0;
+			url = URLDecoder.decode(
+			    connectionUrl.substring(0, authorityEnd)
+			            + URL_PLACEHOLDERS.matcher(connectionUrl.substring(authorityEnd)).replaceAll(""),
+			    StandardCharsets.UTF_8);
+		} catch (IllegalArgumentException e) {
+			return true;
+		}
+		return url.toUpperCase(Locale.ROOT).contains("PASS") || url.contains("@");
+	}
+
+	/**
+	 * Whether a parameter of the given URL has a placeholder in its name, where what the install fills
+	 * in can make the name one that carries a password. The URL is split rather than matched against
+	 * one pattern, which takes time growing with the square of the length of some URLs.
+	 *
+	 * @param url a decoded URL
+	 * @return true if the name of a parameter, from a ?, &amp; or ; to the next =, holds a placeholder
+	 */
+	private static boolean hasPlaceholderInParameterName(String url) {
+		String[] parameters = URL_PARAMETER_START.split(url, -1);
+		// what comes before the first ?, & or ; is no parameter
+		for (int i = 1; i < parameters.length; i++) {
+			int nameEnd = parameters[i].indexOf('=');
+			if (nameEnd > 0 && URL_PLACEHOLDERS.matcher(parameters[i].substring(0, nameEnd)).find()) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * @param url a connection URL or the remote system's URL
+	 * @return the URL, or what a page shows in its place when it may carry credentials
+	 */
+	private static String shownUrl(String url) {
+		return mayCarryCredentials(url) ? HIDDEN : url;
+	}
+
+	/**
+	 * Whether posting a URL field that its page left empty, since the URL may carry credentials, keeps
+	 * the URL, as going back to the page or correcting another of its fields does. Only a URL the page
+	 * set from what the session posted is kept, so that, as with a stored password, a session uses a
+	 * configured URL that may carry credentials only by entering it.
+	 *
+	 * @param modelUrl the URL the session's model has
+	 * @param enteredUrl the URL the page last set from what the session posted, or null
+	 * @return true if the model's URL may carry credentials and is the one the page last set
+	 */
+	private static boolean keepsUrl(String modelUrl, String enteredUrl) {
+		return mayCarryCredentials(modelUrl) && modelUrl.equals(enteredUrl);
+	}
+
+	/**
+	 * The URL a wizard page sets in the session's model
+	 *
+	 * @param postedUrl the URL the page posted
+	 * @param modelUrl the URL the session's model has
+	 * @param enteredUrl the URL the page last set from what the session posted, or null
+	 * @return the model's URL if the page posted no URL and keeps the model's, see
+	 *         {@link #keepsUrl(String, String)}, otherwise the posted URL
+	 */
+	private static String urlAfterPost(String postedUrl, String modelUrl, String enteredUrl) {
+		return !StringUtils.hasText(postedUrl) && keepsUrl(modelUrl, enteredUrl) ? modelUrl : postedUrl;
+	}
+
+	/**
+	 * Whether an install with this model uses a URL that may carry credentials: its connection URL, the
+	 * remote system's URL, or a runtime property named like a URL that it adds to the ones OpenMRS has,
+	 * such as property.connection.url in an installation script, or keeps from them. A driver parses
+	 * such a property when the install connects with it.
+	 *
+	 * @param wizardModel the wizard model of the install
+	 * @return true if one of those URLs may carry credentials
+	 */
+	private static boolean usesUrlThatMayCarryCredentials(InitializationWizardModel wizardModel) {
+		Properties runtimeProperties = new Properties();
+		runtimeProperties.putAll(Context.getRuntimeProperties());
+		runtimeProperties.putAll(wizardModel.additionalPropertiesFromInstallationScript);
+		return mayCarryCredentials(wizardModel.databaseConnection) || mayCarryCredentials(wizardModel.remoteUrl)
+		        || runtimeProperties.stringPropertyNames().stream()
+		                .anyMatch(name -> name.toLowerCase(Locale.ROOT).endsWith("url")
+		                        && mayCarryCredentials(runtimeProperties.getProperty(name)));
 	}
 
 	/**
@@ -1759,7 +1912,19 @@ public class InitializationFilter extends StartupFilter {
 		 */
 		private final File installIncompleteFile;
 
+		/**
+		 * Whether a URL this install uses may carry credentials. A driver can name such a URL, or a part of
+		 * it, in the message of an exception an error is filled in with, so the install's errors are shown
+		 * without their details.
+		 */
+		private final boolean urlMayCarryCredentials;
+
 		public synchronized void reportError(String error, String errorPage, Object... params) {
+			if (urlMayCarryCredentials && params != null) {
+				Object[] hidden = new Object[params.length];
+				Arrays.fill(hidden, HIDDEN);
+				params = hidden;
+			}
 			errors.put(error, params);
 			this.errorPage = errorPage;
 			erroneous = true;
@@ -1869,6 +2034,10 @@ public class InitializationFilter extends StartupFilter {
 		InitializationCompletion(InitializationWizardModel wizardModel, boolean automatic) {
 			this.wizardModel = wizardModel;
 			this.automatic = automatic;
+			urlMayCarryCredentials = usesUrlThatMayCarryCredentials(wizardModel);
+			if (urlMayCarryCredentials) {
+				installedWithUrlThatMayCarryCredentials = true;
+			}
 			installIncompleteFile = getInstallIncompleteFile();
 			installation = new Runnable() {
 
