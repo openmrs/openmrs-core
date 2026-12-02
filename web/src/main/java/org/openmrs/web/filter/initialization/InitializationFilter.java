@@ -42,6 +42,7 @@ import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
 import java.util.zip.ZipInputStream;
 
@@ -87,6 +88,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.util.StringUtils;
 import org.springframework.web.context.ContextLoader;
+import org.springframework.web.context.WebApplicationContext;
 
 import liquibase.changelog.ChangeSet;
 
@@ -227,6 +229,22 @@ public class InitializationFilter extends StartupFilter {
 	private static final Object INSTALLATION_LOCK = new Object();
 
 	volatile InitializationCompletion initJob;
+
+	/**
+	 * Set once it is logged that no install starts until OpenMRS restarts, which every request for an
+	 * automatic install is told from then on
+	 */
+	private final AtomicBoolean restartRequiredLogged = new AtomicBoolean();
+
+	/**
+	 * Set once an automatic install has failed in the steps between starting the web application
+	 * context and starting OpenMRS, after which it closes the context again. No automatic install
+	 * starts after that until OpenMRS restarts: in Docker, the health check would start one every few
+	 * seconds, each starting the web application context again, which keeps some memory every time. An
+	 * install from the wizard pages is not refused, since a person starts it, and can change what
+	 * failed.
+	 */
+	volatile boolean automaticSetupFailed;
 
 	/**
 	 * Variable set to true as soon as the installation begins and set to false when the process ends
@@ -1078,6 +1096,12 @@ public class InitializationFilter extends StartupFilter {
 				return;
 			}
 
+			if (isRootWebApplicationContextSet()) {
+				wizardModel.errors.put(ErrorMessageConstants.ERROR_RESTART_REQUIRED, null);
+				renderTemplate(WIZARD_COMPLETE, referenceMap, httpResponse, wizardModel);
+				return;
+			}
+
 			wizardModel.tasksToExecute = new ArrayList<>();
 			createDatabaseTask(wizardModel);
 			if (InitializationWizardModel.INSTALL_METHOD_TESTING.equals(wizardModel.installMethod)) {
@@ -1254,7 +1278,7 @@ public class InitializationFilter extends StartupFilter {
 
 	/**
 	 * Starts an automatic install with the given model, which holds the configuration alone, unless the
-	 * configuration rules one out, which the model's errors then say
+	 * configuration or an earlier install rules one out, which the model's errors then say
 	 *
 	 * @return false if the install was refused, true otherwise
 	 */
@@ -1279,6 +1303,16 @@ public class InitializationFilter extends StartupFilter {
 			    "Not installing OpenMRS, because the configured database name does not consist of letters, digits "
 			            + "and underscores, with single hyphens or dots between them, or is longer than {} characters",
 			    DATABASE_NAME_MAX_LENGTH);
+			return false;
+		}
+		if (isRootWebApplicationContextSet() || automaticSetupFailed) {
+			wizardModel.errors.put(ErrorMessageConstants.ERROR_RESTART_REQUIRED, null);
+			// once, because every request for an automatic install is refused until the restart, and in Docker the
+			// health check sends one every few seconds, which would bury the error the failed install logged
+			if (restartRequiredLogged.compareAndSet(false, true)) {
+				log.error("Not installing OpenMRS again, because an earlier install failed while starting it. "
+				        + "Restart OpenMRS to install again.");
+			}
 			return false;
 		}
 		// checked here only for an install that gives the admin user the seeded password, which it then replaces, so
@@ -1635,6 +1669,17 @@ public class InitializationFilter extends StartupFilter {
 	}
 
 	/**
+	 * @return true once an earlier install has started the root web application context and then failed
+	 *         to start OpenMRS, or failed once it wrote the runtime properties file, or failed while
+	 *         starting that context, any of which leaves the context or its failure on the servlet
+	 *         context; no second one can be started until OpenMRS restarts
+	 */
+	private boolean isRootWebApplicationContextSet() {
+		return filterConfig.getServletContext()
+		        .getAttribute(WebApplicationContext.ROOT_WEB_APPLICATION_CONTEXT_ATTRIBUTE) != null;
+	}
+
+	/**
 	 * Adds an error if a database name was entered that the wizard does not accept
 	 *
 	 * @param databaseName the name entered
@@ -1748,8 +1793,8 @@ public class InitializationFilter extends StartupFilter {
 
 		/**
 		 * Whether this install has written the runtime properties file, after which a failure leaves the
-		 * file, and the web application context on the servlet context, so that any other install fails
-		 * when it starts the web application context, before it replaces that file, until OpenMRS restarts
+		 * file, and the web application context on the servlet context, so that no other install starts
+		 * until OpenMRS restarts and replaces that file
 		 */
 		boolean runtimePropertiesWritten;
 
@@ -2210,9 +2255,10 @@ public class InitializationFilter extends StartupFilter {
 
 						// start spring
 						// if setting up fails after this point, before the runtime properties file is written, the web
-						// application context is closed again; if starting it or OpenMRS fails, or setting up fails once
-						// the runtime properties file is written, it or its failure stays on the servlet context, and a
-						// later install fails here until a restart
+						// application context is closed again, and once an automatic install fails so, no automatic install
+						// starts until a restart; if starting it or OpenMRS fails, or setting up fails once the runtime
+						// properties file is written, it or its failure stays on the servlet context, and a later install is
+						// refused until a restart
 						// logic copied from org.springframework.web.context.ContextLoaderListener
 						log.debug("Initializing WAC");
 						ContextLoader contextLoader = new ContextLoader();
@@ -2317,13 +2363,49 @@ public class InitializationFilter extends StartupFilter {
 		 * wrote one, is deleted only once the runtime properties file is written. Failing to delete it
 		 * fails the install too, though the runtime properties file it wrote stays. When a step fails
 		 * before the runtime properties file is written, the caller closes the web application context
-		 * again; once the file is written, the caller leaves the context, so that every later install fails
-		 * when it starts the web application context, until OpenMRS restarts.
+		 * again, so an automatic install that fails here refuses the automatic installs after it until
+		 * OpenMRS restarts, see {@link InitializationFilter#automaticSetupFailed}; once the file is
+		 * written, the caller leaves the context, which refuses every install until OpenMRS restarts.
 		 *
 		 * @param runtimeProperties the runtime properties of the install, holding its database connection
 		 * @return true if every step succeeded, false once a step has reported an error
 		 */
 		boolean completeSetup(Properties runtimeProperties) {
+			if (runSetupSteps(runtimeProperties)) {
+				return true;
+			}
+			if (automatic) {
+				automaticSetupFailed = true;
+			}
+			return false;
+		}
+
+		/**
+		 * Ends an install whose setup failed. Once it has written the runtime properties file, the web
+		 * application context stays, so that no other install replaces that file until OpenMRS restarts;
+		 * before that, the context is closed again.
+		 *
+		 * @param contextLoader the loader that started the web application context
+		 * @param servletContext the servlet context the web application context is on
+		 */
+		void endFailedSetup(ContextLoader contextLoader, ServletContext servletContext) {
+			if (runtimePropertiesWritten) {
+				// so no other install replaces the runtime properties file this one wrote
+				Context.closeSession();
+			} else {
+				Context.shutdown();
+				WebModuleUtil.shutdownModules(servletContext);
+				contextLoader.closeWebApplicationContext(servletContext);
+			}
+		}
+
+		/**
+		 * The steps of {@link #completeSetup(Properties)}
+		 *
+		 * @param runtimeProperties the runtime properties of the install, holding its database connection
+		 * @return true if every step succeeded, false once a step has reported an error
+		 */
+		private boolean runSetupSteps(Properties runtimeProperties) {
 			if (hasErrors() || !setImplementationId()) {
 				return false;
 			}
@@ -2362,25 +2444,6 @@ public class InitializationFilter extends StartupFilter {
 				return false;
 			}
 			return true;
-		}
-
-		/**
-		 * Ends an install whose setup failed. Once it has written the runtime properties file, the web
-		 * application context stays, so that no other install replaces that file until OpenMRS restarts;
-		 * before that, the context is closed again.
-		 *
-		 * @param contextLoader the loader that started the web application context
-		 * @param servletContext the servlet context the web application context is on
-		 */
-		void endFailedSetup(ContextLoader contextLoader, ServletContext servletContext) {
-			if (runtimePropertiesWritten) {
-				// so no other install replaces the runtime properties file this one wrote
-				Context.closeSession();
-			} else {
-				Context.shutdown();
-				WebModuleUtil.shutdownModules(servletContext);
-				contextLoader.closeWebApplicationContext(servletContext);
-			}
 		}
 
 		/**

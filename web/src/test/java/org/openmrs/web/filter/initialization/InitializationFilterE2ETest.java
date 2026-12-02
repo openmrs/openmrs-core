@@ -38,6 +38,7 @@ import org.springframework.mock.web.MockFilterConfig;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockServletContext;
+import org.springframework.web.context.WebApplicationContext;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -1270,6 +1271,20 @@ class InitializationFilterE2ETest {
 
 		assertFalse(InitializationFilter.isInstallationStarted());
 		assertTrue(getErrors().containsKey("install.error.dbNameInvalid"));
+	}
+
+	@Test
+	void autoInstall_shouldNotStartOnceAnEarlierInstallFailedWhileStartingOpenmrs() throws Exception {
+		filter.installationScript.setProperty("install_method", "auto");
+		filter.installationScript.setProperty("database_name", "openmrs");
+		filter.installationScript.setProperty("admin_user_password", "Admin123");
+		// what an earlier install that started OpenMRS and then failed leaves behind
+		servletContext.setAttribute(WebApplicationContext.ROOT_WEB_APPLICATION_CONTEXT_ATTRIBUTE, new Object());
+
+		filter.doGet(request, response);
+
+		assertFalse(InitializationFilter.isInstallationStarted());
+		assertTrue(getErrors().containsKey("install.error.restartRequired"));
 	}
 
 	@Test

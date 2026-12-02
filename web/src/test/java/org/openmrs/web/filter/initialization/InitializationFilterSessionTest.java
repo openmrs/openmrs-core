@@ -35,6 +35,11 @@ import java.util.regex.Pattern;
 
 import jakarta.servlet.ServletException;
 
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.Logger;
+import org.apache.logging.log4j.core.config.Configurator;
+import org.apache.logging.log4j.core.layout.PatternLayout;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -43,6 +48,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openmrs.api.context.Context;
+import org.openmrs.logging.MemoryAppender;
 import org.openmrs.util.OpenmrsConstants;
 import org.openmrs.util.OpenmrsUtil;
 import org.openmrs.util.Security;
@@ -63,6 +69,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.hasKey;
 import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.startsWith;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -397,6 +404,20 @@ class InitializationFilterSessionTest {
 	}
 
 	@Test
+	void shouldNotInstallAgainOnceAnEarlierInstallFailedWhileStartingOpenmrs() throws Exception {
+		MockHttpSession session = startSession();
+		walkAdvancedWizardToConfirmation(session, "openmrs", "jdbc:mysql://localhost:3306/@DBNAME@");
+		// what an earlier install that started OpenMRS and then failed leaves behind
+		servletContext.setAttribute(WebApplicationContext.ROOT_WEB_APPLICATION_CONTEXT_ATTRIBUTE, new Object());
+
+		String page = post(session, "wizardcomplete.vm");
+
+		assertThat(filter.installsStarted, empty());
+		assertThat(page, containsString("value=\"wizardcomplete.vm\""));
+		assertThat(page, containsString("Restart OpenMRS before you install again"));
+	}
+
+	@Test
 	void shouldShowEverySessionWhyTheLastAutomaticInstallFailed() throws Exception {
 		filter.runInstalls = true;
 		String database = configureAutomaticInstallThatCannotConnect();
@@ -526,6 +547,97 @@ class InitializationFilterSessionTest {
 
 		// whose first poll sends the browser on
 		assertThat(page, containsString("showProgress();"));
+		assertThat(page, not(containsString("Restart OpenMRS before you install again")));
+	}
+
+	@Test
+	void shouldShowWhyAnAutomaticInstallFailedWhileStartingOpenmrsOnAPageThatStopsPolling() throws Exception {
+		filter.runInstalls = true;
+		String database = configureAutomaticInstallThatCannotConnect();
+		get(new MockHttpSession(), null);
+		filter.initJob.waitForCompletion();
+		// what an install that failed while starting OpenMRS leaves behind
+		servletContext.setAttribute(WebApplicationContext.ROOT_WEB_APPLICATION_CONTEXT_ATTRIBUTE, new Object());
+
+		String page = get(new MockHttpSession(), null);
+
+		assertEquals(1, filter.installsStarted.size());
+		assertThat(page, containsString("Restart OpenMRS before you install again"));
+		assertThat(page, containsString(database));
+		// polling would find the failed install's errors and load the setup page again, over and over
+		assertThat(page, not(containsString("showProgress();")));
+	}
+
+	@Test
+	void shouldShowWhyAnAutomaticInstallFailedSettingUpOnAPageThatStopsPollingUntilOpenmrsRestarts() throws Exception {
+		filter.runInstalls = true;
+		String database = configureAutomaticInstallThatCannotConnect();
+		get(new MockHttpSession(), null);
+		filter.initJob.waitForCompletion();
+		// what an automatic install leaves behind once a step failed after it started the web application context,
+		// which it then closed again
+		filter.automaticSetupFailed = true;
+
+		String page = get(new MockHttpSession(), null);
+
+		assertEquals(1, filter.installsStarted.size());
+		assertThat(page, containsString("Restart OpenMRS before you install again"));
+		assertThat(page, containsString(database));
+		assertThat(page, not(containsString("showProgress();")));
+	}
+
+	@Test
+	void shouldStartAnInstallFromTheWizardPagesThoughAnAutomaticInstallFailedSettingUp() throws Exception {
+		MockHttpSession session = startSession();
+		walkAdvancedWizardToConfirmation(session, "openmrs", "jdbc:mysql://localhost:3306/@DBNAME@");
+		// what an automatic install leaves behind once a step failed after it started the web application context,
+		// which it then closed again; the wizard pages can install with other values
+		filter.automaticSetupFailed = true;
+
+		post(session, "wizardcomplete.vm");
+
+		assertEquals(1, filter.installsStarted.size());
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = { false, true })
+	void shouldLogOnlyOnceThatNoInstallStartsUntilOpenmrsRestarts(boolean setupFailed) throws Exception {
+		configureAutomaticInstallThatCannotConnect();
+		if (setupFailed) {
+			filter.automaticSetupFailed = true;
+		} else {
+			servletContext.setAttribute(WebApplicationContext.ROOT_WEB_APPLICATION_CONTEXT_ATTRIBUTE, new Object());
+		}
+		// a name of its own, since memory appenders of the same name share their lines
+		MemoryAppender appender = MemoryAppender.newBuilder().setName("restartRequired-" + UUID.randomUUID())
+		        .setLayout(PatternLayout.newBuilder().withPattern("%m").build()).build();
+		appender.start();
+		// the wizard's own lines, and those of looking up the runtime properties file, which there is none of
+		List<Logger> loggers = List.of((Logger) LogManager.getLogger(InitializationFilter.class),
+		    (Logger) LogManager.getLogger(OpenmrsUtil.class));
+		List<Level> levels = new ArrayList<>();
+		for (Logger logger : loggers) {
+			levels.add(logger.getLevel());
+			// the test logging configuration turns logging off
+			Configurator.setLevel(logger.getName(), Level.WARN);
+			logger.addAppender(appender);
+		}
+		try {
+			// as the health check sends one every few seconds
+			for (int i = 0; i < 3; i++) {
+				get(new MockHttpSession(), null);
+			}
+
+			assertThat(filter.installsStarted, empty());
+			assertEquals(1, appender.getLogLines().size(), String.valueOf(appender.getLogLines()));
+			assertThat(appender.getLogLines().get(0), startsWith("Not installing OpenMRS again"));
+		} finally {
+			for (int i = 0; i < loggers.size(); i++) {
+				loggers.get(i).removeAppender(appender);
+				Configurator.setLevel(loggers.get(i).getName(), levels.get(i));
+			}
+			appender.stop();
+		}
 	}
 
 	@Test

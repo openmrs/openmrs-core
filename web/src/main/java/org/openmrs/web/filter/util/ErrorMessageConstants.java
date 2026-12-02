@@ -80,6 +80,8 @@ public class ErrorMessageConstants {
 
 	public static final String ERROR_COMPLETE_STARTUP = "install.error.unableCompleteStartup";
 
+	public static final String ERROR_RESTART_REQUIRED = "install.error.restartRequired";
+
 	public static final String ERROR_INSTALL_INCOMPLETE_NOT_DELETED = "install.error.installIncompleteNotDeleted";
 
 	public static final String ERROR_UNABLE_COPY_DATA = "install.error.unableCopyData";

@@ -15,6 +15,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.Writer;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -338,7 +339,7 @@ class InitializationCompletionTest extends BaseContextSensitiveNonTransactionalT
 	@Test
 	void completeSetup_shouldFailWhenItCannotDeleteTheInstallIncompleteFileOnceItHasWrittenTheRuntimeProperties()
 	        throws Exception {
-		InitializationFilter.InitializationCompletion job = job(CHOSEN_PASSWORD, true);
+		InitializationFilter.InitializationCompletion job = job(CHOSEN_PASSWORD, true, true);
 		// a directory with a file in it, which cannot be deleted as a file can, whoever runs the test
 		File installIncompleteFile = InitializationFilter.getInstallIncompleteFile();
 		assertTrue(new File(installIncompleteFile, "held").mkdirs());
@@ -348,8 +349,9 @@ class InitializationCompletionTest extends BaseContextSensitiveNonTransactionalT
 
 		assertEquals(installIncompleteFile.getAbsolutePath(),
 		    job.getErrors().get(ErrorMessageConstants.ERROR_INSTALL_INCOMPLETE_NOT_DELETED)[0]);
+		assertTrue(filter.automaticSetupFailed);
 		// written, since the admin user no longer has the seeded password, so the install thread leaves the web
-		// application context, so that any other install fails when it starts its own until OpenMRS restarts
+		// application context, which refuses any other install until OpenMRS restarts
 		assertTrue(runtimePropertiesFile.exists());
 		assertTrue(job.runtimePropertiesWritten);
 		assertNotEquals(SEEDED_PASSWORD_HASH, storedAdminPassword());
@@ -358,7 +360,7 @@ class InitializationCompletionTest extends BaseContextSensitiveNonTransactionalT
 
 	@Test
 	void endFailedSetup_shouldLeaveTheWebApplicationContextOnceTheRuntimePropertiesFileIsWritten() throws Exception {
-		InitializationFilter.InitializationCompletion job = job(CHOSEN_PASSWORD, true);
+		InitializationFilter.InitializationCompletion job = job(CHOSEN_PASSWORD, true, true);
 		assertTrue(new File(InitializationFilter.getInstallIncompleteFile(), "held").mkdirs());
 		useAnonymousUserContext();
 		assertFalse(job.completeSetup(runtimeProperties()));
@@ -369,7 +371,7 @@ class InitializationCompletionTest extends BaseContextSensitiveNonTransactionalT
 			job.endFailedSetup(contextLoader, new MockServletContext());
 		}
 
-		// so that no other install starts one, and replaces the runtime properties file, until OpenMRS restarts
+		// so every wizard request gets the page saying OpenMRS has to restart until it does
 		verify(contextLoader, never()).closeWebApplicationContext(any());
 	}
 
@@ -483,6 +485,51 @@ class InitializationCompletionTest extends BaseContextSensitiveNonTransactionalT
 
 		assertEquals(SEEDED_PASSWORD_HASH, storedAdminPassword());
 		assertFalse(runtimePropertiesFile.exists());
+	}
+
+	@Test
+	void completeSetup_shouldRefuseTheAutomaticInstallsAfterAnAutomaticInstallItFailsUntilARestart() throws Exception {
+		// stricter than the default the configured password was checked against, as a database's own policy can be
+		Context.getAdministrationService().setGlobalProperty(OpenmrsConstants.GP_PASSWORD_MINIMUM_LENGTH, "50");
+		// an automatic install into an existing database, whose admin user still has the seeded password
+		InitializationFilter.InitializationCompletion job = job(CHOSEN_PASSWORD, false, true);
+		useAnonymousUserContext();
+
+		assertFalse(job.completeSetup(runtimeProperties()));
+
+		assertTrue(filter.automaticSetupFailed);
+	}
+
+	@Test
+	void completeSetup_shouldRefuseTheAutomaticInstallsAfterAnAutomaticInstallWhoseLastStepFailsUntilARestart()
+	        throws Exception {
+		InitializationFilter.InitializationCompletion job = job(CHOSEN_PASSWORD, false, true);
+		useAnonymousUserContext();
+
+		assertFalse(job.completeSetup(failingPartWayThroughWriting(runtimeProperties())));
+
+		assertTrue(filter.automaticSetupFailed);
+	}
+
+	@Test
+	void completeSetup_shouldNotRefuseTheAutomaticInstallsAfterAnInstallFromTheWizardPagesItFails() throws Exception {
+		Context.getAdministrationService().setGlobalProperty(OpenmrsConstants.GP_PASSWORD_MINIMUM_LENGTH, "50");
+		InitializationFilter.InitializationCompletion job = job(CHOSEN_PASSWORD, false);
+		useAnonymousUserContext();
+
+		assertFalse(job.completeSetup(runtimeProperties()));
+
+		assertFalse(filter.automaticSetupFailed);
+	}
+
+	@Test
+	void completeSetup_shouldNotRefuseTheAutomaticInstallsAfterAnAutomaticInstallItCompletes() throws Exception {
+		InitializationFilter.InitializationCompletion job = job(CHOSEN_PASSWORD, false, true);
+		useAnonymousUserContext();
+
+		assertTrue(job.completeSetup(runtimeProperties()));
+
+		assertFalse(filter.automaticSetupFailed);
 	}
 
 	@Test
@@ -622,12 +669,17 @@ class InitializationCompletionTest extends BaseContextSensitiveNonTransactionalT
 	}
 
 	private InitializationFilter.InitializationCompletion job(String adminUserPassword, boolean createTables) {
+		return job(adminUserPassword, createTables, false);
+	}
+
+	private InitializationFilter.InitializationCompletion job(String adminUserPassword, boolean createTables,
+	        boolean automatic) {
 		InitializationWizardModel model = new InitializationWizardModel();
 		model.adminUserPassword = adminUserPassword;
 		model.createTables = createTables;
 		return filter.new InitializationCompletion(
 		                                           model,
-		                                           false);
+		                                           automatic);
 	}
 
 	/**
@@ -705,5 +757,22 @@ class InitializationCompletionTest extends BaseContextSensitiveNonTransactionalT
 	private Connection openConnection() throws SQLException {
 		return DriverManager.getConnection(testDatabase.getProperty("connection.url"),
 		    testDatabase.getProperty("connection.username"), testDatabase.getProperty("connection.password"));
+	}
+
+	/**
+	 * The given properties, whose writing fails once part of them is written, as when the disk fills up
+	 */
+	private Properties failingPartWayThroughWriting(Properties properties) {
+		Properties failing = new Properties() {
+
+			@Override
+			public void store(Writer writer, String comments) throws IOException {
+				writer.write("connection.url=");
+				writer.flush();
+				throw new IOException("No space left on device");
+			}
+		};
+		failing.putAll(properties);
+		return failing;
 	}
 }
