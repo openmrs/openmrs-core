@@ -577,15 +577,14 @@ public class InitializationFilter extends StartupFilter {
 	/**
 	 * Renders the template with the given session model and its errors and messages. Rendering the page
 	 * that asks to confirm the install records that on the model, which an install from the wizard
-	 * requires, and every page rendered is recorded as one the session may post. Pages show the
-	 * connection URL as displayedDatabaseConnection, which is empty when the URL may carry credentials.
+	 * requires. Pages show the connection URL as displayedDatabaseConnection, which is empty when the
+	 * URL may carry credentials.
 	 */
 	private void renderTemplate(String templateName, Map<String, Object> referenceMap, HttpServletResponse httpResponse,
 	        InitializationWizardModel wizardModel) throws IOException {
 		if (WIZARD_COMPLETE.equals(templateName)) {
 			wizardModel.wizardCompletePageShown = true;
 		}
-		wizardModel.pagesShown.add(templateName);
 		String databaseConnection = wizardModel.databaseConnection;
 		referenceMap.put("displayedDatabaseConnection",
 		    databaseConnection == null || mayCarryCredentials(databaseConnection) ? "" : databaseConnection);
@@ -729,41 +728,8 @@ public class InitializationFilter extends StartupFilter {
 				renderInstallationInProgress(httpRequest.getSession(), referenceMap, httpResponse);
 				return;
 			}
-			InitializationWizardModel wizardModel = getExistingWizardModel(httpRequest.getSession());
-			if (wizardModel == null) {
-				// as the GET that shows a new session the first page sets it up
-				wizardModel = getWizardModel(httpRequest.getSession());
-				initializeWizardFromResolvedPropertiesIfPresent(wizardModel);
-			}
-			if (!DEFAULT_PAGE.equals(page) && (page == null || !wizardModel.pagesShown.contains(page))) {
-				startAgain(httpRequest, httpResponse, wizardModel, referenceMap);
-				return;
-			}
-			handlePost(httpRequest, httpResponse, wizardModel, referenceMap, page);
+			handlePost(httpRequest, httpResponse, getWizardModel(httpRequest.getSession()), referenceMap, page);
 		}
-	}
-
-	/**
-	 * Answers a POST of a page the wizard never showed the session, other than its first page. The
-	 * browser walked the wizard up to that page in a session that has expired, or it does not send the
-	 * session's cookie, so what it entered on the pages before is gone from this session. Rather than
-	 * carry on with the default values, the wizard shows its first page, saying why, and the values
-	 * posted go nowhere, so the values the session entered on the pages it was shown stay as they are.
-	 *
-	 * @param wizardModel the session's model
-	 */
-	private void startAgain(HttpServletRequest httpRequest, HttpServletResponse httpResponse,
-	        InitializationWizardModel wizardModel, Map<String, Object> referenceMap) throws IOException {
-		HttpSession session = httpRequest.getSession();
-		if (session.getAttribute(FilterUtil.LOCALE_ATTRIBUTE) == null) {
-			checkLocaleAttributesForFirstTime(httpRequest);
-		}
-		referenceMap.put(FilterUtil.LOCALE_ATTRIBUTE, session.getAttribute(FilterUtil.LOCALE_ATTRIBUTE));
-		// only why, not the errors of the pages the session was shown, which another tab may still show; which of the
-		// ways to lose a session this was, a request does not tell
-		Map<String, Object[]> errors = new HashMap<>();
-		errors.put(ErrorMessageConstants.ERROR_SESSION_LOST, null);
-		renderTemplate(DEFAULT_PAGE, referenceMap, httpResponse, wizardModel, errors, new HashMap<>());
 	}
 
 	/**
@@ -1120,7 +1086,6 @@ public class InitializationFilter extends StartupFilter {
 
 			// only a session that was asked to confirm its own values can install with them
 			if (!wizardCompletePageShown) {
-				wizardModel.errors.put(ErrorMessageConstants.ERROR_NOT_CONFIRMED, null);
 				renderTemplate(DEFAULT_PAGE, referenceMap, httpResponse, wizardModel);
 				return;
 			}
