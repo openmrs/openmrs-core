@@ -26,7 +26,6 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.AclFileAttributeView;
 import java.nio.file.attribute.FileOwnerAttributeView;
-import java.security.SecureRandom;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
@@ -43,6 +42,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
@@ -226,11 +226,6 @@ public class InitializationFilter extends StartupFilter {
 	 * writes, as many as Linux follows in a path
 	 */
 	private static final int MAX_SYMBOLIC_LINKS = 40;
-
-	/**
-	 * Picks the characters of the password of a database user an install creates
-	 */
-	private static final SecureRandom PASSWORD_CHARACTERS = new SecureRandom();
 
 	/**
 	 * The password the core data gives the admin user
@@ -2015,9 +2010,10 @@ public class InitializationFilter extends StartupFilter {
 							// generate random password from this subset of alphabet
 							// intentionally left out these characters: ufsb$() to prevent certain words forming randomly
 							String chars = "acdeghijklmnopqrtvwxyzACDEGHIJKLMNOPQRTVWXYZ0123456789.|~@#^&";
+							Random r = new Random();
 							StringBuilder randomStr = new StringBuilder("");
 							for (int x = 0; x < 12; x++) {
-								randomStr.append(chars.charAt(PASSWORD_CHARACTERS.nextInt(chars.length())));
+								randomStr.append(chars.charAt(r.nextInt(chars.length())));
 							}
 							connectionPassword.append(randomStr);
 
