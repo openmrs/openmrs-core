@@ -33,6 +33,7 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.Random;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.zip.ZipInputStream;
@@ -105,6 +106,11 @@ public class InitializationFilter extends StartupFilter {
 	private static final String DATABASE_H2 = "h2";
 
 	private static final String DATABASE_MARIADB = "mariadb";
+
+	/**
+	 * The longest name MySQL takes for a user; MariaDB and PostgreSQL take longer ones
+	 */
+	private static final int DATABASE_USER_NAME_MAX_LENGTH = 32;
 
 	/**
 	 * The very first page of wizard, that asks user for select his preferred language
@@ -1291,6 +1297,26 @@ public class InitializationFilter extends StartupFilter {
 	}
 
 	/**
+	 * Returns the name of the user an install creates for a database: the database name followed by
+	 * _user, or for a database name too long for that, its start, _user and part of a hash of the whole
+	 * name. The install first drops any user of that name, so two databases must not get the same one:
+	 * the hash keeps two long names apart, and since it ends the user name, a long name never gets the
+	 * user of a shorter one, which ends with _user.
+	 *
+	 * @param databaseName the name of the database
+	 * @return a user name no longer than MySQL takes
+	 */
+	static String databaseUserName(String databaseName) {
+		String userName = databaseName + "_user";
+		if (userName.length() <= DATABASE_USER_NAME_MAX_LENGTH) {
+			return userName;
+		}
+		String hash = UUID.nameUUIDFromBytes(databaseName.getBytes(StandardCharsets.UTF_8)).toString().replace("-", "")
+		        .substring(0, 12);
+		return databaseName.substring(0, DATABASE_USER_NAME_MAX_LENGTH - 18) + "_user_" + hash;
+	}
+
+	/**
 	 * Separate thread that will run through all tasks to complete the initialization. The database is
 	 * created, user's created, etc here
 	 */
@@ -1465,10 +1491,7 @@ public class InitializationFilter extends StartupFilter {
 						if (wizardModel.createDatabaseUser) {
 							setMessage("Create database user");
 							setExecutingTask(WizardTask.CREATE_DB_USER);
-							connectionUsername = wizardModel.databaseName + "_user";
-							if (connectionUsername.length() > 16) {
-								connectionUsername = wizardModel.databaseName.substring(0, 11) + "_user"; // trim off enough to leave space for _user at the end
-							}
+							connectionUsername = databaseUserName(wizardModel.databaseName);
 
 							connectionPassword.append("");
 							// generate random password from this subset of alphabet
