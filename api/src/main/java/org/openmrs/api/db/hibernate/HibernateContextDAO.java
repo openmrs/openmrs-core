@@ -87,7 +87,7 @@ public class HibernateContextDAO implements ContextDAO {
 	private SearchSessionFactory searchSessionFactory;
 	
 	private UserDAO userDao;
-
+	
 	/**
 	 * Session factory to use for this DAO. This is usually injected by spring and its application
 	 * context.
@@ -371,7 +371,6 @@ public class HibernateContextDAO implements ContextDAO {
 	 * @param user the authenticated user
 	 * @param oldHash the hash currently stored for the user, used to skip the write if it has changed
 	 * @param rawPasswordWithSalt the plaintext password followed by the legacy salt, as checked at login
-	 * @since 2.8.10
 	 */
 	private void upgradePasswordHash(User user, String oldHash, String rawPasswordWithSalt) {
 		try {
