@@ -2112,12 +2112,7 @@ public class InitializationFilter extends StartupFilter {
 							} catch (Exception e) {
 								reportError(ErrorMessageConstants.ERROR_DB_CREATE_TABLES_OR_ADD_DEMO_DATA, DEFAULT_PAGE,
 								    e.getMessage());
-								log.warn("Error while trying to create tables and demo data. If an install or upgrade of "
-								        + "OpenMRS ever finished on this database, even of an older version, install again without "
-								        + "creating the tables (create_tables=false for an automatic install). If none ever "
-								        + "finished and an install was stopped while creating them, install again, and if that "
-								        + "fails too, empty the database and install again.",
-								    e);
+								log.warn("Error while trying to create tables and demo data", e);
 								return;
 							}
 						}
