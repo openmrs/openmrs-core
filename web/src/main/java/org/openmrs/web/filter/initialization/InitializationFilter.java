@@ -17,6 +17,7 @@ import java.io.InputStream;
 import java.io.PrintWriter;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
@@ -31,7 +32,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
-import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
@@ -95,6 +95,16 @@ import static org.openmrs.web.filter.initialization.InitializationWizardModel.DE
 public class InitializationFilter extends StartupFilter {
 
 	private static final org.slf4j.Logger log = LoggerFactory.getLogger(InitializationFilter.class);
+
+	/**
+	 * Characters for the password of a database user the wizard creates. ufsb$() are left out so that
+	 * certain words can't form by chance.
+	 */
+	private static final String DATABASE_USER_PASSWORD_CHARS = "acdeghijklmnopqrtvwxyzACDEGHIJKLMNOPQRTVWXYZ0123456789.|~@#^&";
+
+	private static final int DATABASE_USER_PASSWORD_LENGTH = 12;
+
+	private static final SecureRandom DATABASE_USER_PASSWORD_RANDOM = new SecureRandom();
 
 	private static final String DATABASE_POSTGRESQL = "postgresql";
 
@@ -1471,15 +1481,7 @@ public class InitializationFilter extends StartupFilter {
 							}
 
 							connectionPassword.append("");
-							// generate random password from this subset of alphabet
-							// intentionally left out these characters: ufsb$() to prevent certain words forming randomly
-							String chars = "acdeghijklmnopqrtvwxyzACDEGHIJKLMNOPQRTVWXYZ0123456789.|~@#^&";
-							Random r = new Random();
-							StringBuilder randomStr = new StringBuilder("");
-							for (int x = 0; x < 12; x++) {
-								randomStr.append(chars.charAt(r.nextInt(chars.length())));
-							}
-							connectionPassword.append(randomStr);
+							connectionPassword.append(generateDatabaseUserPassword());
 
 							// connect via jdbc with root user and create an openmrs user
 							String host = "'%'";
@@ -2008,4 +2010,18 @@ public class InitializationFilter extends StartupFilter {
 		return prop;
 	}
 
+	/**
+	 * Generates the password of a database user the wizard creates. The password protects the database
+	 * for as long as the install lives, so it comes from a cryptographically strong generator.
+	 *
+	 * @return a new random password
+	 */
+	static String generateDatabaseUserPassword() {
+		StringBuilder password = new StringBuilder(DATABASE_USER_PASSWORD_LENGTH);
+		for (int i = 0; i < DATABASE_USER_PASSWORD_LENGTH; i++) {
+			password.append(DATABASE_USER_PASSWORD_CHARS
+			        .charAt(DATABASE_USER_PASSWORD_RANDOM.nextInt(DATABASE_USER_PASSWORD_CHARS.length())));
+		}
+		return password.toString();
+	}
 }
