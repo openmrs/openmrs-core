@@ -23,6 +23,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.openmrs.api.context.Context;
 import org.openmrs.web.WebConstants;
 import org.openmrs.web.filter.StartupFilter;
@@ -1078,5 +1079,25 @@ class InitializationFilterE2ETest {
 	void databaseUserName_shouldGiveADatabaseTheSameUserEachTime() {
 		assertEquals(InitializationFilter.databaseUserName("openmrs_clinic_north_region_1"),
 		    InitializationFilter.databaseUserName("openmrs_clinic_north_region_1"));
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "openmrs_clinic's", "o'brien", "clinic\"north", "clinic\\north", "clinic north", "clinic`north",
+	        "clinic;north", "clinic?north", "clinic$north" })
+	void databaseUserName_shouldHoldNoCharacterTheStatementsCreatingTheUserWouldHaveToEscape(String databaseName) {
+		String userName = InitializationFilter.databaseUserName(databaseName);
+
+		assertTrue(userName.matches("[A-Za-z0-9_.-]+"), userName);
+		assertTrue(userName.length() <= 32, userName);
+	}
+
+	@Test
+	void databaseUserName_shouldGiveADatabaseWhoseNameHasSuchACharacterAUserOfItsOwn() {
+		Set<String> userNames = new HashSet<>();
+		for (char c = ' '; c <= '~'; c++) {
+			userNames.add(InitializationFilter.databaseUserName("openmrs_clinic" + c + "s"));
+		}
+
+		assertEquals('~' - ' ' + 1, userNames.size());
 	}
 }
