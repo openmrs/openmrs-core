@@ -2116,7 +2116,18 @@ public class ConceptServiceImpl extends BaseOpenmrsService implements ConceptSer
 			throw new IllegalArgumentException("ConceptReferenceRangeContext must not be null");
 		}
 
-		Concept concept = context.getConcept();
+		Concept concept = HibernateUtil.getRealObjectFromProxy(context.getConcept());
+		if (concept == null) {
+			return null;
+		}
+		if (concept.getConceptId() != null) {
+			concept = HibernateUtil.getRealObjectFromProxy(Context.getConceptService().getConcept(concept.getConceptId()));
+		} else if (StringUtils.isNotBlank(concept.getUuid())) {
+			Concept fetchedByUuid = Context.getConceptService().getConceptByUuid(concept.getUuid());
+			if (fetchedByUuid != null) {
+				concept = HibernateUtil.getRealObjectFromProxy(fetchedByUuid);
+			}
+		}
 		if (concept == null || concept.getInterpretationRules() == null || concept.getInterpretationRules().isEmpty()) {
 			return null;
 		}
