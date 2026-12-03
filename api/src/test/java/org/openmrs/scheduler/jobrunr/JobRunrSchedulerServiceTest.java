@@ -20,9 +20,12 @@ import java.util.Date;
 import java.util.List;
 import java.util.UUID;
 
+import com.mchange.v2.c3p0.PooledDataSource;
 import org.jobrunr.jobs.Job;
 import org.jobrunr.jobs.JobDetails;
+import org.jobrunr.jobs.JobId;
 import org.jobrunr.jobs.RecurringJob;
+import org.jobrunr.jobs.states.EnqueuedState;
 import org.jobrunr.jobs.states.StateName;
 import org.jobrunr.scheduling.JobRequestScheduler;
 import org.jobrunr.scheduling.JobScheduler;
@@ -45,6 +48,7 @@ import org.openmrs.scheduler.db.SchedulerDAO;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
@@ -298,6 +302,78 @@ public class JobRunrSchedulerServiceTest {
 		assertNotEquals(registrations.get(0).getCreatedAt(), registrations.get(1).getCreatedAt());
 	}
 
+	@Test
+	public void onShutdown_shouldReleaseTheSchedulerConnectionPool() throws Exception {
+		PooledDataSource pool = mock(PooledDataSource.class);
+		schedulerService.setSchedulerDataSource(pool);
+
+		schedulerService.onShutdown();
+
+		// the webapp never closes its application context, so no bean destroy method would
+		verify(pool).close(false);
+	}
+	
+	@Test
+	public void onStartup_shouldGiveTheStartupRunAHistoryOfItsOwn() {
+		TaskDefinition task = startupTask();
+		Job previous = job(StateName.FAILED, 4);
+		when(previous.getJobStates())
+			.thenReturn(new ArrayList<>(Arrays.asList(new EnqueuedState(), new EnqueuedState())));
+		when(storageProvider.getJobById(UUID.fromString(task.getUuid()))).thenReturn(previous);
+		when(storageProvider.getRecurringJobs()).thenReturn(new RecurringJobsResult());
+
+		schedulerService.onStartup();
+
+		ArgumentCaptor<Job> saved = ArgumentCaptor.forClass(Job.class);
+		verify(storageProvider).save(saved.capture());
+		// carried over, RetryFilter would count earlier boots' failures against this run's retries
+		assertEquals(1, saved.getValue().getJobStates().size());
+	}
+	
+	@Test
+	public void onStartup_shouldNotRegisterARepeatIntervalBeyondTheSupportedRange() {
+		// 1999999999s is ~63 years. JobRunr multiplies the interval by the number of intervals since the
+		// anchor in a long of nanoseconds, and the poll that overflows is the one serving every recurring job
+		TaskDefinition task = recurringTask(1999999999L);
+		when(schedulerDAO.getTasks()).thenReturn(Collections.singletonList(task));
+		when(storageProvider.getRecurringJobs()).thenReturn(new RecurringJobsResult());
+
+		schedulerService.onStartup();
+
+		verify(storageProvider, never()).saveRecurringJob(any(RecurringJob.class));
+	}
+	
+	@Test
+	public void rescheduleTask_shouldMoveTheAnchorOfAnUnchangedSchedule() throws Exception {
+		TaskDefinition task = recurringTask(3600L);
+		task.setStartTime(Date.from(Instant.now().minus(1, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS)));
+		UUID id = UUID.fromString(task.getUuid());
+		when(storageProvider.getJobById(id)).thenThrow(new JobNotFoundException(id));
+		when(storageProvider.getJobById(any(JobId.class))).thenThrow(new JobNotFoundException(id));
+		ArgumentCaptor<RecurringJob> registered = ArgumentCaptor.forClass(RecurringJob.class);
+		try (MockedStatic<Context> context = mockStatic(Context.class)) {
+			context.when(() -> Context.hasPrivilege(anyString())).thenReturn(true);
+			schedulerService.scheduleTask(task);
+			verify(storageProvider).saveRecurringJob(registered.capture());
+			// the registration JobRunr is running, which the reschedule replaces
+			when(storageProvider.getRecurringJobs()).thenReturn(recurringJobs(registered.getValue()));
+			
+			schedulerService.rescheduleTask(task);
+		}
+
+		ArgumentCaptor<RecurringJob> saved = ArgumentCaptor.forClass(RecurringJob.class);
+		verify(storageProvider, times(2)).saveRecurringJob(saved.capture());
+		List<RecurringJob> registrations = saved.getAllValues();
+		// JobRunr's master reloads only when the sum of createdAt changes; same anchor, same old schedule
+		assertTrue(registrations.get(1).getCreatedAt().isAfter(registrations.get(0).getCreatedAt()),
+			"the reschedule reused the anchor of the registration it replaced");
+		assertEquals("PT1H", registrations.get(1).getScheduleExpression());
+	}
+	
+	private RecurringJobsResult recurringJobs(RecurringJob... jobs) {
+		return new RecurringJobsResult(Arrays.asList(jobs));
+	}
+	
 	private TaskDefinition recurringTask(long repeatIntervalSeconds) {
 		TaskDefinition task = new TaskDefinition();
 		task.setUuid(UUID.randomUUID().toString());

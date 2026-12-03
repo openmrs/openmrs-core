@@ -9,7 +9,13 @@
  */
 package org.openmrs.scheduler;
 
+import java.util.Date;
+
+import org.openmrs.api.context.Context;
 import org.openmrs.util.OpenmrsClassLoader;
+import org.openmrs.util.PrivilegeConstants;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
@@ -19,7 +25,9 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class LegacyTask implements TaskHandler<TaskDefinition> {
-
+	
+	private static final Logger log = LoggerFactory.getLogger(LegacyTask.class);
+	
 	@Override
 	public void execute(TaskDefinition taskData, TaskContext taskContext) throws Exception {
 		Class<?> taskClass;
@@ -33,10 +41,53 @@ public class LegacyTask implements TaskHandler<TaskDefinition> {
 		if (instance instanceof Task) {
 			Task task = (Task) instance;
 			task.initialize(taskData);
-			task.execute();
+			try {
+				task.execute();
+			}
+			finally {
+				recordExecution(taskData);
+			}
 		} else {
 			throw new TaskException("Task class " + taskData.getTaskClass()
 					+ " must implement Task", false);
+		}
+	}
+	
+	/**
+	 * Records the run in {@code scheduler_task_config.last_execution_time}, as the timer-based scheduler
+	 * did before 2.9.0. It is the column administrators read to tell a task that is running from one that
+	 * has stopped, so it records every attempt, including a run that failed.
+	 * <p>
+	 * The definition is re-read rather than taken from the job payload, which was serialized when the task
+	 * was registered and would write back whatever its configuration was at that point.
+	 */
+	@SuppressWarnings("deprecation")
+	private static void recordExecution(TaskDefinition taskData) {
+		// Everything here is inside the catch, the privilege calls included: they resolve the thread's user
+		// context, which a task that closed the session has already cleared, and this runs in a finally
+		// where an exception would mask the task's own.
+		try {
+			// a task runs as whoever scheduled it, who need not be able to manage the scheduler
+			Context.addProxyPrivilege(PrivilegeConstants.MANAGE_SCHEDULER);
+			try {
+				SchedulerService schedulerService = Context.getSchedulerService();
+				// the only accessor that returns the definition rather than the JobRunr job
+				TaskDefinition current = schedulerService.getTaskByUuid(taskData.getUuid());
+				if (current == null) {
+					log.debug("Task [{}] is gone; not recording its last execution time", taskData.getUuid());
+					return;
+				}
+				current.setLastExecutionTime(new Date());
+				schedulerService.saveTaskDefinition(current);
+			}
+			finally {
+				Context.removeProxyPrivilege(PrivilegeConstants.MANAGE_SCHEDULER);
+			}
+		}
+		catch (Exception e) {
+			// never fail a task, or mask its own failure, over bookkeeping
+			log.warn("Failed to record the last execution time of task {} [{}]", taskData.getName(),
+			    taskData.getUuid(), e);
 		}
 	}
 }

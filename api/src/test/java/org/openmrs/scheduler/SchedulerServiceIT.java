@@ -104,6 +104,9 @@ public class SchedulerServiceIT extends BaseContextSensitiveNonTransactionalTest
 
 		schedulerService.scheduleTask(task);
 		waitForExecutedCount(2);
+
+		// the column administrators read to tell a task that is still running from one that has stopped
+		waitForLastExecutionTime(task.getId());
 	}
 
 	@Test
@@ -626,6 +629,19 @@ public class SchedulerServiceIT extends BaseContextSensitiveNonTransactionalTest
 		// Admin deletes user's task
 		schedulerService.deleteRecurringTask(taskUser2.getUuid());
 		assertFalse(schedulerService.getRecurringTask(taskUser2.getUuid()).isPresent());
+	}
+	
+	private void waitForLastExecutionTime(Integer taskId) throws InterruptedException {
+		long start = System.currentTimeMillis();
+		while (System.currentTimeMillis() - start < 30000) {
+			Context.clearSession(); // the task runs in its own session, on its own thread
+			Context.clearEntireCache();
+			if (schedulerService.getTask(taskId).getLastExecutionTime() != null) {
+				return;
+			}
+			Thread.sleep(200);
+		}
+		throw new RuntimeException("Task did not record its last execution time within 30s");
 	}
 	
 	private void waitForExecutedCount(int moreThan) throws InterruptedException {

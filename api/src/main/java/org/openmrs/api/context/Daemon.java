@@ -468,6 +468,8 @@ public final class Daemon {
 			} finally {
 				try {
 					Context.closeSession();
+					// the thread is pooled and outlives this work
+					releaseLeakedThreadSession();
 				} finally {
 					isDaemonThread.remove();
 					daemonThreadUser.remove();
@@ -491,6 +493,8 @@ public final class Daemon {
 			} finally {
 				try {
 					Context.closeSession();
+					// the thread is pooled and outlives this work
+					releaseLeakedThreadSession();
 				} finally {
 					isDaemonThread.remove();
 					daemonThreadUser.remove();
@@ -505,6 +509,17 @@ public final class Daemon {
 		return result;
 	}
 
+	/**
+	 * Releases a session the work left bound to this pooled thread, so the next unit of work that runs
+	 * here cannot silently join it along with its connection and its open database transaction.
+	 */
+	private static void releaseLeakedThreadSession() {
+		if (Context.releaseThreadSession()) {
+			log.warn("Daemon thread {} left its Hibernate session open; it was rolled back and closed. "
+				+ "Wrap the work's openSession()/closeSession() in try/finally.", Thread.currentThread().getName());
+		}
+	}
+	
 	private static CountDownLatch getCountDownLatch(boolean isThread) {
 		return isThread ? new CountDownLatch(1) : new CountDownLatch(0);
 	}
