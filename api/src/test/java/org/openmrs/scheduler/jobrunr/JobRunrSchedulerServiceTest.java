@@ -370,6 +370,46 @@ public class JobRunrSchedulerServiceTest {
 		assertEquals("PT1H", registrations.get(1).getScheduleExpression());
 	}
 	
+	/**
+	 * A start time centuries in the past is reachable by accident, because the legacy scheduler form parses
+	 * a two-digit year as that year. JobRunr counts the intervals since the anchor in nanoseconds, which
+	 * overflow about 292 years out and then fail the poll that serves every recurring job.
+	 */
+	@Test
+	public void scheduleTask_shouldNotAnchorARecurringTaskCenturiesInThePast() throws Exception {
+		TaskDefinition task = recurringTask(3600L);
+		Instant startTime = Instant.parse("1700-01-01T02:00:00Z");
+		task.setStartTime(Date.from(startTime));
+
+		schedulerService.scheduleTask(task);
+
+		ArgumentCaptor<RecurringJob> saved = ArgumentCaptor.forClass(RecurringJob.class);
+		verify(storageProvider).saveRecurringJob(saved.capture());
+		Instant anchor = saved.getValue().getCreatedAt();
+		// moved forward by whole intervals, so the phase of the configured start time survives
+		assertEquals(0, Duration.between(startTime, anchor).getSeconds() % 3600);
+		assertTrue(anchor.isAfter(Instant.now().minus(1, ChronoUnit.DAYS)), "anchor was left at " + anchor);
+		// and the arithmetic JobRunr does on every poll now works
+		assertTrue(saved.getValue().getNextRun(Instant.now()).isAfter(Instant.now()));
+	}
+
+	/**
+	 * The overflow above is reached by the age of the anchor, not by the interval, so a start time just
+	 * inside the limit must keep its anchor and its first run.
+	 */
+	@Test
+	public void scheduleTask_shouldKeepAnAnchorYoungerThanACentury() throws Exception {
+		TaskDefinition task = recurringTask(3600L);
+		Instant startTime = Instant.now().minus(3650, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
+		task.setStartTime(Date.from(startTime));
+
+		schedulerService.scheduleTask(task);
+
+		ArgumentCaptor<RecurringJob> saved = ArgumentCaptor.forClass(RecurringJob.class);
+		verify(storageProvider).saveRecurringJob(saved.capture());
+		assertEquals(startTime.minusSeconds(3600), saved.getValue().getCreatedAt());
+	}
+
 	private RecurringJobsResult recurringJobs(RecurringJob... jobs) {
 		return new RecurringJobsResult(Arrays.asList(jobs));
 	}

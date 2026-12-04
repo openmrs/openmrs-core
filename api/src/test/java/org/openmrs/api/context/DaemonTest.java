@@ -121,8 +121,31 @@ public class DaemonTest extends BaseContextSensitiveTest {
 			worker.shutdownNow();
 		}
 	}
-	
-	
+
+	/**
+	 * This entry point hands its body to the same pooled executor as the scheduler: execute() invokes
+	 * DaemonThread.run() on a reused worker rather than starting a thread, so a session the body leaves
+	 * open would stay bound to that worker and be joined by the next unit of work on it.
+	 *
+	 * @see Daemon#runInNewDaemonThread(Runnable)
+	 */
+	@Test
+	public void runInNewDaemonThread_shouldReleaseASessionTheRunnableLeftOpen() throws Exception {
+		AtomicReference<Session> leaked = new AtomicReference<>();
+		AtomicBoolean ran = new AtomicBoolean();
+
+		Daemon.runNewDaemonTask(() -> Daemon.runInNewDaemonThread(() -> {
+			// what a task that forgets its own closeSession() leaves behind
+			Context.openSession();
+			leaked.set(((SessionHolder) TransactionSynchronizationManager.getResource(sessionFactory)).getSession());
+			ran.set(true);
+		}), Daemon.callerKey()).get();
+
+		await().atMost(10, TimeUnit.SECONDS).untilTrue(ran);
+		await().atMost(10, TimeUnit.SECONDS).until(() -> !leaked.get().isOpen());
+	}
+
+
 	/**
 	 * @see Daemon#executeScheduledTaskAsUser(String, Daemon.DaemonTask)
 	 */

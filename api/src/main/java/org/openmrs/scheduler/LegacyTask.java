@@ -12,6 +12,7 @@ package org.openmrs.scheduler;
 import java.util.Date;
 
 import org.openmrs.api.context.Context;
+import org.openmrs.api.context.UserContext;
 import org.openmrs.util.OpenmrsClassLoader;
 import org.openmrs.util.PrivilegeConstants;
 import org.slf4j.Logger;
@@ -41,10 +42,17 @@ public class LegacyTask implements TaskHandler<TaskDefinition> {
 		if (instance instanceof Task) {
 			Task task = (Task) instance;
 			task.initialize(taskData);
+			// A task that opens and closes its own session clears this thread's user context with it, because
+			// closeSession() clears it whether or not the session it was paired with is the outermost one.
+			// Hold on to the context rather than leaving recordExecution to whatever the task left behind.
+			UserContext userContext = Context.isSessionOpen() ? Context.getUserContext() : null;
 			try {
 				task.execute();
 			}
 			finally {
+				if (userContext != null) {
+					Context.setUserContext(userContext);
+				}
 				recordExecution(taskData);
 			}
 		} else {
@@ -63,10 +71,13 @@ public class LegacyTask implements TaskHandler<TaskDefinition> {
 	 */
 	@SuppressWarnings("deprecation")
 	private static void recordExecution(TaskDefinition taskData) {
-		// Everything here is inside the catch, the privilege calls included: they resolve the thread's user
-		// context, which a task that closed the session has already cleared, and this runs in a finally
-		// where an exception would mask the task's own.
+		// Everything here is inside the catch, the privilege calls included: this runs in a finally, where an
+		// exception of its own would mask the task's.
 		try {
+			// The save below commits the session the task ran in, so drop whatever the task changed and did
+			// not save itself: closing the session discarded it before 2.9.0, and bookkeeping must not be
+			// what writes a half-finished change.
+			Context.clearSession();
 			// a task runs as whoever scheduled it, who need not be able to manage the scheduler
 			Context.addProxyPrivilege(PrivilegeConstants.MANAGE_SCHEDULER);
 			try {

@@ -236,6 +236,8 @@ public final class Daemon {
 				} finally {
 					try {
 						Context.closeSession();
+						// execute() runs this body on a pooled thread that outlives it
+						releaseLeakedThreadSession();
 					} finally {
 						isDaemonThread.remove();
 						daemonThreadUser.remove();
@@ -395,6 +397,8 @@ public final class Daemon {
 				} finally {
 					try {
 						Context.closeSession();
+						// execute() runs this body on a pooled thread that outlives it
+						releaseLeakedThreadSession();
 					} finally {
 						isDaemonThread.remove();
 						daemonThreadUser.remove();

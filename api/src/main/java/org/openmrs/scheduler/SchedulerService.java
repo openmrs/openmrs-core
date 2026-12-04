@@ -42,6 +42,29 @@ import org.openmrs.api.OpenmrsService;
 public interface SchedulerService extends OpenmrsService {
 	
 	/**
+	 * Shortest repeat interval a recurring task can be registered with, in seconds. JobRunr rejects
+	 * anything shorter.
+	 *
+	 * @since 2.9.0
+	 */
+	long MIN_REPEAT_INTERVAL_SECONDS = 5;
+	
+	/**
+	 * Longest repeat interval a recurring task can be registered with, in seconds: fifty years.
+	 * <p>
+	 * Beyond this an interval no longer describes a repeating schedule, and the next run is computed so far
+	 * out that the task never runs. Further out still, JobRunr's arithmetic gives up: it counts the
+	 * intervals since the job was created in a plain long of nanoseconds, which wraps past roughly 146 years
+	 * (scheduling runs in the past) and throws past roughly 292 years, in the poll that serves every
+	 * recurring job. Enough of those and JobRunr stops the background job server.
+	 * <p>
+	 * A task that should run once per boot belongs on {@code start_on_startup} with no repeat interval.
+	 *
+	 * @since 2.9.0
+	 */
+	long MAX_REPEAT_INTERVAL_SECONDS = 50L * 365 * 24 * 60 * 60;
+	
+	/**
 	 * Checks the status of a scheduled task.
 	 * 
 	 * @param id

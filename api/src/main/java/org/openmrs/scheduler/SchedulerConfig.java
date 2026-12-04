@@ -89,6 +89,11 @@ public class SchedulerConfig {
 		dataSource.setMaxIdleTime(300);
 		dataSource.setIdleConnectionTestPeriod(120);
 		dataSource.setTestConnectionOnCheckin(true);
+		// JobRunr shuts its background job server down when a heartbeat fails, so a connection broken by a
+		// database restart between two heartbeats would stop the scheduler until the next deploy. The
+		// unpooled DataSource used before could not hand one out. c3p0 0.9.5's default test is
+		// Connection.isValid(), not a query, so this costs a ping per checkout.
+		dataSource.setTestConnectionOnCheckout(true);
 		// JobRunr and ShedLock manage their own commits; never let pending work survive a check-in
 		dataSource.setAutoCommitOnClose(false);
 		return dataSource;

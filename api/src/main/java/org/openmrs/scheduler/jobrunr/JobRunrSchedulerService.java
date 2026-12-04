@@ -106,24 +106,13 @@ public class JobRunrSchedulerService extends BaseOpenmrsService implements Sched
 	}
 	
 	/**
-	 * JobRunr rejects recurring intervals shorter than this.
+	 * Oldest anchor a recurring registration may carry, a century. Beyond it JobRunr's nanosecond
+	 * arithmetic over the intervals since the anchor stops working, so {@link #registerRecurring} moves an
+	 * older anchor forward by whole intervals instead.
+	 *
+	 * @see SchedulerService#MAX_REPEAT_INTERVAL_SECONDS
 	 */
-	private static final long MIN_INTERVAL_SECONDS = 5;
-	
-	/**
-	 * Longest repeat interval that can be registered, fifty years.
-	 * <p>
-	 * Beyond this an interval no longer describes a repeating schedule, and JobRunr multiplies it by the
-	 * number of intervals since the job was created in a plain long of nanoseconds. For an absurd value that
-	 * overflows, and the exception surfaces in the poll that processes every recurring job: enough of them
-	 * and JobRunr stops the background job server.
-	 * <p>
-	 * A task that should run once per boot belongs on {@code start_on_startup} with no repeat interval. The
-	 * startup run is registered before this check, so flagging an interval here never costs a task its boot
-	 * run, and a huge interval against a past {@code start_time} did not repeat under the timer scheduler
-	 * either: it was scheduled one whole interval out.
-	 */
-	private static final long MAX_INTERVAL_SECONDS = 50 * 365 * 24 * 60 * 60L;
+	private static final long MAX_ANCHOR_AGE_SECONDS = 100L * 365 * 24 * 60 * 60;
 	
 	@Override
 	public void onStartup() {
@@ -347,14 +336,24 @@ public class JobRunrSchedulerService extends BaseOpenmrsService implements Sched
 	 */
 	private void registerRecurring(TaskDefinition task, String name, String scheduledBy, Instant replaced) {
 		long intervalSeconds = task.getRepeatInterval();
-		if (intervalSeconds < MIN_INTERVAL_SECONDS || intervalSeconds > MAX_INTERVAL_SECONDS) {
+		if (intervalSeconds < SchedulerService.MIN_REPEAT_INTERVAL_SECONDS
+			|| intervalSeconds > SchedulerService.MAX_REPEAT_INTERVAL_SECONDS) {
 			throw new IllegalArgumentException("Task " + name + " has repeat interval " + intervalSeconds
-				+ "s; supported intervals are " + MIN_INTERVAL_SECONDS + "s to " + MAX_INTERVAL_SECONDS
+				+ "s; supported intervals are " + SchedulerService.MIN_REPEAT_INTERVAL_SECONDS + "s to "
+				+ SchedulerService.MAX_REPEAT_INTERVAL_SECONDS
 				+ "s. A task that should run once needs no repeat interval.");
 		}
 		// JobRunr's first interval run is createdAt + interval, so anchor one interval before start_time
 		Instant anchor = task.getStartTime() != null
 			? task.getStartTime().toInstant().minusSeconds(intervalSeconds) : Instant.now();
+		// JobRunr counts the intervals since the anchor in nanoseconds, which overflow about 292 years out and
+		// then fail the poll that serves every recurring job. A start_time that old is reachable by accident:
+		// the legacy scheduler form parses a two-digit year as that year, so "26" is year 26. Move an anchor
+		// older than a century forward by whole intervals, which keeps the phase.
+		long secondsBehind = Duration.between(anchor, Instant.now()).getSeconds();
+		if (secondsBehind > MAX_ANCHOR_AGE_SECONDS) {
+			anchor = anchor.plusSeconds(secondsBehind - secondsBehind % intervalSeconds);
+		}
 		// JobRunr's master reloads recurring jobs only when the sum of their createdAt changes, so a
 		// re-registration landing on the anchor it replaces would keep running the old schedule until the
 		// next restart. A millisecond past it keeps the phase, and keeps moving across several reschedules.
