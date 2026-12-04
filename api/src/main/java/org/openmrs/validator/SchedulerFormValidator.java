@@ -10,6 +10,7 @@
 package org.openmrs.validator;
 
 import org.openmrs.annotation.Handler;
+import org.openmrs.scheduler.SchedulerService;
 import org.openmrs.scheduler.Task;
 import org.openmrs.scheduler.TaskDefinition;
 import org.openmrs.util.OpenmrsClassLoader;
@@ -62,6 +63,19 @@ public class SchedulerFormValidator implements Validator {
 			
 			ValidationUtils.rejectIfEmptyOrWhitespace(errors, "repeatInterval", "Scheduler.taskForm.required", new Object[] {
 			        "Repeat interval", taskDefinition.getRepeatInterval() });
+			
+			// Rejected here as well as at registration, so an unusable schedule is refused where it is
+			// entered rather than being saved and then failing to register at the next startup.
+			Long repeatInterval = taskDefinition.getRepeatInterval();
+			if (repeatInterval != null && repeatInterval > 0
+			        && (repeatInterval < SchedulerService.MIN_REPEAT_INTERVAL_SECONDS
+			                || repeatInterval > SchedulerService.MAX_REPEAT_INTERVAL_SECONDS)) {
+				errors.rejectValue("repeatInterval", "Scheduler.taskForm.repeatIntervalOutOfRange", new Object[] {
+				        repeatInterval, SchedulerService.MIN_REPEAT_INTERVAL_SECONDS,
+				        SchedulerService.MAX_REPEAT_INTERVAL_SECONDS },
+				    "Repeat interval must be between " + SchedulerService.MIN_REPEAT_INTERVAL_SECONDS + " and "
+				            + SchedulerService.MAX_REPEAT_INTERVAL_SECONDS + " seconds");
+			}
 			
 			ValidateUtil
 			        .validateFieldLengths(errors, obj.getClass(), "name", "description", "taskClass", "startTimePattern");
