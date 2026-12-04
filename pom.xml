@@ -653,7 +653,7 @@
 						<preparationGoals>clean install</preparationGoals>
 						<autoVersionSubmodules>true</autoVersionSubmodules>
 						<useReleaseProfile>false</useReleaseProfile>
-						<arguments>-Prelease -DskipTests</arguments>
+						<arguments>-Prelease -DskipTests -Dadditionalparam=-Xdoclint:none</arguments>
 						<tagNameFormat>@{project.version}</tagNameFormat>
 					</configuration>
 				</plugin>
