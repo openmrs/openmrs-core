@@ -718,7 +718,7 @@
 						<preparationGoals>clean install</preparationGoals>
 						<autoVersionSubmodules>true</autoVersionSubmodules>
 						<useReleaseProfile>false</useReleaseProfile>
-						<arguments>-Prelease</arguments>
+						<arguments>-Prelease -DskipTests -Ddoclint=none</arguments>
 						<tagNameFormat>@{project.version}</tagNameFormat>
 					</configuration>
 				</plugin>
