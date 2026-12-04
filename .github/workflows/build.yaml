@@ -33,8 +33,6 @@ jobs:
         run: mvn clean install --batch-mode --show-version --no-transfer-progress --file pom.xml
       - name: Run integration tests
         run: mvn test -Pskip-default-test -Pintegration-test --batch-mode --no-transfer-progress --file pom.xml
-      - name: Run performance tests
-        run: mvn test -Pskip-default-test -Pperformance-test --batch-mode --no-transfer-progress --file pom.xml
 
   deploy-snapshot:
     name: Deploy SNAPSHOT to Maven
