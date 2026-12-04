@@ -206,33 +206,7 @@ public class HibernateContextDAO implements ContextDAO {
 			} else {
 				// the user failed the username/password, increment their
 				// attempts here and set the "lockout" timestamp if necessary
-				long attempts;
-				try {
-					attempts = userSecurityStateDao.increment(userId, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS);
-				} catch (DAOException e) {
-					log.warn("Resetting the {} user security state of user {} because it does not hold a number",
-					    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS, userId, e);
-					userSecurityStateDao.setValue(userId, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS, "1");
-					attempts = 1;
-				}
-
-				int allowedFailedLoginCount = 7;
-				try {
-					Context.addProxyPrivilege(PrivilegeConstants.GET_GLOBAL_PROPERTIES);
-					allowedFailedLoginCount = Integer.parseInt(Context.getAdministrationService()
-					        .getGlobalProperty(OpenmrsConstants.GP_ALLOWED_FAILED_LOGINS_BEFORE_LOCKOUT).trim());
-				} catch (Exception ex) {
-					log.error("Unable to convert the global property {} to a valid integer. Using default value of 7.",
-					    OpenmrsConstants.GP_ALLOWED_FAILED_LOGINS_BEFORE_LOCKOUT);
-				} finally {
-					Context.removeProxyPrivilege(PrivilegeConstants.GET_GLOBAL_PROPERTIES);
-				}
-
-				if (attempts > allowedFailedLoginCount) {
-					// set the user as locked out at this exact time
-					userSecurityStateDao.setValue(userId, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP,
-					    String.valueOf(System.currentTimeMillis()));
-				}
+				recordFailedLoginAttempt(userId);
 			}
 		}
 
@@ -240,6 +214,36 @@ public class HibernateContextDAO implements ContextDAO {
 		// message regardless of username/pw combo entered
 		log.info("Failed login attempt (login={}) - {}", login, errorMsg);
 		throw new ContextAuthenticationException(errorMsg);
+	}
+
+	private void recordFailedLoginAttempt(Integer userId) {
+		long attempts;
+		try {
+			attempts = userSecurityStateDao.increment(userId, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS);
+		} catch (DAOException e) {
+			log.warn("Resetting the {} user security state of user {} because it does not hold a number",
+			    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS, userId, e);
+			userSecurityStateDao.setValue(userId, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS, "1");
+			attempts = 1;
+		}
+
+		int allowedFailedLoginCount = 7;
+		try {
+			Context.addProxyPrivilege(PrivilegeConstants.GET_GLOBAL_PROPERTIES);
+			allowedFailedLoginCount = Integer.parseInt(Context.getAdministrationService()
+			        .getGlobalProperty(OpenmrsConstants.GP_ALLOWED_FAILED_LOGINS_BEFORE_LOCKOUT).trim());
+		} catch (Exception ex) {
+			log.error("Unable to convert the global property {} to a valid integer. Using default value of 7.",
+			    OpenmrsConstants.GP_ALLOWED_FAILED_LOGINS_BEFORE_LOCKOUT);
+		} finally {
+			Context.removeProxyPrivilege(PrivilegeConstants.GET_GLOBAL_PROPERTIES);
+		}
+
+		if (attempts > allowedFailedLoginCount) {
+			// set the user as locked out at this exact time
+			userSecurityStateDao.setValue(userId, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP,
+			    String.valueOf(System.currentTimeMillis()));
+		}
 	}
 
 	private void setLastLoginTime(User candidateUser) {

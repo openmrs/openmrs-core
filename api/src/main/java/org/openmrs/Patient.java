@@ -189,6 +189,36 @@ public class Patient extends Person {
 	}
 
 	/**
+	 * Ensures that exactly one non-voided {@link PatientIdentifier} of this patient is marked as
+	 * preferred. The identifier returned by {@link #getPatientIdentifier()} is kept as preferred if it
+	 * is already marked preferred and is not voided; otherwise the first non-voided identifier in
+	 * {@link #getIdentifiers()} is marked as preferred. All other identifiers are marked as not
+	 * preferred.
+	 *
+	 * @since 3.0.0
+	 */
+	public void setPreferredIdentifier() {
+		PatientIdentifier preferredIdentifier = null;
+		PatientIdentifier possiblePreferredId = getPatientIdentifier();
+
+		if (possiblePreferredId != null && possiblePreferredId.getPreferred() && !possiblePreferredId.getVoided()) {
+			preferredIdentifier = possiblePreferredId;
+		}
+
+		for (PatientIdentifier id : getIdentifiers()) {
+			if (preferredIdentifier == null && !id.getVoided()) {
+				id.setPreferred(true);
+				preferredIdentifier = id;
+				continue;
+			}
+
+			if (!id.equals(preferredIdentifier)) {
+				id.setPreferred(false);
+			}
+		}
+	}
+
+	/**
 	 * Adds this PatientIdentifier if the patient doesn't contain it already
 	 *
 	 * @param patientIdentifier

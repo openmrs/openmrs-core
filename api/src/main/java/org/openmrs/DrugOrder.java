@@ -603,4 +603,14 @@ public class DrugOrder extends Order {
 	public boolean isNonCodedDrug() {
 		return StringUtils.isNotBlank(this.drugNonCoded);
 	}
+
+	@Override
+	public String getDefaultOrderTypeUuid() {
+		return OrderType.DRUG_ORDER_TYPE_UUID;
+	}
+
+	@Override
+	public Class<? extends Order> getDefaultOrderTypeClass() {
+		return DrugOrder.class;
+	}
 }

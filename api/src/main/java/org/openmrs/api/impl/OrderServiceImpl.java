@@ -38,8 +38,6 @@ import org.openmrs.OrderGroupAttributeType;
 import org.openmrs.OrderType;
 import org.openmrs.Patient;
 import org.openmrs.Provider;
-import org.openmrs.ReferralOrder;
-import org.openmrs.TestOrder;
 import org.openmrs.Visit;
 import org.openmrs.api.APIException;
 import org.openmrs.api.AmbiguousOrderException;
@@ -271,14 +269,8 @@ public class OrderServiceImpl extends BaseOpenmrsService implements OrderService
 		if (orderType == null) {
 			orderType = getOrderTypeByConcept(order.getConcept());
 		}
-		if (orderType == null && order instanceof DrugOrder) {
-			orderType = getDefaultOrderType(DrugOrder.class, OrderType.DRUG_ORDER_TYPE_UUID);
-		}
-		if (orderType == null && order instanceof TestOrder) {
-			orderType = getDefaultOrderType(TestOrder.class, OrderType.TEST_ORDER_TYPE_UUID);
-		}
-		if (orderType == null && order instanceof ReferralOrder) {
-			orderType = getDefaultOrderType(ReferralOrder.class, OrderType.REFERRAL_ORDER_TYPE_UUID);
+		if (orderType == null && order.getDefaultOrderTypeUuid() != null) {
+			orderType = getDefaultOrderType(order.getDefaultOrderTypeClass(), order.getDefaultOrderTypeUuid());
 		}
 		if (orderType == null) {
 			throw new OrderEntryException("Order.type.cannot.determine");
