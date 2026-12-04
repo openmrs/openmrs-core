@@ -19,6 +19,7 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import javax.persistence.LockTimeoutException;
 import javax.persistence.PessimisticLockException;
@@ -71,7 +72,19 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 public class HibernateContextDAO implements ContextDAO {
 	
 	private static final Logger log = LoggerFactory.getLogger(HibernateContextDAO.class);
-
+	
+	/**
+	 * Longest time, in seconds, that login attempts are refused after consecutive failures when the
+	 * {@link OpenmrsConstants#GP_MAX_FAILED_LOGIN_BACKOFF_TIME} global property is not configured.
+	 */
+	private static final long DEFAULT_MAX_FAILED_LOGIN_BACKOFF_SECONDS = 8L;
+	
+	/**
+	 * Highest exponent used when calculating the back-off, keeping the shift well below the point
+	 * where it would overflow so that the configured maximum can cap the delay.
+	 */
+	private static final int MAX_FAILED_LOGIN_BACKOFF_EXPONENT = 30;
+	
 	/**
 	 * The capability that proves to {@link Daemon} this class is allowed to act with daemon
      * permissions.
@@ -190,7 +203,23 @@ public class HibernateContextDAO implements ContextDAO {
 						"Invalid number of connection attempts. Please try again later.");
 				}
 			}
-
+			
+			long backoffTime = getLoginBackoffTimestamp(userId);
+			if (backoffTime > 0 && userSecurityStateDao.getValue(userId,
+			    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS) == null) {
+				// an unlock resets the counter, so it ends a back-off left over from before the unlock
+				userSecurityStateDao.delete(userId, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_BACKOFF_TIMESTAMP);
+				backoffTime = -1L;
+			}
+			// reject attempts made before the back-off from previous failures has elapsed. The password
+			// is not checked, so the attempt is not counted towards the lockout either. Counting it
+			// would lock out a user who retries faster than the back-off, and a refusal can never be an
+			// extra password guess.
+			if (backoffTime > System.currentTimeMillis() && getMaxFailedLoginBackoffSeconds() > 0) {
+				log.info("Rejected login attempt for {} because the failed-login back-off has not elapsed yet", login);
+				throw new ContextAuthenticationException(errorMsg);
+			}
+	
 			Object[] passwordAndSalt = (Object[]) session
 				.createNativeQuery("select password, salt from users where user_id = ?1")
 				.addScalar("password", StandardBasicTypes.STRING).addScalar("salt", StandardBasicTypes.STRING)
@@ -206,8 +235,10 @@ public class HibernateContextDAO implements ContextDAO {
 				candidateUser.getUserProperties().size();
 				candidateUser.getPrivileges().size();
 
-				// only clean up if the were some login failures, otherwise all should be clean
-				if (userSecurityStateDao.getValue(userId, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS) != null) {
+				// only clean up if there were some login failures, otherwise all should be clean
+				if (userSecurityStateDao.getValue(userId, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS) != null
+				        || userSecurityStateDao.getValue(userId,
+				            OpenmrsConstants.USER_SECURITY_STATE_LOGIN_BACKOFF_TIMESTAMP) != null) {
 					userDao.unlockUser(candidateUser);
 				}
 				setLastLoginTime(candidateUser);
@@ -248,6 +279,13 @@ public class HibernateContextDAO implements ContextDAO {
 					userSecurityStateDao.setValue(userId, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP,
 					    String.valueOf(System.currentTimeMillis()));
 				}
+				
+				long backoffMillis = calculateFailedLoginBackoffMillis(attempts, getMaxFailedLoginBackoffSeconds());
+				if (backoffMillis > 0) {
+					userSecurityStateDao.setValue(userId,
+					    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_BACKOFF_TIMESTAMP,
+					    String.valueOf(System.currentTimeMillis() + backoffMillis));
+				}
 			}
 		}
 
@@ -263,7 +301,68 @@ public class HibernateContextDAO implements ContextDAO {
 			String.valueOf(System.currentTimeMillis())
 		);
 	}
-
+	
+	/**
+	 * Gets the time before which login attempts for the given user must be rejected.
+	 *
+	 * @param userId the id of the user
+	 * @return the back-off timestamp in milliseconds, or a negative value if none is usable
+	 */
+	private long getLoginBackoffTimestamp(Integer userId) {
+		String backoffTimeString = userSecurityStateDao.getValue(userId,
+		    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_BACKOFF_TIMESTAMP);
+		if (StringUtils.isNotBlank(backoffTimeString) && !"0".equals(backoffTimeString)) {
+			try {
+				return Long.parseLong(backoffTimeString);
+			} catch (NumberFormatException e) {
+				log.warn("Removing the {} user security state of user {} because it does not hold a number: {}",
+				    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_BACKOFF_TIMESTAMP, userId, backoffTimeString);
+				userSecurityStateDao.delete(userId, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_BACKOFF_TIMESTAMP);
+			}
+		}
+		return -1L;
+	}
+	
+	/**
+	 * Calculates the back-off to apply after the given number of consecutive failed attempts. The
+	 * first failure is not backed off, the second waits one second, the third two seconds and so on.
+	 *
+	 * @param attempts the number of consecutive failed attempts
+	 * @param maxBackoffSeconds the maximum delay in seconds
+	 * @return the delay in milliseconds
+	 */
+	static long calculateFailedLoginBackoffMillis(long attempts, long maxBackoffSeconds) {
+		if (attempts < 2 || maxBackoffSeconds <= 0) {
+			return 0L;
+		}
+		
+		long exponent = Math.min(attempts - 2, MAX_FAILED_LOGIN_BACKOFF_EXPONENT);
+		long delaySeconds = 1L << exponent;
+		return TimeUnit.SECONDS.toMillis(Math.min(delaySeconds, maxBackoffSeconds));
+	}
+	
+	/**
+	 * Reads the maximum failed login back-off from the global property.
+	 *
+	 * @return the maximum delay in seconds, or zero if the back-off is disabled
+	 */
+	private long getMaxFailedLoginBackoffSeconds() {
+		try {
+			Context.addProxyPrivilege(PrivilegeConstants.GET_GLOBAL_PROPERTIES);
+			String maxBackoffProperty = Context.getAdministrationService().getGlobalProperty(
+			    OpenmrsConstants.GP_MAX_FAILED_LOGIN_BACKOFF_TIME);
+			if (StringUtils.isNotBlank(maxBackoffProperty)) {
+				return Math.max(Long.parseLong(maxBackoffProperty.trim()), 0L);
+			}
+		} catch (Exception ex) {
+			log.error("Unable to read the {} global property. Using the default of {} seconds.",
+			    OpenmrsConstants.GP_MAX_FAILED_LOGIN_BACKOFF_TIME, DEFAULT_MAX_FAILED_LOGIN_BACKOFF_SECONDS);
+		} finally {
+			Context.removeProxyPrivilege(PrivilegeConstants.GET_GLOBAL_PROPERTIES);
+		}
+		return DEFAULT_MAX_FAILED_LOGIN_BACKOFF_SECONDS;
+	}
+	
 	/**
 	 * @see org.openmrs.api.db.ContextDAO#getUserByUuid(java.lang.String)
 	 */

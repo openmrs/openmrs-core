@@ -17,6 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import javax.annotation.Resource;
@@ -239,6 +240,7 @@ public class ContextDAOTest extends BaseContextSensitiveTest {
 	 */
 	@Test
 	public void authenticate_shouldLockoutUserAfterEightFailedAttempts() {
+		setMaxFailedLoginBackoffSeconds(0);
 		// logout after the base setup
 		Context.logout();
 		
@@ -346,12 +348,222 @@ public class ContextDAOTest extends BaseContextSensitiveTest {
 		assertNull(Context.getUserService().getSecurityState(admin, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP));
 	}
 
+	@Test
+	public void authenticate_shouldStoreTheExponentialBackoffInTheSecurityStateStore() {
+		setMaxFailedLoginBackoffSeconds(60);
+		User admin = getAdmin();
+		long[] expectedDelays = { 0L, 1000L, 2000L, 4000L };
+		
+		for (int i = 0; i < expectedDelays.length; i++) {
+			long before = System.currentTimeMillis();
+			assertThrows(ContextAuthenticationException.class, () -> dao.authenticate("admin", "wrong"));
+			long after = System.currentTimeMillis();
+			String deadline = Context.getUserService().getSecurityState(admin,
+			    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_BACKOFF_TIMESTAMP);
+			
+			if (expectedDelays[i] == 0) {
+				assertNull(deadline, "failure " + (i + 1) + " must not start a back-off");
+			} else {
+				long storedDeadline = Long.parseLong(deadline);
+				assertTrue(storedDeadline >= before + expectedDelays[i]
+				        && storedDeadline <= after + expectedDelays[i],
+				    "failure " + (i + 1) + " stored a back-off of " + (storedDeadline - before) + " ms");
+				Context.getUserService().deleteSecurityState(admin,
+				    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_BACKOFF_TIMESTAMP);
+			}
+		}
+		
+		assertEquals(String.valueOf(expectedDelays.length), Context.getUserService().getSecurityState(admin,
+		    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS));
+		assertNoLegacyBackoffProperty();
+	}
+	
+	@Test
+	public void authenticate_shouldRejectAttemptsBeforeTheBackoffExpiresWithoutChangingSecurityState() {
+		User admin = getAdmin();
+		String deadline = String.valueOf(System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(1));
+		Context.getUserService().saveSecurityState(admin, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS, "2");
+		Context.getUserService().saveSecurityState(admin,
+		    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_BACKOFF_TIMESTAMP, deadline);
+		
+		ContextAuthenticationException refused = assertThrows(ContextAuthenticationException.class,
+		    () -> dao.authenticate("admin", "test"));
+		ContextAuthenticationException unknownUser = assertThrows(ContextAuthenticationException.class,
+		    () -> dao.authenticate("some invalid username", "test"));
+		assertEquals(unknownUser.getMessage().replace("some invalid username", ""),
+		    refused.getMessage().replace("admin", ""),
+		    "A refusal must read like an unknown username, or it reveals which usernames exist");
+		
+		assertEquals("2", Context.getUserService().getSecurityState(admin,
+		    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS));
+		assertEquals(deadline, Context.getUserService().getSecurityState(admin,
+		    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_BACKOFF_TIMESTAMP));
+		assertNull(Context.getUserService().getSecurityState(admin,
+		    OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP));
+		assertNoLegacyBackoffProperty();
+	}
+	
+	@Test
+	public void authenticate_shouldClearTheBackoffAndAttemptsAfterSuccessfulLogin() {
+		User admin = getAdmin();
+		Context.getUserService().saveSecurityState(admin, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS, "2");
+		Context.getUserService().saveSecurityState(admin,
+		    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_BACKOFF_TIMESTAMP,
+		    String.valueOf(System.currentTimeMillis() - 1));
+		
+		assertEquals("admin", dao.authenticate("admin", "test").getUsername());
+		
+		assertNull(Context.getUserService().getSecurityState(admin,
+		    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS));
+		assertNull(Context.getUserService().getSecurityState(admin,
+		    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_BACKOFF_TIMESTAMP));
+		assertNoLegacyBackoffProperty();
+	}
+	
+	@Test
+	public void authenticate_shouldClearTheAttemptsAfterSuccessfulLoginWhenNoBackoffIsStored() {
+		assertThrows(ContextAuthenticationException.class, () -> dao.authenticate("admin", "wrong"));
+		assertEquals("1", Context.getUserService().getSecurityState(getAdmin(),
+		    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS));
+		
+		assertEquals("admin", dao.authenticate("admin", "test").getUsername());
+		
+		assertNull(Context.getUserService().getSecurityState(getAdmin(),
+		    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS));
+	}
+	
+	@Test
+	public void authenticate_shouldIgnoreBackoffWhenTheFailedAttemptsWereCleared() {
+		User admin = getAdmin();
+		Context.getUserService().saveSecurityState(admin, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS, "2");
+		Context.getUserService().saveSecurityState(admin,
+		    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_BACKOFF_TIMESTAMP,
+		    String.valueOf(System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(1)));
+		Context.getUserService().deleteSecurityState(admin,
+		    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS);
+		
+		assertThrows(ContextAuthenticationException.class, () -> dao.authenticate("admin", "wrong"));
+		assertEquals("1", Context.getUserService().getSecurityState(admin,
+		    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS));
+		assertNull(Context.getUserService().getSecurityState(admin,
+		    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_BACKOFF_TIMESTAMP));
+		assertEquals("admin", dao.authenticate("admin", "test").getUsername());
+		assertNull(Context.getUserService().getSecurityState(admin,
+		    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_BACKOFF_TIMESTAMP));
+	}
+	
+	@Test
+	public void authenticate_shouldIgnoreStoredBackoffWhenTheMaximumIsZero() {
+		User admin = getAdmin();
+		Context.getUserService().saveSecurityState(admin, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS, "2");
+		Context.getUserService().saveSecurityState(admin,
+		    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_BACKOFF_TIMESTAMP,
+		    String.valueOf(System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(1)));
+		setMaxFailedLoginBackoffSeconds(0);
+		
+		assertEquals("admin", dao.authenticate("admin", "test").getUsername());
+		assertNull(Context.getUserService().getSecurityState(admin,
+		    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_BACKOFF_TIMESTAMP));
+	}
+	
+	@Test
+	public void authenticate_shouldRemoveTheBackoffEntryWhenItDoesNotHoldANumber() {
+		User admin = getAdmin();
+		Context.getUserService().saveSecurityState(admin, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS, "2");
+		Context.getUserService().saveSecurityState(admin,
+		    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_BACKOFF_TIMESTAMP, "junk");
+		
+		assertEquals("admin", dao.authenticate("admin", "test").getUsername());
+		assertNull(Context.getUserService().getSecurityState(admin,
+		    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_BACKOFF_TIMESTAMP));
+	}
+	
+	@Test
+	public void authenticate_shouldKeepLockingOutUsersWhileTheBackoffIsEnabled() {
+		setMaxFailedLoginBackoffSeconds(60);
+		Context.getAdministrationService().setGlobalProperty(
+		    OpenmrsConstants.GP_ALLOWED_FAILED_LOGINS_BEFORE_LOCKOUT, "1");
+		
+		assertThrows(ContextAuthenticationException.class, () -> dao.authenticate("admin", "wrong"));
+		assertThrows(ContextAuthenticationException.class, () -> dao.authenticate("admin", "wrong"));
+		
+		User admin = getAdmin();
+		assertNotNull(Context.getUserService().getSecurityState(admin,
+		    OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP));
+		
+		ContextAuthenticationException exception = assertThrows(ContextAuthenticationException.class,
+		    () -> dao.authenticate("admin", "test"));
+		assertTrue(exception.getMessage().contains("Invalid number of connection attempts"), exception.getMessage());
+	}
+	
+	@Test
+	public void authenticate_shouldLockoutUserWhoWaitsOutEachBackoff() {
+		setMaxFailedLoginBackoffSeconds(3);
+		Context.getAdministrationService().setGlobalProperty(
+		    OpenmrsConstants.GP_ALLOWED_FAILED_LOGINS_BEFORE_LOCKOUT, "3");
+		User admin = getAdmin();
+		long[] expectedDelays = { 0L, 1000L, 2000L, 3000L };
+		
+		for (int i = 0; i < expectedDelays.length; i++) {
+			long before = System.currentTimeMillis();
+			assertThrows(ContextAuthenticationException.class, () -> dao.authenticate("admin", "wrong"));
+			long after = System.currentTimeMillis();
+			String deadline = Context.getUserService().getSecurityState(admin,
+			    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_BACKOFF_TIMESTAMP);
+			
+			if (expectedDelays[i] == 0) {
+				assertNull(deadline, "failure " + (i + 1) + " must not start a back-off");
+				continue;
+			}
+			long storedDeadline = Long.parseLong(deadline);
+			assertTrue(storedDeadline >= before + expectedDelays[i] && storedDeadline <= after + expectedDelays[i],
+			    "failure " + (i + 1) + " stored a back-off of " + (storedDeadline - before) + " ms");
+			Context.getUserService().deleteSecurityState(admin,
+			    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_BACKOFF_TIMESTAMP);
+		}
+		
+		ContextAuthenticationException exception = assertThrows(ContextAuthenticationException.class,
+		    () -> dao.authenticate("admin", "test"));
+		assertTrue(exception.getMessage().contains("Invalid number of connection attempts"), exception.getMessage());
+	}
+	
+	@Test
+	public void authenticate_shouldClearTheBackoffWhenTheLockoutWindowExpires() {
+		lockOutAdminSixMinutesAgo();
+		User admin = getAdmin();
+		Context.getUserService().saveSecurityState(admin,
+		    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_BACKOFF_TIMESTAMP,
+		    String.valueOf(System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(1)));
+		
+		assertEquals("admin", dao.authenticate("admin", "test").getUsername());
+		assertNull(Context.getUserService().getSecurityState(admin,
+		    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_BACKOFF_TIMESTAMP));
+	}
+	
 	private void lockOutAdminSixMinutesAgo() {
 		User admin = Context.getUserService().getUser(1);
 		Context.getUserService().saveSecurityState(admin, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS, "7");
 		Context.getUserService().saveSecurityState(admin, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP,
 		    String.valueOf(System.currentTimeMillis() - TimeUnit.MINUTES.toMillis(6)));
 	}
+	
+	private User getAdmin() {
+		return Context.getUserService().getUser(1);
+	}
+	
+	private void setMaxFailedLoginBackoffSeconds(long seconds) {
+		Context.getAdministrationService().setGlobalProperty(
+		    OpenmrsConstants.GP_MAX_FAILED_LOGIN_BACKOFF_TIME, String.valueOf(seconds));
+	}
+	
+	private void assertNoLegacyBackoffProperty() {
+		Number count = (Number) sessionFactory.getCurrentSession()
+		        .createNativeQuery("select count(*) from user_property where property in (?1, ?2)")
+		        .setParameter(1, "loginBackoffTimestamp")
+		        .setParameter(2, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_BACKOFF_TIMESTAMP).getSingleResult();
+		assertEquals(0L, count.longValue());
+	}
+	
 
 	/**
 	 * @see ContextDAO#authenticate(String,String)
@@ -377,6 +589,7 @@ public class ContextDAOTest extends BaseContextSensitiveTest {
 	 */
 	@Test
 	public void authenticate_shouldPassRegressionTestFor1580() {
+		setMaxFailedLoginBackoffSeconds(0);
 		// logout after the base setup
 		Context.logout();
 		
