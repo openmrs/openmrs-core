@@ -39,6 +39,7 @@ import org.openmrs.ConceptSource;
 import org.openmrs.ConceptStopWord;
 import org.openmrs.Drug;
 import org.openmrs.DrugIngredient;
+import org.openmrs.Obs;
 import org.openmrs.Person;
 import org.openmrs.api.db.ConceptDAO;
 import org.openmrs.parameter.ConceptSearchCriteria;
@@ -2591,6 +2592,10 @@ public interface ConceptService extends OpenmrsService {
 	@PreAuthorize("hasPermission(#context, '" + PrivilegeConstants.GET_CONCEPTS + "')")
 	@PostAuthorize("hasPermission(returnObject, '" + PrivilegeConstants.GET_CONCEPTS + "')")
 	ConceptReferenceRange getConceptReferenceRange(ConceptReferenceRangeContext context);
+
+	@PreAuthorize("hasPermission(#context, '" + PrivilegeConstants.GET_CONCEPTS + "')")
+	@PostAuthorize("hasPermission(returnObject, '" + PrivilegeConstants.GET_CONCEPTS + "')")
+	Obs.Interpretation getConceptInterpretation(ConceptReferenceRangeContext context);
 
 	/**
 	 * Completely purge a <code>ConceptReferenceRange</code> from the database.

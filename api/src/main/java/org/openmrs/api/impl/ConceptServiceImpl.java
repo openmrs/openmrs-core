@@ -37,6 +37,7 @@ import org.openmrs.ConceptClass;
 import org.openmrs.ConceptComplex;
 import org.openmrs.ConceptDatatype;
 import org.openmrs.ConceptDescription;
+import org.openmrs.ConceptInterpretationRule;
 import org.openmrs.ConceptMap;
 import org.openmrs.ConceptMapType;
 import org.openmrs.ConceptName;
@@ -2141,6 +2142,62 @@ public class ConceptServiceImpl extends BaseOpenmrsService implements ConceptSer
 		// governed the selection so callers can tell an explicit priority was applied.
 		selectedRange.setPriority(maxPriority);
 		return selectedRange;
+	}
+
+	@Override
+	public Obs.Interpretation getConceptInterpretation(ConceptReferenceRangeContext context) {
+		if (context == null) {
+			throw new IllegalArgumentException("ConceptReferenceRangeContext must not be null");
+		}
+
+		Concept concept = HibernateUtil.getRealObjectFromProxy(context.getConcept());
+		if (concept == null) {
+			return null;
+		}
+		if (concept.getConceptId() != null) {
+			concept = HibernateUtil.getRealObjectFromProxy(Context.getConceptService().getConcept(concept.getConceptId()));
+		} else if (StringUtils.isNotBlank(concept.getUuid())) {
+			Concept fetchedByUuid = Context.getConceptService().getConceptByUuid(concept.getUuid());
+			if (fetchedByUuid != null) {
+				concept = HibernateUtil.getRealObjectFromProxy(fetchedByUuid);
+			}
+		}
+		if (concept == null || concept.getInterpretationRules() == null || concept.getInterpretationRules().isEmpty()) {
+			return null;
+		}
+
+		ConceptReferenceRangeUtility referenceRangeUtility = new ConceptReferenceRangeUtility();
+		ConceptInterpretationRule bestMatch = null;
+
+		for (ConceptInterpretationRule rule : concept.getInterpretationRules()) {
+			if (rule == null) {
+				continue;
+			}
+			String criteria = rule.getCriteria();
+			if (criteria != null
+			        && referenceRangeUtility.evaluateCriteria(StringEscapeUtils.unescapeHtml4(criteria), context)) {
+				if (bestMatch == null || compareRulePriority(rule, bestMatch) < 0) {
+					bestMatch = rule;
+				}
+			}
+		}
+
+		return bestMatch != null ? bestMatch.getInterpretation() : null;
+	}
+
+	private int compareRulePriority(ConceptInterpretationRule first, ConceptInterpretationRule second) {
+		Integer p1 = first.getPriority();
+		Integer p2 = second.getPriority();
+		if (p1 == null && p2 == null) {
+			return 0;
+		}
+		if (p1 == null) {
+			return 1;
+		}
+		if (p2 == null) {
+			return -1;
+		}
+		return p1.compareTo(p2);
 	}
 
 	/**
