@@ -29,6 +29,7 @@ import javax.persistence.JoinColumn;
 import javax.persistence.ManyToOne;
 import javax.persistence.Table;
 import javax.persistence.Transient;
+import javax.persistence.Version;
 import java.util.Date;
 
 /**
@@ -89,6 +90,10 @@ public class Condition extends BaseFormRecordableOpenmrsData {
 	@ManyToOne(optional = true)
 	@JoinColumn(name = "encounter_id")
 	private Encounter encounter;
+	
+	@Version
+	@Column(name = "version", nullable = false, columnDefinition = "int default 0")
+	private Integer version = 0;
 	
 	public Condition() {
 	}
@@ -409,4 +414,25 @@ public class Condition extends BaseFormRecordableOpenmrsData {
 		this.encounter = encounter;
 	}
 
+	
+	/**
+	 * Gets the optimistic-locking version of this condition. Hibernate raises it by one on every update,
+	 * and refuses an update made from a copy whose version is no longer the stored one.
+	 *
+	 * @return the version
+	 * @since 2.9.0
+	 */
+	public Integer getVersion() {
+		return version;
+	}
+	
+	/**
+	 * Sets the optimistic-locking version. Managed by Hibernate; not meant to be set by callers.
+	 *
+	 * @param version the version
+	 * @since 2.9.0
+	 */
+	public void setVersion(Integer version) {
+		this.version = version;
+	}
 }
