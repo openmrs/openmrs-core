@@ -489,6 +489,47 @@ public class ObsValidatorTest extends BaseContextSensitiveTest {
 	 * @see ObsValidator#validate(Object, Errors)
 	 */
 	@Test
+	public void validate_shouldRejectGroupMembersIfAChildObsIsAboveTheAbsoluteHighRange() {
+		Context.getConceptService().getConceptNumeric(5089).setHiAbsolute(75.0);
+		
+		Errors errors = validateGroupWithAWeightChildOf(80.0);
+		
+		assertTrue(errors.hasFieldErrors("groupMembers"));
+	}
+	
+	/**
+	 * @see ObsValidator#validate(Object, Errors)
+	 */
+	@Test
+	public void validate_shouldRejectGroupMembersIfAChildObsIsBelowTheAbsoluteLowRange() {
+		Context.getConceptService().getConceptNumeric(5089).setLowAbsolute(10.0);
+		
+		Errors errors = validateGroupWithAWeightChildOf(5.0);
+		
+		assertTrue(errors.hasFieldErrors("groupMembers"));
+	}
+	
+	private Errors validateGroupWithAWeightChildOf(double weight) {
+		Obs obs = new Obs();
+		obs.setPerson(Context.getPersonService().getPerson(2));
+		obs.setConcept(Context.getConceptService().getConcept(5089));
+		obs.setObsDatetime(new Date());
+		Obs child = new Obs();
+		child.setPerson(Context.getPersonService().getPerson(2));
+		child.setConcept(Context.getConceptService().getConcept(5089));
+		child.setObsDatetime(new Date());
+		child.setValueNumeric(weight);
+		obs.addGroupMember(child);
+		
+		Errors errors = new BindException(obs, "obs");
+		obsValidator.validate(obs, errors);
+		return errors;
+	}
+	
+	/**
+	 * @see ObsValidator#validate(Object, Errors)
+	 */
+	@Test
 	public void validate_shouldFailForANullObject() {
 		APIException exception = assertThrows(APIException.class, () -> obsValidator.validate(null, null));
 		assertThat(exception.getMessage(), is(CoreMatchers.equalTo("Obs can't be null"))); 
