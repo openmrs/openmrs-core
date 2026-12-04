@@ -9,11 +9,14 @@
  */
 package org.openmrs.api;
 
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -41,6 +44,7 @@ import org.openmrs.messagesource.MutableMessageSource;
 import org.openmrs.messagesource.impl.MutableResourceBundleMessageSource;
 import org.openmrs.module.Module;
 import org.openmrs.module.ModuleActivator;
+import org.openmrs.module.ModuleFactory;
 import org.openmrs.test.jupiter.BaseContextSensitiveTest;
 import org.openmrs.util.HttpClient;
 import org.openmrs.util.LocaleUtility;
@@ -69,6 +73,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
@@ -1499,6 +1504,65 @@ public class AdministrationServiceTest extends BaseContextSensitiveTest {
 
 		// verify hook methods must be called
 		verify(activator).setupOnVersionChange(previousCoreVersion, previousModuleVersion);
+	}
+
+	@Test
+	public void isCoreSetupOnVersionChangeNeeded_shouldReadTheStoredVersionBeforeLiquibaseAddsTheGlobalPropertyPrivilegeColumns()
+	        throws SQLException {
+		assumeTrue(useInMemoryDatabase(), "skipped because the column renames below are H2 syntax");
+		// startup reads core.version before Liquibase runs, and a database last started by 2.6.x or earlier does not
+		// have the privilege columns that liquibase-update-to-latest-2.7.x.xml adds to global_property yet
+		renameGlobalPropertyPrivilegeColumns("", "_renamed");
+		try {
+			executeUpdate("insert into global_property (property, property_value, uuid) values ('core.version', '2.6.17', '"
+			        + UUID.randomUUID() + "')");
+			assertTrue(adminService.isCoreSetupOnVersionChangeNeeded());
+
+			executeUpdate("update global_property set property_value = '" + OpenmrsConstants.OPENMRS_VERSION_BUILD
+			        + "' where property = 'core.version'");
+			assertFalse(adminService.isCoreSetupOnVersionChangeNeeded());
+		} finally {
+			// H2 commits the open transaction when a column is renamed, so the row is deleted before the renames back
+			executeUpdate("delete from global_property where property = 'core.version'");
+			renameGlobalPropertyPrivilegeColumns("_renamed", "");
+		}
+	}
+
+	@Test
+	public void isModuleSetupOnVersionChangeNeeded_shouldReadTheStoredVersionBeforeLiquibaseAddsTheGlobalPropertyPrivilegeColumns()
+	        throws SQLException {
+		assumeTrue(useInMemoryDatabase(), "skipped because the column renames below are H2 syntax");
+		Module module = new Module("Test Module");
+		module.setModuleId("testmodule");
+		module.setVersion("1.2.3");
+		ModuleFactory.getLoadedModulesMap().put(module.getModuleId(), module);
+		renameGlobalPropertyPrivilegeColumns("", "_renamed");
+		try {
+			// the stored core version must be this build's, or the check returns before it reads the module's version
+			executeUpdate("insert into global_property (property, property_value, uuid) values ('core.version', '"
+			        + OpenmrsConstants.OPENMRS_VERSION_BUILD + "', '" + UUID.randomUUID() + "')");
+			executeUpdate(
+			    "insert into global_property (property, property_value, uuid) values ('module.testmodule.version', '1.2.3', '"
+			            + UUID.randomUUID() + "')");
+			assertFalse(adminService.isModuleSetupOnVersionChangeNeeded("testmodule"));
+		} finally {
+			executeUpdate("delete from global_property where property in ('core.version', 'module.testmodule.version')");
+			renameGlobalPropertyPrivilegeColumns("_renamed", "");
+			ModuleFactory.getLoadedModulesMap().remove(module.getModuleId());
+		}
+	}
+
+	private void renameGlobalPropertyPrivilegeColumns(String fromSuffix, String toSuffix) throws SQLException {
+		for (String column : new String[] { "view_privilege", "edit_privilege", "delete_privilege" }) {
+			executeUpdate(
+			    "alter table global_property alter column " + column + fromSuffix + " rename to " + column + toSuffix);
+		}
+	}
+
+	private void executeUpdate(String sql) throws SQLException {
+		try (Statement statement = getConnection().createStatement()) {
+			statement.executeUpdate(sql);
+		}
 	}
 
 	private void grantTestUserRole(String roleName) {
