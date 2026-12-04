@@ -201,7 +201,14 @@ public class DaemonTest extends BaseContextSensitiveTest {
 		AtomicReference<String> saved = new AtomicReference<>();
 		Daemon.runNewDaemonTask(() -> {
 			Context.getUserService().saveUserProperty("daemonTest.key", "value");
-			saved.set(Context.getUserService().getUser(Context.getAuthenticatedUserId()).getUserProperty("daemonTest.key"));
+			try {
+				saved.set(Context.getUserService().getUser(Context.getAuthenticatedUserId()).getUserProperty("daemonTest.key"));
+			}
+			finally {
+				// the daemon task commits its own transaction, which the test's rollback does not undo
+				Context.getUserService().removeUserProperty(
+				    Context.getUserService().getUser(Context.getAuthenticatedUserId()), "daemonTest.key");
+			}
 		}, Daemon.callerKey()).get();
 
 		assertThat(saved.get(), is("value"));
@@ -212,7 +219,14 @@ public class DaemonTest extends BaseContextSensitiveTest {
 		AtomicReference<String> saved = new AtomicReference<>();
 		Daemon.runNewDaemonTask(() -> {
 			Context.getUserService().saveUserProperties(Collections.singletonMap("daemonTest.key", "value"));
-			saved.set(Context.getUserService().getUser(Context.getAuthenticatedUserId()).getUserProperty("daemonTest.key"));
+			try {
+				saved.set(Context.getUserService().getUser(Context.getAuthenticatedUserId()).getUserProperty("daemonTest.key"));
+			}
+			finally {
+				// the daemon task commits its own transaction, which the test's rollback does not undo
+				Context.getUserService().removeUserProperty(
+				    Context.getUserService().getUser(Context.getAuthenticatedUserId()), "daemonTest.key");
+			}
 		}, Daemon.callerKey()).get();
 
 		assertThat(saved.get(), is("value"));
