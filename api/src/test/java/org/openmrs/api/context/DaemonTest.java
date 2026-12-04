@@ -85,11 +85,18 @@ public class DaemonTest extends BaseContextSensitiveTest {
 		// replay
 		User createdUser = Context.getContextDAO().createUser(u, "P@ssw0rd", Arrays.asList("Provider", "Foobar Role"));
 		
-		// verif
-		Assert.assertNotNull(createdUser.getId());
-		Set<String> roleNames = createdUser.getRoles().stream().map(r -> r.getName()).collect(Collectors.toSet());
-		Assert.assertTrue(roleNames.contains("Provider"));
-		Assert.assertFalse(roleNames.contains("Foobar Role")); // a bogus role name has just no impact on the created user
+		try {
+			// verif
+			Assert.assertNotNull(createdUser.getId());
+			Set<String> roleNames = createdUser.getRoles().stream().map(r -> r.getName()).collect(Collectors.toSet());
+			Assert.assertTrue(roleNames.contains("Provider"));
+			Assert.assertFalse(roleNames.contains("Foobar Role")); // a bogus role name has just no impact on the created user
+		}
+		finally {
+			// the user was committed in a daemon thread, which the test's rollback does not undo,
+			// so purge it the same way for the tests that run after this one (e.g. UserServiceTest)
+			new PrivateSchedulerTask(new PurgeUserTask(createdUser.getUserId())).runTask();
+		}
 	}
 	
 	@Test 
@@ -201,6 +208,26 @@ public class DaemonTest extends BaseContextSensitiveTest {
 				another.join();
 			}
 			catch (InterruptedException ex) {}
+		}
+	}
+	
+	/**
+	 * A task that purges a user and its person.
+	 */
+	private class PurgeUserTask extends AbstractTask {
+		
+		private final Integer userId;
+		
+		PurgeUserTask(Integer userId) {
+			this.userId = userId;
+		}
+		
+		@Override
+		public void execute() {
+			User user = Context.getUserService().getUser(userId);
+			Person person = user.getPerson();
+			Context.getUserService().purgeUser(user);
+			Context.getPersonService().purgePerson(person);
 		}
 	}
 	
