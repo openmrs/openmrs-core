@@ -18,6 +18,7 @@ import org.openmrs.scheduler.TaskData;
 import org.openmrs.scheduler.TaskException;
 import org.openmrs.scheduler.TaskHandler;
 import org.springframework.context.ApplicationContext;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContextAware;
 import org.springframework.core.GenericTypeResolver;
 import org.springframework.stereotype.Component;
@@ -31,12 +32,31 @@ import org.springframework.stereotype.Component;
 public class JobRequestHandlerAdapter implements org.jobrunr.jobs.lambdas.JobRequestHandler<JobRequestAdapter>, ApplicationContextAware {
 	
 	private ApplicationContext applicationContext;
+	
+	/**
+	 * The server whose shutdown this handler must not run work into. Injected rather than looked up so
+	 * that it is the one belonging to this handler's application context: during startup OpenMRS refreshes
+	 * the context a second time, and the server of the context being replaced stops while the new one runs.
+	 */
+	private JobRunrServerLifecycle jobRunrServerLifecycle;
 
 	/**
 	 * The capability that proves to {@link Daemon} this class is allowed to act with daemon
      * permissions.
 	 */
 	private static volatile Daemon.CallerKey daemonCallerKey;
+
+	@Autowired(required = false)
+	public void setJobRunrServerLifecycle(JobRunrServerLifecycle jobRunrServerLifecycle) {
+		this.jobRunrServerLifecycle = jobRunrServerLifecycle;
+	}
+
+	/**
+	 * @return the injected server lifecycle, for the wiring test
+	 */
+	JobRunrServerLifecycle getJobRunrServerLifecycle() {
+		return jobRunrServerLifecycle;
+	}
 
 	@Override
 	public void setApplicationContext(ApplicationContext applicationContext) {
@@ -46,6 +66,14 @@ public class JobRequestHandlerAdapter implements org.jobrunr.jobs.lambdas.JobReq
 	@SuppressWarnings("unchecked")
 	@Override
 	public void run(JobRequestAdapter jobRequestAdapter) throws Exception {
+		if (jobRunrServerLifecycle != null && jobRunrServerLifecycle.isStopping()) {
+			// JobRunr asks its thread pool to shut down, which still runs every job already queued, while
+			// OpenMRS goes on to stop its modules and close its session factory. Don't start this one: the
+			// InterruptedException cause makes JobRunr record its own "background job server has stopped"
+			// message and retry the job, rather than failing it on a closed EntityManagerFactory.
+			throw new JobRunrException("OpenMRS is shutting down; this job was not started", false,
+				new InterruptedException("OpenMRS is shutting down"));
+		}
 		TaskData request = jobRequestAdapter.getJobRequest();
 		TaskContext context = new JobRunrTaskContext(jobContext(), jobRequestAdapter.getUserSystemId());
 		Map<String, TaskHandler> handlers = applicationContext.getBeansOfType(TaskHandler.class);
