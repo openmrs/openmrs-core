@@ -13,11 +13,18 @@ package org.openmrs.api.db.hibernate;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Date;
 import java.util.List;
 
+import javax.persistence.OptimisticLockException;
+
+import org.hibernate.SessionFactory;
+import org.hibernate.StaleStateException;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.openmrs.CodedOrFreeText;
 import org.openmrs.Concept;
@@ -37,6 +44,9 @@ public class HibernateConditionDAOTest extends BaseContextSensitiveTest {
 	
 	@Autowired
 	ConditionDAO dao;
+	
+	@Autowired
+	SessionFactory sessionFactory;
 	
 	
 	@BeforeEach
@@ -140,5 +150,63 @@ public class HibernateConditionDAOTest extends BaseContextSensitiveTest {
 		dao.deleteCondition(condition);
 
 		assertNull(dao.getConditionByUuid(uuid));
+	}
+	
+	@Test
+	public void shouldStartAtVersionZeroAndRaiseTheVersionOnEachUpdate() {
+		Condition condition = dao.getConditionByUuid("2cc6880e-2c46-15e4-9038-a6c5e4d22fb7");
+		assertEquals(0, (int) condition.getVersion());
+		
+		condition.setClinicalStatus(ConditionClinicalStatus.ACTIVE);
+		dao.saveCondition(condition);
+		sessionFactory.getCurrentSession().flush();
+		assertEquals(1, (int) condition.getVersion());
+		
+		condition.setClinicalStatus(ConditionClinicalStatus.INACTIVE);
+		dao.saveCondition(condition);
+		sessionFactory.getCurrentSession().flush();
+		assertEquals(2, (int) condition.getVersion());
+	}
+	
+	@Test
+	public void shouldRefuseAnUpdateMadeFromAStaleCopy() {
+		Condition condition = dao.getConditionByUuid("2cc6880e-2c46-15e4-9038-a6c5e4d22fb7");
+		condition.setClinicalStatus(ConditionClinicalStatus.ACTIVE);
+		dao.saveCondition(condition);
+		sessionFactory.getCurrentSession().flush();
+		assertEquals(1, (int) condition.getVersion());
+		
+		// a copy read before that update: detached, still at version 0
+		sessionFactory.getCurrentSession().evict(condition);
+		condition.setVersion(0);
+		condition.setClinicalStatus(ConditionClinicalStatus.INACTIVE);
+		dao.saveCondition(condition);
+		
+		Exception e = assertThrows(Exception.class, () -> sessionFactory.getCurrentSession().flush());
+		boolean optimisticLockFailure = false;
+		for (Throwable t = e; t != null; t = t.getCause()) {
+			optimisticLockFailure |= t instanceof StaleStateException || t instanceof OptimisticLockException;
+		}
+		assertTrue(optimisticLockFailure, "expected an optimistic-lock failure, got " + e);
+	}
+	
+	@Test
+	@Disabled("Fails today: Hibernate raises the version in memory and writes nothing. Passes with the commented-out "
+	        + "differsFromLoadedState check in ChainingInterceptor.onFlushDirty (O3-6114 proof of concept)")
+	public void shouldKeepTheVersionInStepWithTheDatabaseWhenOnlyTheCreatorChanges() {
+		Condition condition = dao.getConditionByUuid("2cc6880e-2c46-15e4-9038-a6c5e4d22fb7");
+		condition.setClinicalStatus(ConditionClinicalStatus.ACTIVE);
+		dao.saveCondition(condition);
+		sessionFactory.getCurrentSession().flush();
+		
+		// creator is never written by an UPDATE; within the same second dateChanged does not change either
+		condition.setCreator(null);
+		dao.saveCondition(condition);
+		sessionFactory.getCurrentSession().flush();
+		
+		Number stored = (Number) sessionFactory.getCurrentSession()
+		        .createNativeQuery("select version from conditions where uuid = :uuid")
+		        .setParameter("uuid", condition.getUuid()).uniqueResult();
+		assertEquals(stored.intValue(), (int) condition.getVersion());
 	}
 }
