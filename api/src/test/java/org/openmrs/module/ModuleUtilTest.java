@@ -118,8 +118,15 @@ public class ModuleUtilTest extends BaseContextSensitiveTest {
 	        throws Exception {
 
 		final String currentVersion = "1.9.8";
+		String originalVersion = Whitebox.getInternalState(OpenmrsConstants.class, "OPENMRS_VERSION_SHORT");
 		Whitebox.setInternalState(OpenmrsConstants.class, "OPENMRS_VERSION_SHORT", currentVersion);
-		assertTrue(ModuleUtil.isOpenmrsVersionInVersions( currentVersion, "1.10.*"));
+		try {
+			assertTrue(ModuleUtil.isOpenmrsVersionInVersions( currentVersion, "1.10.*"));
+		}
+		finally {
+			// later tests (e.g. the module activator tests) check modules' required versions against this
+			Whitebox.setInternalState(OpenmrsConstants.class, "OPENMRS_VERSION_SHORT", originalVersion);
+		}
 	}
 
 	/**
@@ -129,8 +136,14 @@ public class ModuleUtilTest extends BaseContextSensitiveTest {
 	public void isOpenmrsVersionInVersions_shouldReturnFalseIfCurrentOpenmrsVersionDoesNotMatchAnyElementInVersions()
 	        throws Exception {
 
+		String originalVersion = Whitebox.getInternalState(OpenmrsConstants.class, "OPENMRS_VERSION_SHORT");
 		Whitebox.setInternalState(OpenmrsConstants.class, "OPENMRS_VERSION_SHORT", "1.9.8");
-		assertFalse(ModuleUtil.isOpenmrsVersionInVersions("1.11.*", "2.1.0"));
+		try {
+			assertFalse(ModuleUtil.isOpenmrsVersionInVersions("1.11.*", "2.1.0"));
+		}
+		finally {
+			Whitebox.setInternalState(OpenmrsConstants.class, "OPENMRS_VERSION_SHORT", originalVersion);
+		}
 	}
 
 	/**
