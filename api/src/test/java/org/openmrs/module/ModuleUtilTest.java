@@ -117,9 +117,15 @@ public class ModuleUtilTest extends BaseContextSensitiveTest {
 		modifiersField.setAccessible(true);
 		modifiersField.setInt(versionField, versionField.getModifiers() & ~Modifier.FINAL);
 		final String currentVersion = "1.9.8";
+		String originalVersion = (String) versionField.get(null);
 		versionField.set(null, currentVersion);
-
-		Assert.assertTrue(ModuleUtil.isOpenmrsVersionInVersions( currentVersion, "1.10.*"));
+		try {
+			Assert.assertTrue(ModuleUtil.isOpenmrsVersionInVersions( currentVersion, "1.10.*"));
+		}
+		finally {
+			// later tests (e.g. the module activator tests) check modules' required versions against this
+			versionField.set(null, originalVersion);
+		}
 	}
 
 	/**
@@ -133,9 +139,14 @@ public class ModuleUtilTest extends BaseContextSensitiveTest {
 		Field modifiersField = Field.class.getDeclaredField("modifiers");
 		modifiersField.setAccessible(true);
 		modifiersField.setInt(versionField, versionField.getModifiers() & ~Modifier.FINAL);
+		String originalVersion = (String) versionField.get(null);
 		versionField.set(null, "1.9.8");
-
-		Assert.assertFalse(ModuleUtil.isOpenmrsVersionInVersions("1.11.*", "2.1.0"));
+		try {
+			Assert.assertFalse(ModuleUtil.isOpenmrsVersionInVersions("1.11.*", "2.1.0"));
+		}
+		finally {
+			versionField.set(null, originalVersion);
+		}
 	}
 
 	/**
