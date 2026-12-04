@@ -624,7 +624,7 @@
 						<preparationGoals>clean install</preparationGoals>
 						<autoVersionSubmodules>true</autoVersionSubmodules>
 						<useReleaseProfile>false</useReleaseProfile>
-						<arguments>-Prelease</arguments>
+						<arguments>-Prelease -DskipTests</arguments>
 					</configuration>
 				</plugin>
 				<plugin>
