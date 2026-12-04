@@ -60,6 +60,7 @@ public class PersonQueryTest {
 		assertNull(PersonQuery.singleCharacterTerms("joshua -j"));
 		assertNull(PersonQuery.singleCharacterTerms("(joshua j)"));
 		assertNull(PersonQuery.singleCharacterTerms("joshua~ j"));
+		assertNull(PersonQuery.singleCharacterTerms("j\n\"john smith\""));
 	}
 
 	@Test

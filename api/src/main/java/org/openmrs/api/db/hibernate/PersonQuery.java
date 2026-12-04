@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 
+import org.apache.commons.lang3.StringUtils;
 import org.hibernate.search.engine.search.common.BooleanOperator;
 import org.hibernate.search.engine.search.predicate.SearchPredicate;
 import org.hibernate.search.engine.search.predicate.dsl.BooleanPredicateOptionsCollector;
@@ -226,7 +227,7 @@ public class PersonQuery {
 	 * @return the initials, or null to match the query unchanged
 	 */
 	static List<String> singleCharacterTerms(String query) {
-		if (query == null || query.matches(".*[\"+|*()~].*")) {
+		if (query == null || StringUtils.containsAny(query, "\"+|*()~")) {
 			return null;
 		}
 		List<String> initials = new ArrayList<>();
