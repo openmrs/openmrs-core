@@ -1,0 +1,127 @@
+# build and test with Maven, then deploy the SNAPSHOT
+name: Build with Maven
+
+# each maintenance branch carries its own copy of this workflow, limited to that branch
+on:
+  push:
+    branches:
+      - 1.11.x
+  pull_request:
+    branches:
+      - 1.11.x
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # 1.x builds and tests only on JDK 7 (on JDK 8 some tests fail). Maven runs in this image
+  # from a normal step rather than as a job container, because the image's glibc is too old
+  # for the Node-based actions. -Dhttps.protocols: JDK 7 needs TLS 1.2 enabled to reach the
+  # Maven repository.
+  MAVEN_IMAGE: maven:3-jdk-7@sha256:0e25b3f5d68e22425c9d9de8bb6323d189d1b48ab835d5cc86b9c99cfb65388d
+  MVN_ARGS: --batch-mode --show-version --no-transfer-progress -Dhttps.protocols=TLSv1.2
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Cache Maven repository
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: maven-jdk7-${{ hashFiles('**/pom.xml') }}
+          restore-keys: maven-jdk7-
+      - name: Build and run unit tests
+        run: |
+          mkdir -p ~/.m2/repository
+          docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e MAVEN_CONFIG=/tmp/.m2 \
+            -v "$PWD":/src -w /src -v ~/.m2/repository:/m2 "$MAVEN_IMAGE" \
+            mvn $MVN_ARGS -Dmaven.repo.local=/m2 -Duser.home=/tmp clean install
+      - name: Run integration tests
+        run: |
+          docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e MAVEN_CONFIG=/tmp/.m2 \
+            -v "$PWD":/src -w /src -v ~/.m2/repository:/m2 "$MAVEN_IMAGE" \
+            mvn $MVN_ARGS -Dmaven.repo.local=/m2 -Duser.home=/tmp test -Pskip-default-test -Pintegration-test
+
+  deploy-snapshot:
+    name: Deploy SNAPSHOT to Maven
+    needs: build
+    if: >-
+      ${{ github.repository == 'openmrs/openmrs-core'
+      && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+      && contains(fromJSON('["1.11.x"]'), github.ref_name) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: deploy-snapshot-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Cache Maven repository
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: maven-jdk7-${{ hashFiles('**/pom.xml') }}
+          restore-keys: maven-jdk7-
+      - name: Check project version is a SNAPSHOT
+        id: snapshot
+        run: |
+          set -e
+          VERSION=$(sed -n '0,/<version>/s:.*<version>\(.*\)</version>.*:\1:p' pom.xml)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if [[ "$VERSION" == *-SNAPSHOT ]]; then
+            echo "is_snapshot=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "is_snapshot=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Project version $VERSION is not a SNAPSHOT; skipping deploy."
+          fi
+      - name: Check this commit is still the branch tip
+        id: freshness
+        if: ${{ steps.snapshot.outputs.is_snapshot == 'true' }}
+        run: |
+          set -e
+          git fetch --quiet --depth=1 origin "$GITHUB_REF_NAME"
+          if [ "$(git rev-parse HEAD)" = "$(git rev-parse FETCH_HEAD)" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "current=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Skipping deploy: $GITHUB_REF_NAME has moved past $(git rev-parse --short HEAD); the run for the newer commit deploys instead."
+          fi
+      - name: Verify deploy credentials are available
+        if: ${{ steps.snapshot.outputs.is_snapshot == 'true' && steps.freshness.outputs.current == 'true' }}
+        env:
+          MAVEN_REPO_USERNAME: ${{ secrets.MAVEN_REPO_USERNAME }}
+          MAVEN_REPO_API_KEY: ${{ secrets.MAVEN_REPO_API_KEY }}
+        run: |
+          if [ -z "$MAVEN_REPO_USERNAME" ] || [ -z "$MAVEN_REPO_API_KEY" ]; then
+            echo "::error::The MAVEN_REPO_USERNAME / MAVEN_REPO_API_KEY secrets are not available to this repository. Scope the org secrets to openmrs-core to enable snapshot deployment."
+            exit 1
+          fi
+      - name: Deploy SNAPSHOT to Maven
+        if: ${{ steps.snapshot.outputs.is_snapshot == 'true' && steps.freshness.outputs.current == 'true' }}
+        env:
+          MAVEN_REPO_USERNAME: ${{ secrets.MAVEN_REPO_USERNAME }}
+          MAVEN_REPO_API_KEY: ${{ secrets.MAVEN_REPO_API_KEY }}
+        run: |
+          set -e
+          mkdir -p ~/.m2/repository
+          # the credentials stay in the environment; settings.xml only names the variables
+          cat > "$RUNNER_TEMP/settings.xml" <<'EOF'
+          <settings>
+            <servers>
+              <server>
+                <id>openmrs-repo-snapshots</id>
+                <username>${env.MAVEN_REPO_USERNAME}</username>
+                <password>${env.MAVEN_REPO_API_KEY}</password>
+              </server>
+            </servers>
+          </settings>
+          EOF
+          docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e MAVEN_CONFIG=/tmp/.m2 \
+            -e MAVEN_REPO_USERNAME -e MAVEN_REPO_API_KEY \
+            -v "$PWD":/src -w /src -v ~/.m2/repository:/m2 -v "$RUNNER_TEMP/settings.xml":/settings.xml:ro \
+            "$MAVEN_IMAGE" \
+            mvn $MVN_ARGS -Dmaven.repo.local=/m2 -Duser.home=/tmp -s /settings.xml \
+            deploy -DskipTests=true -Dmaven.javadoc.skip=true
