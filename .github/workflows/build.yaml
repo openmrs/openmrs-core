@@ -1,0 +1,141 @@
+# build and test with Maven, then deploy the SNAPSHOT
+name: Build with Maven
+
+# each maintenance branch carries its own copy of this workflow, limited to that branch
+on:
+  push:
+    branches:
+      - 2.4.x
+  pull_request:
+    branches:
+      - 2.4.x
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        platform:
+          - ubuntu-latest
+          - windows-latest
+        java-version:
+          - 8
+          - 11
+        exclude:
+          - platform: windows-latest
+            java-version: 11
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup JDK
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: 'temurin'
+          java-version: ${{ matrix.java-version }}
+          cache: 'maven'
+      - name: Build and run unit tests
+        run: mvn clean install --batch-mode --show-version --no-transfer-progress --file pom.xml
+      - name: Run integration tests
+        run: mvn test -Pskip-default-test -Pintegration-test --batch-mode --no-transfer-progress --file pom.xml
+
+  # apply the 2.3.x snapshots and the 2.4.x updates to an empty PostgreSQL database
+  liquibase-postgres:
+    name: Liquibase on PostgreSQL
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:12
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup JDK
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: 'temurin'
+          java-version: 8
+          cache: 'maven'
+      - name: Load 2.3.x schema
+        run: >-
+          mvn -f api/pom.xml org.liquibase:liquibase-maven-plugin:3.10.2:update --batch-mode --no-transfer-progress -Dliquibase.url=jdbc:postgresql://localhost:5432/postgres -Dliquibase.changelogSchemaName=public -Dliquibase.username=postgres -Dliquibase.password=postgres -Dliquibase.driver=org.postgresql.Driver -Djava.awt.headless=true -Dliquibase.promptOnNonLocalDatabase=false -Dliquibase.changeLogFile=src/main/resources/org/openmrs/liquibase/snapshots/schema-only/liquibase-schema-only-2.3.x.xml
+      - name: Load 2.3.x core data
+        run: >-
+          mvn -f api/pom.xml org.liquibase:liquibase-maven-plugin:3.10.2:update --batch-mode --no-transfer-progress -Dliquibase.url=jdbc:postgresql://localhost:5432/postgres -Dliquibase.changelogSchemaName=public -Dliquibase.username=postgres -Dliquibase.password=postgres -Dliquibase.driver=org.postgresql.Driver -Djava.awt.headless=true -Dliquibase.promptOnNonLocalDatabase=false -Dliquibase.changeLogFile=src/main/resources/org/openmrs/liquibase/snapshots/core-data/liquibase-core-data-2.3.x.xml
+      - name: Update to latest 2.4.x
+        run: >-
+          mvn -f api/pom.xml org.liquibase:liquibase-maven-plugin:3.10.2:update --batch-mode --no-transfer-progress -Dliquibase.url=jdbc:postgresql://localhost:5432/postgres -Dliquibase.changelogSchemaName=public -Dliquibase.username=postgres -Dliquibase.password=postgres -Dliquibase.driver=org.postgresql.Driver -Djava.awt.headless=true -Dliquibase.promptOnNonLocalDatabase=false -Dliquibase.changeLogFile=src/main/resources/org/openmrs/liquibase/updates/liquibase-update-to-latest-2.4.x.xml
+
+  deploy-snapshot:
+    name: Deploy SNAPSHOT to Maven
+    needs: [build, liquibase-postgres]
+    if: >-
+      ${{ github.repository == 'openmrs/openmrs-core'
+      && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+      && contains(fromJSON('["2.4.x"]'), github.ref_name) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    concurrency:
+      group: deploy-snapshot-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup JDK
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: 'temurin'
+          java-version: 8
+          cache: 'maven'
+          server-id: openmrs-repo-snapshots
+          server-username: MAVEN_REPO_USERNAME
+          server-password: MAVEN_REPO_API_KEY
+      - name: Check project version is a SNAPSHOT
+        id: snapshot
+        run: |
+          set -e
+          VERSION=$(mvn help:evaluate -Dexpression=project.version -q -DforceStdout --batch-mode)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if [[ "$VERSION" == *-SNAPSHOT ]]; then
+            echo "is_snapshot=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "is_snapshot=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Project version $VERSION is not a SNAPSHOT; skipping deploy."
+          fi
+      - name: Check this commit is still the branch tip
+        id: freshness
+        if: ${{ steps.snapshot.outputs.is_snapshot == 'true' }}
+        run: |
+          set -e
+          git fetch --quiet --depth=1 origin "$GITHUB_REF_NAME"
+          if [ "$(git rev-parse HEAD)" = "$(git rev-parse FETCH_HEAD)" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "current=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Skipping deploy: $GITHUB_REF_NAME has moved past $(git rev-parse --short HEAD); the run for the newer commit deploys instead."
+          fi
+      - name: Verify deploy credentials are available
+        if: ${{ steps.snapshot.outputs.is_snapshot == 'true' && steps.freshness.outputs.current == 'true' }}
+        env:
+          MAVEN_REPO_USERNAME: ${{ secrets.MAVEN_REPO_USERNAME }}
+          MAVEN_REPO_API_KEY: ${{ secrets.MAVEN_REPO_API_KEY }}
+        run: |
+          if [ -z "$MAVEN_REPO_USERNAME" ] || [ -z "$MAVEN_REPO_API_KEY" ]; then
+            echo "::error::The MAVEN_REPO_USERNAME / MAVEN_REPO_API_KEY secrets are not available to this repository. Scope the org secrets to openmrs-core to enable snapshot deployment."
+            exit 1
+          fi
+      - name: Deploy SNAPSHOT to Maven
+        if: ${{ steps.snapshot.outputs.is_snapshot == 'true' && steps.freshness.outputs.current == 'true' }}
+        run: mvn deploy -DskipTests=true -D"maven.javadoc.skip"=true --batch-mode --show-version --no-transfer-progress --file pom.xml
+        env:
+          MAVEN_REPO_USERNAME: ${{ secrets.MAVEN_REPO_USERNAME }}
+          MAVEN_REPO_API_KEY: ${{ secrets.MAVEN_REPO_API_KEY }}
+
