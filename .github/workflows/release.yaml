@@ -48,7 +48,9 @@ jobs:
 
   release:
     needs: check-build
-    uses: openmrs/openmrs-contrib-gha-workflows/.github/workflows/release-backend-module.yml@main
+    # pinned to a commit (main on 2026-11-25), since this job gets the release secrets; the
+    # shared workflow loads its scripts at this same commit (job.workflow_sha)
+    uses: openmrs/openmrs-contrib-gha-workflows/.github/workflows/release-backend-module.yml@f907903754bb980274b2520f9062b32144223f94
     permissions:
       contents: write
     with:
