@@ -1,0 +1,64 @@
+# Releases a 2.1.x version of openmrs-core with maven-release-plugin, as Bamboo's
+# "Release to maven" stage did, by calling the shared OpenMRS module release workflow.
+#
+# Run it on this branch:
+#   gh workflow run release.yaml --ref 2.1.x [-f release_version=2.1.8] [-f development_version=2.1.9-SNAPSHOT]
+#
+# Like Bamboo's release-prepare-perform.sh, it runs maven-release-plugin 3.1.1 prepare and
+# perform (tag @{project.version}, deploy to openmrs-repo-releases, commit the next SNAPSHOT
+# version), then deploys that SNAPSHOT. The release build skips tests, so check-build first
+# requires a successful build.yaml run (which runs them) for the commit being released.
+# Pushes use the release bot App, a bypass actor on this branch's ruleset.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_version:
+        description: 'Version to release (e.g. 2.1.8). If blank, the pom version without -SNAPSHOT.'
+        required: false
+        default: ''
+      development_version:
+        description: 'Next development version (e.g. 2.1.9-SNAPSHOT). If blank, maven-release-plugin increments it.'
+        required: false
+        default: ''
+
+permissions: {}
+
+jobs:
+  check-build:
+    name: Require a green build
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    steps:
+      - name: Require a successful build of this commit on 2.1.x
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "${GITHUB_REF_NAME}" != "2.1.x" ]]; then
+            echo "::error::Dispatch this workflow on 2.1.x, not '${GITHUB_REF_NAME}'"
+            exit 1
+          fi
+          SUCCESSFUL_RUNS=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/build.yaml/runs?head_sha=${GITHUB_SHA}&status=success&exclude_pull_requests=true" --jq '.total_count')
+          if [[ "${SUCCESSFUL_RUNS}" -lt 1 ]]; then
+            echo "::error::No successful 'Build with Maven' run for ${GITHUB_SHA}; wait for CI to pass on 2.1.x before releasing"
+            exit 1
+          fi
+
+  release:
+    needs: check-build
+    uses: openmrs/openmrs-contrib-gha-workflows/.github/workflows/release-backend-module.yml@main
+    permissions:
+      contents: write
+    with:
+      release_version: ${{ inputs.release_version }}
+      development_version: ${{ inputs.development_version }}
+      java_version: '8'
+      create_github_release: false
+    secrets:
+      MAVEN_REPO_USERNAME: ${{ secrets.MAVEN_REPO_USERNAME }}
+      MAVEN_REPO_API_KEY: ${{ secrets.MAVEN_REPO_API_KEY }}
+      APP_ID: ${{ secrets.OMRS_RELEASE_BOT_APP_ID }}
+      APP_PRIVATE_KEY: ${{ secrets.OMRS_RELEASE_BOT_PRIVATE_KEY }}
+      BOT_PAT: ${{ secrets.OMRS_BOT_GH_TOKEN }}
