@@ -262,6 +262,10 @@ public class Context {
 	public static void clearUserContext() {
 		log.trace("Clearing user context");
 
+		UserContext userContext = userContextHolder.get();
+		if (userContext != null) {
+			userContext.clearProxyPrivileges();
+		}
 		userContextHolder.remove();
 		SecurityContextHolder.clearContext();
 	}
