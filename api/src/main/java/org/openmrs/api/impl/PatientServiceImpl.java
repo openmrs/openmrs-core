@@ -71,6 +71,8 @@ import org.openmrs.patient.IdentifierValidator;
 import org.openmrs.patient.impl.LuhnIdentifierValidator;
 import org.openmrs.person.PersonMergeLog;
 import org.openmrs.person.PersonMergeLogData;
+import org.openmrs.security.OpenmrsAuthenticationToken;
+import org.openmrs.security.OpenmrsPermissionEvaluator;
 import org.openmrs.serialization.SerializationException;
 import org.openmrs.util.OpenmrsConstants;
 import org.openmrs.util.OpenmrsUtil;
@@ -81,12 +83,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-
-import org.openmrs.security.OpenmrsAuthenticationToken;
-import org.openmrs.security.OpenmrsPermissionEvaluator;
-import org.springframework.security.core.context.SecurityContextHolder;
 
 /**
  * Default implementation of the patient service. This class should not be used on its own. The

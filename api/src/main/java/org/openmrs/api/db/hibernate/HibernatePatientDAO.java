@@ -9,6 +9,7 @@
  */
 package org.openmrs.api.db.hibernate;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -27,6 +28,7 @@ import jakarta.persistence.TemporalType;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Join;
+import jakarta.persistence.criteria.LocalDateField;
 import jakarta.persistence.criteria.Order;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
@@ -281,30 +283,31 @@ public class HibernatePatientDAO implements PatientDAO {
 		CriteriaBuilder builder = session.getCriteriaBuilder();
 		CriteriaQuery<Patient> query = builder.createQuery(Patient.class);
 		Root<Patient> root = query.from(Patient.class);
+		var birthdate = root.<Date> get("birthdate");
+		var deathDate = root.<Date> get("deathDate");
 
-		var birthdate = root.<Date>get("birthdate");
-		var deathDate = root.<Date>get("deathDate");
+		var referenceDate = builder.<Date> selectCase().when(builder.lessThan(deathDate, today), deathDate).otherwise(today);
 
-		var referenceDate = builder.<Date>selectCase().when(builder.lessThan(deathDate, today), deathDate)
-				.otherwise(today);
+		var birthdateAsLocalDate = birthdate.cast(LocalDate.class);
+		var referenceDateAsLocalDate = referenceDate.cast(LocalDate.class);
 
-		var birthYear = builder.function("year", Integer.class, birthdate);
-		var birthMonth = builder.function("month", Integer.class, birthdate);
-		var birthDay = builder.function("day", Integer.class, birthdate);
+		var birthYear = builder.extract(LocalDateField.YEAR, birthdateAsLocalDate);
+		var birthMonth = builder.extract(LocalDateField.MONTH, birthdateAsLocalDate);
+		var birthDay = builder.extract(LocalDateField.DAY, birthdateAsLocalDate);
 
-		var referenceYear = builder.function("year", Integer.class, referenceDate);
-		var referenceMonth = builder.function("month", Integer.class, referenceDate);
-		var referenceDay = builder.function("day", Integer.class, referenceDate);
+		var referenceYear = builder.extract(LocalDateField.YEAR, referenceDateAsLocalDate);
+		var referenceMonth = builder.extract(LocalDateField.MONTH, referenceDateAsLocalDate);
+		var referenceDay = builder.extract(LocalDateField.DAY, referenceDateAsLocalDate);
 
 		var beforeBirthday = builder.or(builder.lt(referenceMonth, birthMonth),
-				builder.and(builder.equal(referenceMonth, birthMonth), builder.lt(referenceDay, birthDay)));
+		    builder.and(builder.equal(referenceMonth, birthMonth), builder.lt(referenceDay, birthDay)));
 
-		var adjustment = builder.<Integer>selectCase().when(beforeBirthday, 1).otherwise(0);
+		var adjustment = builder.<Integer> selectCase().when(beforeBirthday, 1).otherwise(0);
 
 		var age = builder.diff(builder.diff(referenceYear, birthYear), adjustment);
 
 		query.select(root).where(builder.isFalse(root.get("voided")), builder.isNotNull(birthdate),
-				builder.between(age, minAge, maxAge));
+		    builder.between(age, minAge, maxAge));
 
 		query.orderBy(builder.asc(root.get("patientId")));
 

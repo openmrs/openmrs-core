@@ -586,6 +586,32 @@ public class HibernatePatientDAOTest extends BaseContextSensitiveTest {
 	}
 
 	@Test
+	public void getPatientsByAgeRange_shouldMatchPersonAgeForLeapDayBirthdays() {
+		Patient patientDiedBeforeLeapBirthday = new Patient();
+		patientDiedBeforeLeapBirthday.addName(new PersonName("Test", null, "LeapBirthdayBefore"));
+		patientDiedBeforeLeapBirthday.setGender("M");
+		patientDiedBeforeLeapBirthday.setBirthdate(Date.valueOf("2000-02-29"));
+		patientDiedBeforeLeapBirthday.setDeathDate(Date.valueOf("2021-02-28"));
+		patientDiedBeforeLeapBirthday = hibernatePatientDao.savePatient(patientDiedBeforeLeapBirthday);
+
+		Patient patientDiedAfterLeapBirthday = new Patient();
+		patientDiedAfterLeapBirthday.addName(new PersonName("Test", null, "LeapBirthdayAfter"));
+		patientDiedAfterLeapBirthday.setGender("M");
+		patientDiedAfterLeapBirthday.setBirthdate(Date.valueOf("2000-02-29"));
+		patientDiedAfterLeapBirthday.setDeathDate(Date.valueOf("2021-03-01"));
+		patientDiedAfterLeapBirthday = hibernatePatientDao.savePatient(patientDiedAfterLeapBirthday);
+
+		Context.flushSession();
+
+		assertEquals(20, patientDiedBeforeLeapBirthday.getAge());
+		assertEquals(21, patientDiedAfterLeapBirthday.getAge());
+		assertTrue(hibernatePatientDao.getPatientsByAgeRange(20, 20).contains(patientDiedBeforeLeapBirthday));
+		assertFalse(hibernatePatientDao.getPatientsByAgeRange(20, 20).contains(patientDiedAfterLeapBirthday));
+		assertTrue(hibernatePatientDao.getPatientsByAgeRange(21, 21).contains(patientDiedAfterLeapBirthday));
+		assertFalse(hibernatePatientDao.getPatientsByAgeRange(21, 21).contains(patientDiedBeforeLeapBirthday));
+	}
+
+	@Test
 	public void getPatientsByAgeRange_shouldPaginateResults() {
 		for (int i = 0; i < 5; i++) {
 			Patient patient = new Patient();
