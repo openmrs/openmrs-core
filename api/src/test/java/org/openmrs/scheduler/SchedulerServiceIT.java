@@ -32,6 +32,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Calendar;
 import java.util.Collection;
+import java.util.Date;
 import java.util.List;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -156,6 +157,30 @@ public class SchedulerServiceIT extends BaseContextSensitiveNonTransactionalTest
 		waitForLastExecutionTime(task.getId());
 
 		assertEquals("original", storedPropertyValue(UNSAVED_PROPERTY));
+		schedulerService.deleteTask(task.getId());
+	}
+
+	/**
+	 * Recording a run touches only {@code last_execution_time}, so the rest of the definition is left to
+	 * whoever edits it. A task deleted while it was running is not an error either.
+	 */
+	@Test
+	void recordLastExecutionTime_shouldWriteOnlyThatColumn() throws Exception {
+		TaskDefinition task = new TaskDefinition();
+		task.setName("recordLastExecutionTime");
+		task.setTaskClass(LegacyTestTask.class.getName());
+		task.setDescription("original");
+		task.setStartOnStartup(false);
+		task.setRepeatInterval(5L);
+		schedulerService.saveTaskDefinition(task);
+		assertNull(storedTaskColumn("last_execution_time", task.getUuid()));
+
+		schedulerService.recordLastExecutionTime(task.getUuid(), new Date());
+
+		assertNotNull(storedTaskColumn("last_execution_time", task.getUuid()));
+		assertEquals("original", storedTaskColumn("description", task.getUuid()));
+
+		schedulerService.recordLastExecutionTime("not-a-task-that-exists", new Date());
 		schedulerService.deleteTask(task.getId());
 	}
 
@@ -706,6 +731,17 @@ public class SchedulerServiceIT extends BaseContextSensitiveNonTransactionalTest
 			Thread.sleep(200);
 		}
 		throw new RuntimeException("Task did not execute within 30s");
+	}
+
+	private String storedTaskColumn(String column, String uuid) throws SQLException {
+		try (PreparedStatement statement = Context.getDatabaseConnection()
+		        .prepareStatement("SELECT " + column + " FROM scheduler_task_config WHERE uuid = ?")) {
+			statement.setString(1, uuid);
+			try (ResultSet resultSet = statement.executeQuery()) {
+				assertTrue(resultSet.next(), "task " + uuid + " is not in the database");
+				return resultSet.getString(1);
+			}
+		}
 	}
 
 	private String storedPropertyValue(String property) throws SQLException {

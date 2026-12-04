@@ -52,6 +52,7 @@ import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Date;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Optional;
@@ -76,8 +77,6 @@ public class JobRunrSchedulerService extends BaseOpenmrsService implements Sched
 	
 	private JobRequestScheduler jobRequestScheduler;
 	
-	private JobScheduler jobScheduler;
-	
 	private StorageProvider storageProvider;
 	
 	private SchedulerDAO schedulerDAO;
@@ -86,10 +85,11 @@ public class JobRunrSchedulerService extends BaseOpenmrsService implements Sched
 	
 	private DataSource schedulerDataSource;
 	
-	public JobRunrSchedulerService(StorageProvider storageProvider, JobRequestScheduler jobRequestScheduler, 
+	public JobRunrSchedulerService(StorageProvider storageProvider, JobRequestScheduler jobRequestScheduler,
 								   JobScheduler jobScheduler, SchedulerDAO schedulerDAO) {
 		this.jobRequestScheduler = jobRequestScheduler;
-		this.jobScheduler = jobScheduler;
+		// jobScheduler is not kept: recurring registrations are written through the storage provider. The
+		// parameter stays so the public constructor signature, which the bean is autowired by, does not change.
 		this.storageProvider = storageProvider;
 		this.schedulerDAO = schedulerDAO;
 	}
@@ -145,9 +145,17 @@ public class JobRunrSchedulerService extends BaseOpenmrsService implements Sched
 		String name = taskDefinition.getName() != null ? taskDefinition.getName() : taskDefinition.getTaskClass();
 		
 		if (Boolean.TRUE.equals(taskDefinition.getStartOnStartup())) {
-			enqueueStartupRun(taskDefinition, name);
+			try {
+				enqueueStartupRun(taskDefinition, name);
+			}
+			catch (RuntimeException e) {
+				// The boot run and the recurring schedule are separate registrations, so a storage failure on
+				// one must not cost the other: without its schedule the task would not run again until the
+				// next restart.
+				log.error("Failed to enqueue the startup run of {} [{}]", name, taskDefinition.getUuid(), e);
+			}
 		}
-		
+
 		// 2.8.x scheduled tasks flagged start_on_startup at boot; 2.9.0 also tracks started. Leave tasks that are
 		// neither alone, so a task an administrator stopped is not silently restarted by a deploy.
 		if (!Boolean.TRUE.equals(taskDefinition.getStarted()) && !Boolean.TRUE.equals(taskDefinition.getStartOnStartup())) {
@@ -155,6 +163,10 @@ public class JobRunrSchedulerService extends BaseOpenmrsService implements Sched
 		}
 		
 		if (isRecurring(taskDefinition)) {
+			// Checked before the branches below touch the existing registration: an interval that cannot be
+			// registered has to leave the task on whatever schedule it is running on. Deleting that schedule
+			// and then failing to replace it would stop the task for good, where skipping it only logs.
+			requireSupportedInterval(taskDefinition, name);
 			// Decide on the recurring registration alone. The startup run above uses the task uuid as its job id,
 			// so looking the task up as a one-off job would always find it and skip registration (defect 4).
 			Optional<RecurringJob> existing = getRecurringJob(taskDefinition.getUuid());
@@ -238,6 +250,21 @@ public class JobRunrSchedulerService extends BaseOpenmrsService implements Sched
 		}
 	}
 	
+	/**
+	 * @throws IllegalArgumentException if the task's repeat interval is outside the range the scheduler can
+	 *             register, which {@code SchedulerFormValidator} refuses to save in the first place
+	 */
+	private static void requireSupportedInterval(TaskDefinition task, String name) {
+		long intervalSeconds = task.getRepeatInterval();
+		if (intervalSeconds < SchedulerService.MIN_REPEAT_INTERVAL_SECONDS
+			|| intervalSeconds > SchedulerService.MAX_REPEAT_INTERVAL_SECONDS) {
+			throw new IllegalArgumentException("Task " + name + " has repeat interval " + intervalSeconds
+				+ "s; supported intervals are " + SchedulerService.MIN_REPEAT_INTERVAL_SECONDS + "s to "
+				+ SchedulerService.MAX_REPEAT_INTERVAL_SECONDS
+				+ "s. A task that should run once needs no repeat interval.");
+		}
+	}
+
 	private static boolean isRecurring(TaskDefinition task) {
 		return task.getRepeatInterval() != null && task.getRepeatInterval() > 0;
 	}
@@ -336,13 +363,7 @@ public class JobRunrSchedulerService extends BaseOpenmrsService implements Sched
 	 */
 	private void registerRecurring(TaskDefinition task, String name, String scheduledBy, Instant replaced) {
 		long intervalSeconds = task.getRepeatInterval();
-		if (intervalSeconds < SchedulerService.MIN_REPEAT_INTERVAL_SECONDS
-			|| intervalSeconds > SchedulerService.MAX_REPEAT_INTERVAL_SECONDS) {
-			throw new IllegalArgumentException("Task " + name + " has repeat interval " + intervalSeconds
-				+ "s; supported intervals are " + SchedulerService.MIN_REPEAT_INTERVAL_SECONDS + "s to "
-				+ SchedulerService.MAX_REPEAT_INTERVAL_SECONDS
-				+ "s. A task that should run once needs no repeat interval.");
-		}
+		requireSupportedInterval(task, name);
 		// JobRunr's first interval run is createdAt + interval, so anchor one interval before start_time
 		Instant anchor = task.getStartTime() != null
 			? task.getStartTime().toInstant().minusSeconds(intervalSeconds) : Instant.now();
@@ -364,7 +385,19 @@ public class JobRunrSchedulerService extends BaseOpenmrsService implements Sched
 			new JobDetails(new JobRequestAdapter(task, scheduledBy)),
 			new Interval(Duration.ofSeconds(intervalSeconds)), ZoneId.systemDefault(), anchor);
 		recurringJob.setJobName(name);
-		storageProvider.saveRecurringJob(recurringJob);
+		try {
+			storageProvider.saveRecurringJob(recurringJob);
+		}
+		catch (StorageException e) {
+			// JobRunr writes a recurring job with a read followed by an insert, so two replicas registering
+			// the same task at the same time collide on the primary key. The other node wrote the same
+			// registration, so this is not a failure to report as one.
+			if (getRecurringJob(task.getUuid()).isPresent()) {
+				log.debug("Recurring registration of {} was written concurrently by another node", name, e);
+			} else {
+				throw e;
+			}
+		}
 	}
 	
 	/**
@@ -473,6 +506,13 @@ public class JobRunrSchedulerService extends BaseOpenmrsService implements Sched
 			schedulerDAO.updateTask(task);
 		} else {
 			schedulerDAO.createTask(task);
+		}
+	}
+
+	@Override
+	public void recordLastExecutionTime(String uuid, Date lastExecutionTime) {
+		if (!schedulerDAO.updateLastExecutionTime(uuid, lastExecutionTime)) {
+			log.debug("Task [{}] is gone; not recording its last execution time", uuid);
 		}
 	}
 

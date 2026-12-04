@@ -14,6 +14,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.Collection;
+import java.util.Date;
 import java.util.Optional;
 import java.util.stream.Stream;
 
@@ -200,6 +201,23 @@ public interface SchedulerService extends OpenmrsService {
 	 */
 	@Deprecated
 	void scheduleIfNotRunning(TaskDefinition taskDef);
+
+	/**
+	 * Records that the given task ran, writing only {@code last_execution_time}. It is the column
+	 * administrators read to tell a task that is running from one that has stopped.
+	 * <p>
+	 * Saving a whole {@link TaskDefinition} would do more than that: it rewrites every column of the row
+	 * from the caller's snapshot, so a change an administrator committed in between is lost.
+	 *
+	 * @param uuid the uuid of the task that ran
+	 * @param lastExecutionTime when it ran
+	 * @since 2.9.0
+	 * @deprecated since 2.9.x used only to record runs of legacy tasks
+	 */
+	@Deprecated
+	@Authorized( { "Manage Scheduler" })
+	@Logging(ignore = true)
+	void recordLastExecutionTime(String uuid, Date lastExecutionTime);
 
 	/**
 	 * Get TaskDetails of a task with the given uuid.

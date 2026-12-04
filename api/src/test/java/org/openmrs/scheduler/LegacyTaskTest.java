@@ -9,6 +9,7 @@
  */
 package org.openmrs.scheduler;
 
+import java.util.Date;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
@@ -20,14 +21,15 @@ import org.openmrs.scheduler.tasks.HelloWorldTask;
 import org.openmrs.util.PrivilegeConstants;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
 public class LegacyTaskTest {
 	
@@ -40,17 +42,13 @@ public class LegacyTaskTest {
 	@Test
 	public void execute_shouldRecordTheRunOnTheTaskDefinition() throws Exception {
 		TaskDefinition task = task(HelloWorldTask.class);
-		TaskDefinition stored = task(HelloWorldTask.class);
-		stored.setUuid(task.getUuid());
-		when(schedulerService.getTaskByUuid(task.getUuid())).thenReturn(stored);
-		
+
 		execute(task);
-		
-		assertNotNull(stored.getLastExecutionTime());
-		verify(schedulerService).saveTaskDefinition(stored);
-		// the copy serialized into the job when the task was registered is never written back, so a
-		// configuration change made since then survives the next run
-		assertNull(task.getLastExecutionTime());
+
+		verify(schedulerService).recordLastExecutionTime(eq(task.getUuid()), any(Date.class));
+		// only that column is written, so a configuration change made since the task was registered, and
+		// anything the run itself left unsaved, survive the recording
+		verify(schedulerService, never()).saveTaskDefinition(any(TaskDefinition.class));
 	}
 	
 	/**
@@ -59,8 +57,7 @@ public class LegacyTaskTest {
 	@Test
 	public void execute_shouldRecordTheRunWithoutTheTasksOwnPrivileges() throws Exception {
 		TaskDefinition task = task(HelloWorldTask.class);
-		when(schedulerService.getTaskByUuid(task.getUuid())).thenReturn(task(HelloWorldTask.class));
-		
+
 		try (MockedStatic<Context> context = mockStatic(Context.class)) {
 			context.when(Context::getSchedulerService).thenReturn(schedulerService);
 			
@@ -74,19 +71,15 @@ public class LegacyTaskTest {
 	@Test
 	public void execute_shouldRecordARunThatFailed() {
 		TaskDefinition task = task(FailingTask.class);
-		TaskDefinition stored = task(FailingTask.class);
-		stored.setUuid(task.getUuid());
-		when(schedulerService.getTaskByUuid(task.getUuid())).thenReturn(stored);
-		
+
 		APIException failure = assertThrows(APIException.class, () -> execute(task));
-		
+
 		assertEquals("the task itself failed", failure.getMessage());
-		assertNotNull(stored.getLastExecutionTime());
+		verify(schedulerService).recordLastExecutionTime(eq(task.getUuid()), any(Date.class));
 	}
 	
 	/**
-	 * A task that closes the session clears the thread's user context, which the privilege calls need. The
-	 * recording runs in a finally, so throwing there would swallow the reason the task failed.
+	 * The recording runs in a finally, so anything it throws would swallow the reason the task failed.
 	 */
 	@Test
 	public void execute_shouldNotMaskTheTasksOwnFailureWhenItCannotBeRecorded() {
@@ -108,8 +101,9 @@ public class LegacyTaskTest {
 	@Test
 	public void execute_shouldNotFailATaskWhoseRunCouldNotBeRecorded() throws Exception {
 		TaskDefinition task = task(HelloWorldTask.class);
-		when(schedulerService.getTaskByUuid(task.getUuid())).thenThrow(new APIException("no scheduler"));
-		
+		doThrow(new APIException("no scheduler")).when(schedulerService)
+		        .recordLastExecutionTime(anyString(), any(Date.class));
+
 		execute(task);
 	}
 	

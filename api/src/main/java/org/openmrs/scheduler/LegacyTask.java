@@ -66,30 +66,22 @@ public class LegacyTask implements TaskHandler<TaskDefinition> {
 	 * did before 2.9.0. It is the column administrators read to tell a task that is running from one that
 	 * has stopped, so it records every attempt, including a run that failed.
 	 * <p>
-	 * The definition is re-read rather than taken from the job payload, which was serialized when the task
-	 * was registered and would write back whatever its configuration was at that point.
+	 * Only that column is written. The definition is neither read back nor re-saved, so a configuration
+	 * change an administrator commits while the task is running survives the run.
 	 */
 	@SuppressWarnings("deprecation")
 	private static void recordExecution(TaskDefinition taskData) {
 		// Everything here is inside the catch, the privilege calls included: this runs in a finally, where an
 		// exception of its own would mask the task's.
 		try {
-			// The save below commits the session the task ran in, so drop whatever the task changed and did
+			// The write below commits the session the task ran in, so drop whatever the task changed and did
 			// not save itself: closing the session discarded it before 2.9.0, and bookkeeping must not be
 			// what writes a half-finished change.
 			Context.clearSession();
 			// a task runs as whoever scheduled it, who need not be able to manage the scheduler
 			Context.addProxyPrivilege(PrivilegeConstants.MANAGE_SCHEDULER);
 			try {
-				SchedulerService schedulerService = Context.getSchedulerService();
-				// the only accessor that returns the definition rather than the JobRunr job
-				TaskDefinition current = schedulerService.getTaskByUuid(taskData.getUuid());
-				if (current == null) {
-					log.debug("Task [{}] is gone; not recording its last execution time", taskData.getUuid());
-					return;
-				}
-				current.setLastExecutionTime(new Date());
-				schedulerService.saveTaskDefinition(current);
+				Context.getSchedulerService().recordLastExecutionTime(taskData.getUuid(), new Date());
 			}
 			finally {
 				Context.removeProxyPrivilege(PrivilegeConstants.MANAGE_SCHEDULER);

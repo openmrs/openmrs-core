@@ -410,6 +410,71 @@ public class JobRunrSchedulerServiceTest {
 		assertEquals(startTime.minusSeconds(3600), saved.getValue().getCreatedAt());
 	}
 
+	/**
+	 * An interval the scheduler cannot register has to leave the task on whatever schedule it is running
+	 * on. Deleting that registration and then failing to replace it would stop the task for good, and no
+	 * later boot would put it back.
+	 */
+	@Test
+	public void onStartup_shouldNotDeleteTheRegistrationOfATaskWhoseIntervalCannotBeRegistered() {
+		TaskDefinition task = recurringTask(1L);
+		when(schedulerDAO.getTasks()).thenReturn(Collections.singletonList(task));
+		// what an earlier 2.9.0 build wrote for it: a placeholder period JobRunr was willing to accept
+		RecurringJob placeholder = new RecurringJob(task.getUuid(),
+		        new JobDetails(new JobRequestAdapter(task, "daemon")), new Interval(Duration.ofHours(25)),
+		        ZoneId.systemDefault());
+		when(storageProvider.getRecurringJobs())
+		        .thenReturn(new RecurringJobsResult(Collections.singletonList(placeholder)));
+
+		try (MockedStatic<Context> context = mockStatic(Context.class)) {
+			context.when(() -> Context.hasPrivilege(anyString())).thenReturn(true);
+
+			schedulerService.onStartup();
+		}
+
+		verify(jobRequestScheduler, never()).delete(anyString());
+		verify(storageProvider, never()).saveRecurringJob(any(RecurringJob.class));
+	}
+
+	/**
+	 * The boot run and the recurring schedule are separate registrations, so a storage failure writing one
+	 * must not cost the other: without its schedule the task would not run again until the next restart.
+	 */
+	@Test
+	public void onStartup_shouldRegisterTheScheduleWhenTheStartupRunCannotBeWritten() {
+		TaskDefinition task = startupTask();
+		task.setRepeatInterval(60L);
+		when(storageProvider.getJobById(UUID.fromString(task.getUuid())))
+		        .thenThrow(new StorageException("the database went away"));
+		when(storageProvider.getRecurringJobs()).thenReturn(new RecurringJobsResult());
+
+		schedulerService.onStartup();
+
+		verify(storageProvider).saveRecurringJob(any(RecurringJob.class));
+	}
+
+	/**
+	 * JobRunr writes a recurring job with a read followed by an insert, so two replicas registering the
+	 * same task at the same time collide on its primary key. The other node wrote the same registration,
+	 * so that is not a failure to report as one.
+	 */
+	@Test
+	public void scheduleTask_shouldAcceptARecurringRegistrationAnotherNodeWroteConcurrently() throws Exception {
+		TaskDefinition task = recurringTask(60L);
+		RecurringJob writtenByOtherNode = new RecurringJob(task.getUuid(),
+		        new JobDetails(new JobRequestAdapter(task, "daemon")), new Interval(Duration.ofSeconds(60)),
+		        ZoneId.systemDefault());
+		when(storageProvider.saveRecurringJob(any(RecurringJob.class)))
+		        .thenThrow(new StorageException("Duplicate entry"));
+		when(storageProvider.getRecurringJobs())
+		        .thenReturn(new RecurringJobsResult(Collections.singletonList(writtenByOtherNode)));
+
+		schedulerService.scheduleTask(task);
+
+		// reached only if the registration was not reported as a failure
+		verify(schedulerDAO).createTask(task);
+	}
+
 	private RecurringJobsResult recurringJobs(RecurringJob... jobs) {
 		return new RecurringJobsResult(Arrays.asList(jobs));
 	}
