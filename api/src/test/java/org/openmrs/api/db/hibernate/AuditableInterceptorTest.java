@@ -169,9 +169,18 @@ public class AuditableInterceptorTest extends BaseContextSensitiveTest {
 			public void execute() {
 				ConceptNumeric weight = Context.getConceptService().getConceptNumeric(5089);
 				Date dateChangedBefore = weight.getDateChanged();
+				Double hiAbsoluteBefore = weight.getHiAbsolute();
 				weight.setHiAbsolute(75d);
-				Context.getConceptService().saveConcept(weight);
-				assertNotSame(dateChangedBefore, weight.getDateChanged());
+				try {
+					Context.getConceptService().saveConcept(weight);
+					assertNotSame(dateChangedBefore, weight.getDateChanged());
+				}
+				finally {
+					// the daemon thread commits its own transaction, which the test's rollback does not
+					// undo, so put the value back for the tests that run after this one
+					weight.setHiAbsolute(hiAbsoluteBefore);
+					Context.getConceptService().saveConcept(weight);
+				}
 			}
 		}).runTheTask();
 	}
