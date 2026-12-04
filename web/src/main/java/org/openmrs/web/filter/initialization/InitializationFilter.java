@@ -33,8 +33,10 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.Random;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
+import java.util.regex.Pattern;
 import java.util.zip.ZipInputStream;
 
 import jakarta.servlet.FilterChain;
@@ -105,6 +107,17 @@ public class InitializationFilter extends StartupFilter {
 	private static final String DATABASE_H2 = "h2";
 
 	private static final String DATABASE_MARIADB = "mariadb";
+
+	/**
+	 * The longest name MySQL takes for a user; MariaDB and PostgreSQL take longer ones
+	 */
+	private static final int DATABASE_USER_NAME_MAX_LENGTH = 32;
+
+	/**
+	 * A character the statements that create a database user would have to escape in its name: any but
+	 * a letter, a digit, _, - and .
+	 */
+	private static final Pattern CHARACTER_TO_ESCAPE_IN_USER_NAME = Pattern.compile("[^A-Za-z0-9_.-]");
 
 	/**
 	 * The very first page of wizard, that asks user for select his preferred language
@@ -1291,6 +1304,31 @@ public class InitializationFilter extends StartupFilter {
 	}
 
 	/**
+	 * Returns the name of the user an install creates for a database: the database name followed by
+	 * _user. For a database name too long for that, or with a character other than a letter, a digit,
+	 * _, - or ., it is the start of the name with each such character replaced by _, then _user and
+	 * part of a hash of the whole name, since the install puts the user name into its statements
+	 * without escaping it. The install first drops any user of that name, so two databases must not get
+	 * the same one: two such names get the same user only if 48 bits of their hashes match, and since
+	 * the hash ends the user name, such a name never gets the user of another name, which ends with
+	 * _user.
+	 *
+	 * @param databaseName the name of the database
+	 * @return a user name no longer than MySQL takes, of letters, digits, _, - and . only
+	 */
+	static String databaseUserName(String databaseName) {
+		String userName = databaseName + "_user";
+		if (userName.length() <= DATABASE_USER_NAME_MAX_LENGTH
+		        && !CHARACTER_TO_ESCAPE_IN_USER_NAME.matcher(databaseName).find()) {
+			return userName;
+		}
+		String hash = UUID.nameUUIDFromBytes(databaseName.getBytes(StandardCharsets.UTF_8)).toString().replace("-", "")
+		        .substring(0, 12);
+		String start = databaseName.substring(0, Math.min(databaseName.length(), DATABASE_USER_NAME_MAX_LENGTH - 18));
+		return CHARACTER_TO_ESCAPE_IN_USER_NAME.matcher(start).replaceAll("_") + "_user_" + hash;
+	}
+
+	/**
 	 * Separate thread that will run through all tasks to complete the initialization. The database is
 	 * created, user's created, etc here
 	 */
@@ -1465,10 +1503,7 @@ public class InitializationFilter extends StartupFilter {
 						if (wizardModel.createDatabaseUser) {
 							setMessage("Create database user");
 							setExecutingTask(WizardTask.CREATE_DB_USER);
-							connectionUsername = wizardModel.databaseName + "_user";
-							if (connectionUsername.length() > 16) {
-								connectionUsername = wizardModel.databaseName.substring(0, 11) + "_user"; // trim off enough to leave space for _user at the end
-							}
+							connectionUsername = databaseUserName(wizardModel.databaseName);
 
 							connectionPassword.append("");
 							// generate random password from this subset of alphabet
