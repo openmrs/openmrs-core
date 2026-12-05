@@ -449,4 +449,54 @@ public class HibernatePatientDAOTest extends BaseContextSensitiveTest {
 		assertThat(patients.get(1).getPatientId(), is(101));
 	}
 
+	@Test
+	public void getPatients_shouldRespectConfiguredMaximumSearchResults() {
+
+		createIdentifierSearchFixture();
+
+		Context.getAdministrationService().setGlobalProperty("person.searchMaxResults", "10");
+
+		List<Patient> patients = hibernatePatientDao.getPatients(SEARCH_FIXTURE_TOKEN, false, 0, LARGE_PAGE);
+
+		assertEquals(10, patients.size());
+	}
+
+	@Test
+	public void getPatients_shouldRespectRequestedLengthBelowMaximum() {
+
+		createIdentifierSearchFixture();
+
+		Context.getAdministrationService().setGlobalProperty("person.searchMaxResults", "10");
+
+		List<Patient> patients = hibernatePatientDao.getPatients(SEARCH_FIXTURE_TOKEN, false, 0, SMALL_PAGE);
+
+		assertEquals(5, patients.size());
+	}
+
+	@Test
+	public void getPatients_shouldUseMaximumWhenLengthIsNull() {
+
+		createIdentifierSearchFixture();
+
+		Context.getAdministrationService().setGlobalProperty("person.searchMaxResults", "10");
+
+		List<Patient> patients = hibernatePatientDao.getPatients(SEARCH_FIXTURE_TOKEN, false, 0, null);
+
+		assertEquals(10, patients.size());
+	}
+
+	@Test
+	public void getPatients_shouldRespectMaximumWhenStartIsNonZero() {
+		createIdentifierSearchFixture();
+		Context.getAdministrationService().setGlobalProperty("person.searchMaxResults", "10");
+
+		List<Patient> firstPage = hibernatePatientDao.getPatients(SEARCH_FIXTURE_TOKEN, false, 0, 10);
+		List<Patient> nextPage = hibernatePatientDao.getPatients(SEARCH_FIXTURE_TOKEN, false, 10, LARGE_PAGE);
+
+		assertEquals(10, firstPage.size());
+		assertEquals(10, nextPage.size());
+		assertTrue(Collections.disjoint(firstPage.stream().map(Patient::getPatientId).collect(Collectors.toList()),
+		    nextPage.stream().map(Patient::getPatientId).collect(Collectors.toList())));
+	}
+
 }
