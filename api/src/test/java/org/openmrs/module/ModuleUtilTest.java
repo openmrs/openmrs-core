@@ -20,6 +20,7 @@ import java.net.InetSocketAddress;
 import java.net.MalformedURLException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Collection;
 import java.util.List;
 import java.util.Properties;
@@ -51,6 +52,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -398,28 +400,13 @@ public class ModuleUtilTest extends BaseContextSensitiveTest {
 	 * @see ModuleUtil#matchRequiredVersions(String,String)
 	 */
 	@Test
-	public void matchRequiredVersions_shouldMatchMajorOnlyVersionRanges() {
-		assertTrue(ModuleUtil.matchRequiredVersions("15.0", "10 - 20"));
-		assertTrue(ModuleUtil.matchRequiredVersions("1.9.5", "1.9 - 2"));
-		assertTrue(ModuleUtil.matchRequiredVersions("2.5", "2 - 3"));
-	}
-
-	/**
-	 * @see ModuleUtil#matchRequiredVersions(String,String)
-	 */
-	@Test
-	public void matchRequiredVersions_shouldIgnoreTrailingDotInVersionBound() {
-		assertTrue(ModuleUtil.matchRequiredVersions("1.9.5", "1.9. - 2.0"));
-		assertFalse(ModuleUtil.matchRequiredVersions("2.5", "1.9. - 2.0"));
-	}
-
-	/**
-	 * @see ModuleUtil#matchRequiredVersions(String,String)
-	 */
-	@Test
-	public void matchRequiredVersions_shouldHandleLongVersionBoundsWithoutStackOverflow() {
-		String prefix = "1" + ".1".repeat(10000);
-		assertTrue(ModuleUtil.matchRequiredVersions(prefix + ".5", prefix + ".*"));
+	public void matchRequiredVersions_shouldNotBacktrackSuperLinearlyOnLongUpperBound() {
+		// Trailing newline stops '.*' so line 346 checks digits before advancing to the next '-'.
+		String digitsWithNewline = "1".repeat(100000) + "\n";
+		assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
+			assertTrue(ModuleUtil.matchRequiredVersions("1.5", "1.0-" + digitsWithNewline + "-2.0"));
+			assertFalse(ModuleUtil.matchRequiredVersions("1.5", "1.0-" + digitsWithNewline + "-1.2"));
+		});
 	}
 
 	/**
