@@ -1,0 +1,33 @@
+@startuml
+skinparam classAttributeIconSize 0
+
+package "org.openmrs.module.pharmacy" {
+    class Drug {
+        - drugId: Integer
+        - name: String
+        - dosageForm: String
+        - strength: String
+        + getDrugId(): Integer
+        + getName(): String
+    }
+
+    class Prescription {
+        - prescriptionId: Integer
+        - patientId: Integer
+        - drugId: Integer
+        - quantity: Integer
+        - status: String
+        + getPrescriptionId(): Integer
+        + getStatus(): String
+        + setStatus(status: String): void
+    }
+
+    interface DispenseService {
+        + getAllPrescriptions(): List<Prescription>
+        + dispensePrescription(prescriptionId: Integer): Prescription
+    }
+
+    Prescription "0..*" --> "1" Drug : references
+    DispenseService ..> Prescription : manages
+}
+@enduml 
