@@ -343,7 +343,7 @@ public class ModuleUtil {
 					while (indexOfSeparator > 0) {
 						lowerBound = range.substring(0, indexOfSeparator);
 						upperBound = range.substring(indexOfSeparator + 1);
-						if (upperBound.matches("^\\s?\\d+.*")) {
+						if (upperBound.matches("^\\s?\\d++.*")) {
 							break;
 						}
 						indexOfSeparator = range.indexOf(separator, indexOfSeparator + 1);

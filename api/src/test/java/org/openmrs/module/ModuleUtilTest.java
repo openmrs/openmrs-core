@@ -20,6 +20,7 @@ import java.net.InetSocketAddress;
 import java.net.MalformedURLException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Collection;
 import java.util.List;
 import java.util.Properties;
@@ -51,6 +52,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -392,6 +394,19 @@ public class ModuleUtilTest extends BaseContextSensitiveTest {
 		assertTrue(ModuleUtil.matchRequiredVersions(openmrsVersion, requiredVersion));
 		openmrsVersion = "1.4." + revisionNumber;
 		assertFalse(ModuleUtil.matchRequiredVersions(openmrsVersion, requiredVersion));
+	}
+
+	/**
+	 * @see ModuleUtil#matchRequiredVersions(String,String)
+	 */
+	@Test
+	public void matchRequiredVersions_shouldNotBacktrackSuperLinearlyOnLongUpperBound() {
+		// Trailing newline stops '.*' so line 346 checks digits before advancing to the next '-'.
+		String digitsWithNewline = "1".repeat(100000) + "\n";
+		assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
+			assertTrue(ModuleUtil.matchRequiredVersions("1.5", "1.0-" + digitsWithNewline + "-2.0"));
+			assertFalse(ModuleUtil.matchRequiredVersions("1.5", "1.0-" + digitsWithNewline + "-1.2"));
+		});
 	}
 
 	/**
