@@ -411,7 +411,10 @@ public class UserContext implements Serializable {
 		}
 
 		log.debug("Removing privilege: {}", privilege);
-		List<String> privileges = getCurrentThreadProxies();
+		List<String> privileges = proxies.get();
+		if (privileges == null) {
+			return;
+		}
 		for (Iterator<String> i = privileges.iterator(); i.hasNext();) {
 			if (i.next().equalsIgnoreCase(privilege)) {
 				i.remove();
