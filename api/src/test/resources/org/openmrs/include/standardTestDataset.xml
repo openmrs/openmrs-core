@@ -469,5 +469,5 @@
 	<concept_reference_range concept_reference_range_id="35" concept_id="4091" criteria="$patient.getAge() &gt;= 1 &amp;&amp; $patient.getAge() &lt;= 50" hi_normal="118.0" low_normal="60" low_critical="75" hi_critical="130.0" uuid="3e610133-0105-47db-b32e-a7c4a9838fbf"/>
 	<concept_interpretation_rule concept_interpretation_rule_id="1" concept_id="21" criteria="$patient.getAge() &lt; 5" interpretation="CRITICALLY_ABNORMAL" priority="1" uuid="6b7ac1e8-1f6a-4f52-9b8f-6e0f0b0a1d01"/>
 	<concept_interpretation_rule concept_interpretation_rule_id="2" concept_id="21" criteria="$patient.getAge() &gt;= 5" interpretation="NORMAL" priority="2" uuid="6b7ac1e8-1f6a-4f52-9b8f-6e0f0b0a1d02"/>
-	<concept_interpretation_rule concept_interpretation_rule_id="3" concept_id="4" criteria="$patient.getGender().equals('M')" interpretation="ABNORMAL" priority="1" uuid="6b7ac1e8-1f6a-4f52-9b8f-6e0f0b0a1d03"/>
+	<concept_interpretation_rule concept_interpretation_rule_id="3" concept_id="4" criteria="$patient.getGender() == 'M'" interpretation="ABNORMAL" priority="1" uuid="6b7ac1e8-1f6a-4f52-9b8f-6e0f0b0a1d03"/>
 </dataset>

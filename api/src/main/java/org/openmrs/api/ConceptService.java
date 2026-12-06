@@ -2593,8 +2593,9 @@ public interface ConceptService extends OpenmrsService {
 	@PostAuthorize("hasPermission(returnObject, '" + PrivilegeConstants.GET_CONCEPTS + "')")
 	ConceptReferenceRange getConceptReferenceRange(ConceptReferenceRangeContext context);
 
-	@PreAuthorize("hasPermission(#context, '" + PrivilegeConstants.GET_CONCEPTS + "')")
-	@PostAuthorize("hasPermission(returnObject, '" + PrivilegeConstants.GET_CONCEPTS + "')")
+	@PreAuthorize("hasPermission(#context, '" + PrivilegeConstants.GET_CONCEPTS + "') and hasPermission(#context?.concept, '"
+	        + PrivilegeConstants.GET_CONCEPTS + "')")
+	@PostAuthorize("returnObject == null or hasPermission(#context?.concept, '" + PrivilegeConstants.GET_CONCEPTS + "')")
 	Obs.Interpretation getConceptInterpretation(ConceptReferenceRangeContext context);
 
 	/**
