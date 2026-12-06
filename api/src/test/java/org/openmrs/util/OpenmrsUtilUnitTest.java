@@ -9,6 +9,11 @@
  */
 package org.openmrs.util;
 
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
@@ -20,6 +25,7 @@ import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.openmrs.ConceptNumeric;
 
 import static org.hamcrest.MatcherAssert.assertThat;
@@ -473,6 +479,63 @@ public class OpenmrsUtilUnitTest {
 	public void getRuntimePropertiesFilePathName_shouldReturnNullIfPropertyFileNotExist() {
 
 		assertNull(OpenmrsUtil.getRuntimePropertiesFilePathName("app-openmrs"));
+	}
+
+	@Test
+	public void getFileAsString_shouldReturnFileContentsWhenFileExists(@TempDir Path tempDir) throws IOException {
+		Path file = tempDir.resolve("sample.txt");
+		String expected = "first line\nsecond line\nthird line";
+		Files.writeString(file, expected, StandardCharsets.UTF_8);
+
+		assertEquals(expected, OpenmrsUtil.getFileAsString(file.toFile()));
+	}
+
+	@Test
+	public void getFileAsString_shouldReturnCompleteContentsForLargeFile(@TempDir Path tempDir) throws IOException {
+		Path file = tempDir.resolve("large.txt");
+		// Exceeds the 1024-char buffer across multiple reads, including a final partial chunk
+		StringBuilder expected = new StringBuilder();
+		for (int i = 0; i < 500; i++) {
+			expected.append("line-").append(i).append(": OpenMRS file reading verification\n");
+		}
+		expected.append("END_MARKER");
+		Files.writeString(file, expected.toString(), StandardCharsets.UTF_8);
+
+		assertEquals(expected.toString(), OpenmrsUtil.getFileAsString(file.toFile()));
+	}
+
+	@Test
+	public void getFileAsString_shouldDecodeFileContentsAsUtf8(@TempDir Path tempDir) throws IOException {
+		Path file = tempDir.resolve("utf8.txt");
+		String expected = "Patient: José García — café, naïve, 中文, 日本語, العربية, ΔT = 37.5°C";
+		Files.writeString(file, expected, StandardCharsets.UTF_8);
+
+		assertEquals(expected, OpenmrsUtil.getFileAsString(file.toFile()));
+	}
+
+	@Test
+	public void getFileAsString_shouldReturnEmptyStringForEmptyFile(@TempDir Path tempDir) throws IOException {
+		Path file = tempDir.resolve("empty.txt");
+		Files.writeString(file, "", StandardCharsets.UTF_8);
+
+		assertEquals("", OpenmrsUtil.getFileAsString(file.toFile()));
+	}
+
+	@Test
+	public void getFileAsString_shouldThrowIOExceptionWhenFileDoesNotExist(@TempDir Path tempDir) {
+		File missingFile = tempDir.resolve("does-not-exist.txt").toFile();
+
+		assertThrows(IOException.class, () -> OpenmrsUtil.getFileAsString(missingFile));
+	}
+
+	@Test
+	public void getFileAsString_shouldThrowIOExceptionWhenFileIsADirectory(@TempDir Path tempDir) {
+		assertThrows(IOException.class, () -> OpenmrsUtil.getFileAsString(tempDir.toFile()));
+	}
+
+	@Test
+	public void getFileAsString_shouldThrowNullPointerExceptionWhenFileIsNull() {
+		assertThrows(NullPointerException.class, () -> OpenmrsUtil.getFileAsString(null));
 	}
 
 }
