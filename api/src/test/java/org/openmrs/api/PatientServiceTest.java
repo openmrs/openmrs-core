@@ -2017,6 +2017,9 @@ public class PatientServiceTest extends BaseContextSensitiveTest {
 	@Test
 	public void processDeath_shouldSaveChangedCauseAsNewVersionOfExistingCauseOfDeathObs() throws Exception {
 		setupCauseOfDeathGlobalProperties();
+		// empty the locale caches, so that Concept.getName() queries the database as on a cold cache
+		adminService.purgeGlobalProperty(
+		    adminService.getGlobalPropertyObject(OpenmrsConstants.GLOBAL_PROPERTY_LOCALE_ALLOWED_LIST));
 
 		Patient patient = patientService.getPatient(7);
 		Concept newCause = Context.getConceptService().getConcept(4);
@@ -2032,6 +2035,39 @@ public class PatientServiceTest extends BaseContextSensitiveTest {
 		assertNotEquals(15, causeOfDeathObs.get(0).getObsId().intValue());
 		assertEquals(15, causeOfDeathObs.get(0).getPreviousVersion().getId().intValue());
 		assertEquals(newCause, causeOfDeathObs.get(0).getValueCoded());
+	}
+
+	/**
+	 * Patient 6 has no cause of death obs, so no cause-of-death obs is saved before the reason for exit
+	 * is edited. Processing the death with a different cause must still save the change as a new
+	 * version of the reason-for-exit obs. TRUNK-6867
+	 *
+	 * @see PatientService#processDeath(Patient, Date, Concept, String)
+	 */
+	@Test
+	public void processDeath_shouldSaveChangedReasonForExitAsNewVersionOfExistingExitObs() throws Exception {
+		// concept.causeOfDeath is not set, so no cause of death obs is saved first to warm the locale caches
+		adminService.saveGlobalProperty(new GlobalProperty("concept.patientDied", "22"));
+		adminService.saveGlobalProperty(new GlobalProperty("concept.reasonExitedCare", "4"));
+
+		Patient patient = patientService.getPatient(6);
+		Concept reasonExitedCare = Context.getConceptService().getConcept(4);
+		Obs exitObs = new Obs(patient, reasonExitedCare, TestUtil.createDateTime("2008-08-01"),
+		        locationService.getLocation(1));
+		exitObs.setValueCoded(Context.getConceptService().getConcept(3));
+		Context.getObsService().saveObs(exitObs, null);
+
+		// empty the locale caches, so that Concept.getName() queries the database as on a cold cache
+		adminService.purgeGlobalProperty(
+		    adminService.getGlobalPropertyObject(OpenmrsConstants.GLOBAL_PROPERTY_LOCALE_ALLOWED_LIST));
+
+		Concept patientDied = Context.getConceptService().getConcept(22);
+		patientService.processDeath(patient, TestUtil.createDateTime("2008-09-02"), patientDied, null);
+
+		List<Obs> currentExitObs = Context.getObsService().getObservationsByPersonAndConcept(patient, reasonExitedCare);
+		assertEquals(1, currentExitObs.size());
+		assertEquals(exitObs.getObsId(), currentExitObs.get(0).getPreviousVersion().getObsId());
+		assertEquals(patientDied, currentExitObs.get(0).getValueCoded());
 	}
 
 	/**
