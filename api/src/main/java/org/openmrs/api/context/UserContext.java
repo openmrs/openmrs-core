@@ -380,6 +380,8 @@ public class UserContext implements Serializable {
 	 *   Context.removeProxyPrivilege(&quot;AAA&quot;);
 	 * }
 	 * </pre>
+	 * Proxy privileges apply only to the current thread. Work handed to an executor, another thread or
+	 * an asynchronous listener does not get them, so add them again on that thread if it needs them.
 	 *
 	 * @param privilege to give to users
 	 */
