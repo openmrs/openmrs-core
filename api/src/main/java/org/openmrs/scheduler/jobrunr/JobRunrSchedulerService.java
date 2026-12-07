@@ -252,7 +252,7 @@ public class JobRunrSchedulerService extends BaseOpenmrsService implements Sched
 	
 	/**
 	 * @throws IllegalArgumentException if the task's repeat interval is outside the range the scheduler can
-	 *             register, which {@code SchedulerFormValidator} refuses to save in the first place
+	 *             register, which {@code TaskDefinitionValidator} refuses to save in the first place
 	 */
 	private static void requireSupportedInterval(TaskDefinition task, String name) {
 		long intervalSeconds = task.getRepeatInterval();

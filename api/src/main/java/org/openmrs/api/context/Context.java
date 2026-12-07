@@ -944,13 +944,12 @@ public class Context {
 
 	/**
 	 * Releases the current thread's session unconditionally. Used by {@link Daemon} at the boundary of
-	 * work executed on pooled threads.
+	 * work executed on pooled threads, which clears the user context itself.
 	 *
 	 * @see org.openmrs.api.db.ContextDAO#releaseThreadSession()
 	 * @since 2.9.0
 	 */
 	static boolean releaseThreadSession() {
-		clearUserContext();
 		return getContextDAO().releaseThreadSession();
 	}
 

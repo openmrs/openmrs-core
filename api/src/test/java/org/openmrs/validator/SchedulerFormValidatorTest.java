@@ -14,7 +14,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
-import org.openmrs.scheduler.SchedulerService;
 import org.openmrs.scheduler.TaskDefinition;
 import org.openmrs.test.jupiter.BaseContextSensitiveTest;
 import org.springframework.validation.BindException;
@@ -218,63 +217,18 @@ public class SchedulerFormValidatorTest extends BaseContextSensitiveTest {
 	}
 
 	/**
-	 * An interval the scheduler cannot register must be refused where it is entered, not saved and then
-	 * found unschedulable at the next startup.
+	 * The legacy UI's scheduler form registers this validator as its own, and Spring runs it on binding,
+	 * while the repeat interval is still the number the administrator typed and has not yet been multiplied
+	 * by the unit beside it. A task entered as "1 days" must not be rejected here for an interval of 1
+	 * second; {@link TaskDefinitionValidator} checks the range on save, where the value is in seconds.
 	 *
 	 * @see SchedulerFormValidator#validate(Object,Errors)
 	 */
 	@Test
-	public void validate_shouldFailValidationIfRepeatIntervalIsShorterThanTheSupportedMinimum() {
+	public void validate_shouldNotCheckTheRepeatIntervalRangeWhichTheFormHasNotYetConvertedToSeconds() {
 		TaskDefinition def = validTask();
-		def.setRepeatInterval(SchedulerService.MIN_REPEAT_INTERVAL_SECONDS - 1);
-
-		Errors errors = new BindException(def, "def");
-		new SchedulerFormValidator().validate(def, errors);
-
-		assertTrue(errors.hasFieldErrors("repeatInterval"));
-	}
-
-	/**
-	 * @see SchedulerFormValidator#validate(Object,Errors)
-	 */
-	@Test
-	public void validate_shouldFailValidationIfRepeatIntervalIsLongerThanTheSupportedMaximum() {
-		TaskDefinition def = validTask();
-		// the value from the defect report, about 63 years
-		def.setRepeatInterval(1999999999L);
-
-		Errors errors = new BindException(def, "def");
-		new SchedulerFormValidator().validate(def, errors);
-
-		assertTrue(errors.hasFieldErrors("repeatInterval"));
-	}
-
-	/**
-	 * @see SchedulerFormValidator#validate(Object,Errors)
-	 */
-	@Test
-	public void validate_shouldPassValidationForTheSupportedRepeatIntervalBounds() {
-		for (long interval : new long[] { SchedulerService.MIN_REPEAT_INTERVAL_SECONDS,
-		        SchedulerService.MAX_REPEAT_INTERVAL_SECONDS }) {
-			TaskDefinition def = validTask();
-			def.setRepeatInterval(interval);
-
-			Errors errors = new BindException(def, "def");
-			new SchedulerFormValidator().validate(def, errors);
-
-			assertFalse(errors.hasFieldErrors("repeatInterval"), "rejected an interval of " + interval + "s");
-		}
-	}
-
-	/**
-	 * Zero means "run once", which the scheduler supports and the range check must not reject.
-	 *
-	 * @see SchedulerFormValidator#validate(Object,Errors)
-	 */
-	@Test
-	public void validate_shouldPassValidationForATaskThatDoesNotRepeat() {
-		TaskDefinition def = validTask();
-		def.setRepeatInterval(0L);
+		// "1 days" as the form has bound it, before processFormSubmission multiplies it out
+		def.setRepeatInterval(1L);
 
 		Errors errors = new BindException(def, "def");
 		new SchedulerFormValidator().validate(def, errors);
