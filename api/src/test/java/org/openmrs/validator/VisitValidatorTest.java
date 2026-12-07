@@ -470,6 +470,68 @@ public class VisitValidatorTest extends BaseContextSensitiveTest {
 	}
 	
 	/**
+	 * @see VisitValidator#validate(Object, org.springframework.validation.Errors) Should skip the
+	 *      overlap check when the visit loaded in the session is ended without changing its start date,
+	 *      which is how REST and VisitService.endVisit end a visit
+	 */
+	@Test
+	public void validate_shouldNotRejectOnVisitOverlapWhenEndingTheLoadedVisit() {
+
+		//	active visit:               |---------------->
+		//  overlapping visit:		          |--|
+		//  ended active visit:           |----------|
+
+		String activeVisitUuid = "c2639863-cbbe-44bb-986d-8a4820f8ae14";
+		Visit activeVisit = Context.getVisitService().getVisitByUuid(activeVisitUuid);
+
+		activeVisit.setStopDatetime(parseIsoDate("2014-02-06T00:00:00"));
+
+		Errors errors = new BindException(activeVisit, "visit");
+		new VisitValidator().validate(activeVisit, errors);
+
+		assertThat(errors, not(hasFieldErrors("startDatetime", "Visit.visitCannotOverlapAnotherVisitOfTheSamePatient")));
+	}
+
+	/**
+	 * @see VisitValidator#validate(Object, org.springframework.validation.Errors) Should run the
+	 *      overlap check when the visit loaded in the session is ended and its start date is changed
+	 */
+	@Test
+	public void validate_shouldRejectOnVisitOverlapWhenEndingTheLoadedVisitWithStartChanged() {
+
+		//	active visit:               |---------------->
+		//  overlapping visit:		        |--|
+		//  ended active visit:         |----------|
+
+		String activeVisitUuid = "c2639863-cbbe-44bb-986d-8a4820f8ae14";
+		Visit activeVisit = Context.getVisitService().getVisitByUuid(activeVisitUuid);
+
+		activeVisit.setStartDatetime(parseIsoDate("2014-02-04T00:00:00"));
+		activeVisit.setStopDatetime(parseIsoDate("2014-02-06T00:00:00"));
+
+		Errors errors = new BindException(activeVisit, "visit");
+		new VisitValidator().validate(activeVisit, errors);
+
+		assertThat(errors, hasFieldErrors("startDatetime", "Visit.visitCannotOverlapAnotherVisitOfTheSamePatient"));
+	}
+
+	/**
+	 * @see VisitValidator#validate(Object, org.springframework.validation.Errors) Should run the
+	 *      overlap check when the stop date of a visit that was already ended is changed
+	 */
+	@Test
+	public void validate_shouldRejectOnVisitOverlapWhenChangingTheStopOfAnEndedVisit() {
+		Visit endedVisit = Context.getVisitService().getVisitByUuid("05b7edf2-035b-4256-837e-8c9712612fde");
+
+		endedVisit.setStopDatetime(parseIsoDate("2014-02-12T00:00:00"));
+
+		Errors errors = new BindException(endedVisit, "visit");
+		new VisitValidator().validate(endedVisit, errors);
+
+		assertThat(errors, hasFieldErrors("startDatetime", "Visit.visitCannotOverlapAnotherVisitOfTheSamePatient"));
+	}
+
+	/**
 	 * @see VisitValidator#validate(Object, org.springframework.validation.Errors)
 	 * This test verifies that updating an existing visit does not result in a rejection 
 	 * when there are no other overlapping visits.
