@@ -344,6 +344,10 @@ If you want to help fix existing issues or have found a bug to report, please go
 
 Talk to us on [OpenMRS Talk](https://talk.openmrs.org/)
 
+## Related biomedical tools
+
+- [UniProt Protein Biology MCP](https://mcpstamp.com/free-servers/uniprot-protein-biology-mcp/) - Free zero-key MCP server for querying protein sequences, functions, and disease annotations from UniProt.
+
 ## License
 
 [MPL 2.0 w/ HD](LICENSE) © [OpenMRS Inc.](https://openmrs.org/)
