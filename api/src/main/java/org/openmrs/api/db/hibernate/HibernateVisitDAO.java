@@ -21,6 +21,7 @@ import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
 
 import org.apache.commons.collections.CollectionUtils;
+import org.hibernate.FlushMode;
 import org.hibernate.Session;
 import org.hibernate.SessionFactory;
 import org.openmrs.Concept;
@@ -392,4 +393,50 @@ public class HibernateVisitDAO implements VisitDAO {
 
 		return session.createQuery(cq).setMaxResults(1).uniqueResult();
 	}
+
+	/**
+	 * @see org.openmrs.api.db.VisitDAO#getSavedStartDatetime(Visit)
+	 */
+	@Override
+	@Transactional(readOnly = true)
+	public Date getSavedStartDatetime(Visit visit) {
+		return getSavedDatetime(visit, "startDatetime");
+	}
+
+	/**
+	 * @see org.openmrs.api.db.VisitDAO#getSavedStopDatetime(Visit)
+	 */
+	@Override
+	@Transactional(readOnly = true)
+	public Date getSavedStopDatetime(Visit visit) {
+		return getSavedDatetime(visit, "stopDatetime");
+	}
+
+	private Date getSavedDatetime(Visit visit, String attribute) {
+		if (visit.getVisitId() == null) {
+			return null;
+		}
+
+		Session session = getCurrentSession();
+		// In FlushMode.AUTO, Hibernate writes pending changes to the database before running a query
+		// they could affect. If the Visit has unflushed changes, this query would then read those
+		// changes back instead of the stored value. Switching to MANUAL for the query leaves them
+		// pending, so the query returns what the database held before them.
+		FlushMode previousFlushMode = session.getHibernateFlushMode();
+		session.setHibernateFlushMode(FlushMode.MANUAL);
+		try {
+			CriteriaBuilder cb = session.getCriteriaBuilder();
+			CriteriaQuery<Date> cq = cb.createQuery(Date.class);
+			Root<Visit> root = cq.from(Visit.class);
+			// Select only the attribute, never the Visit entity. Selecting the entity would return the
+			// instance already in the session, including its unsaved edits.
+			cq.select(root.get(attribute));
+			cq.where(cb.equal(root.get("visitId"), visit.getVisitId()));
+
+			return JpaUtils.getSingleResultOrNull(session.createQuery(cq));
+		} finally {
+			session.setHibernateFlushMode(previousFlushMode);
+		}
+	}
+
 }

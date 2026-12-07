@@ -171,4 +171,22 @@ public interface VisitDAO {
 	 */
 	public Visit getNextVisit(Visit previousVisit, Collection<VisitType> visitTypes, Date maximumStartDate);
 
+	/**
+	 * Gets the start datetime stored in the database for the given visit, ignoring any unsaved changes
+	 * made to the in-session object. Does not flush pending changes.
+	 *
+	 * @param visit the visit to look up
+	 * @return the stored start datetime, or null if the visit has not been saved
+	 */
+	Date getSavedStartDatetime(Visit visit);
+
+	/**
+	 * Gets the stop datetime stored in the database for the given visit, ignoring any unsaved changes
+	 * made to the in-session object. Does not flush pending changes.
+	 *
+	 * @param visit the visit to look up
+	 * @return the stored stop datetime, or null if the visit has not been saved or has no stop datetime
+	 */
+	Date getSavedStopDatetime(Visit visit);
+
 }

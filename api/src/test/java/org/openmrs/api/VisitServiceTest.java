@@ -984,6 +984,56 @@ public class VisitServiceTest extends BaseContextSensitiveTest {
 		assertEquals(2, visitTypes.size(), "get all visit types excluding retired");
 	}
 
+	/**
+	 * @see VisitService#getSavedStartDatetime(Visit)
+	 */
+	@Test
+	public void getSavedStartDatetime_shouldReturnTheStoredValueWhenTheLoadedVisitHasBeenModified() {
+		Visit visit = visitService.getVisit(2);
+		long storedStart = visit.getStartDatetime().getTime();
+
+		visit.setStartDatetime(new Date(storedStart + 24L * 60 * 60 * 1000));
+
+		Date saved = visitService.getSavedStartDatetime(visit);
+		assertNotNull(saved);
+		assertEquals(storedStart, saved.getTime());
+	}
+
+	/**
+	 * @see VisitService#getSavedStopDatetime(Visit)
+	 */
+	@Test
+	public void getSavedStopDatetime_shouldReturnTheStoredValueWhenTheLoadedVisitHasBeenModified() {
+		Visit visit = visitService.getVisit(2);
+		assertNull(visit.getStopDatetime());
+
+		visit.setStopDatetime(new Date(visit.getStartDatetime().getTime() + 24L * 60 * 60 * 1000));
+
+		assertNull(visitService.getSavedStopDatetime(visit));
+	}
+
+	/**
+	 * @see VisitService#getSavedStartDatetime(Visit)
+	 */
+	@Test
+	public void getSavedStartDatetime_shouldReturnNullForAnUnsavedVisit() {
+		Visit visit = new Visit();
+		visit.setStartDatetime(new Date());
+
+		assertNull(visitService.getSavedStartDatetime(visit));
+	}
+
+	/**
+	 * @see VisitService#getSavedStopDatetime(Visit)
+	 */
+	@Test
+	public void getSavedStopDatetime_shouldReturnNullForAnUnsavedVisit() {
+		Visit visit = new Visit();
+		visit.setStopDatetime(new Date());
+
+		assertNull(visitService.getSavedStopDatetime(visit));
+	}
+
 	private int getNumberOfAllVisitsIncludingVoided() {
 		return visitService.getVisits(null, null, null, null, null, null, null, null, null, true, true).size();
 	}
