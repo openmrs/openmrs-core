@@ -94,8 +94,7 @@ public class PatientIdentifierValidator implements Validator {
 			// Check that this is a valid identifier
 			validateIdentifier(pi.getIdentifier(), pi.getIdentifierType());
 
-			// Check that location is included if it is required (default behavior is to
-			// require it)
+			// Check that location is included if it is required (default behavior is to require it)
 			LocationBehavior lb = pi.getIdentifierType().getLocationBehavior();
 			if (pi.getLocation() == null && (lb == null || lb == LocationBehavior.REQUIRED)) {
 				String identifierString = (pi.getIdentifier() != null) ? pi.getIdentifier() : "";
@@ -112,8 +111,7 @@ public class PatientIdentifierValidator implements Validator {
 				        pi);
 			}
 
-			// check that patient does not already have the same identifier of this type at
-			// this location
+			// check that patient does not already have the same identifier of this type at this location
 			Patient patient = pi.getPatient();
 			if (patient != null) {
 				for (PatientIdentifier existingIdentifier : patient.getPatientIdentifiers(pi.getIdentifierType())) {

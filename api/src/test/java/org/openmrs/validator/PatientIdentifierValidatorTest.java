@@ -341,6 +341,9 @@ public class PatientIdentifierValidatorTest extends BaseContextSensitiveTest {
 		    () -> PatientIdentifierValidator.checkIdentifierAgainstFormat("abc", format, formatDescription));
 	}
 
+	/**
+	 * @see PatientIdentifierValidator#validateIdentifier(PatientIdentifier)
+	 */
 	@Test
 	public void validateIdentifier_shouldHandleExistingNullIdentifier() {
 		Patient patient = new Patient();
