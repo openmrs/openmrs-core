@@ -114,7 +114,7 @@ public class LocalStorageService extends BaseStorageService implements StorageSe
 		}
 
 		Path legacyPath = getLegacyStorageDir().resolve(key);
-		if (fileExists(legacyPath)) {
+		if (Files.exists(legacyPath)) {
 			assertKeyInLegacyStorageDir(legacyPath, key);
 			return reader.apply(legacyPath);
 		}
@@ -125,7 +125,7 @@ public class LocalStorageService extends BaseStorageService implements StorageSe
 		throw new IllegalArgumentException("Key must not point outside storage dir. Wrong key: " + key);
 	}
 
-	private static boolean isFileNameTooLong(FileSystemException e, Path path) {
+	static boolean isFileNameTooLong(FileSystemException e, Path path) {
 		if (e instanceof AccessDeniedException) {
 			return false;
 		}
@@ -177,7 +177,7 @@ public class LocalStorageService extends BaseStorageService implements StorageSe
 	Path getPath(String key) {
 		Path legacyStorageDir = getLegacyStorageDir();
 		Path legacyPath = legacyStorageDir.resolve(key);
-		if (fileExists(legacyPath)) {
+		if (Files.exists(legacyPath)) {
 			assertKeyInLegacyStorageDir(legacyPath, key);
 			return legacyPath;
 		} else {
@@ -237,21 +237,13 @@ public class LocalStorageService extends BaseStorageService implements StorageSe
 	}
 
 	void assertKeyInLegacyStorageDir(Path path, String key) {
-		if (!path.normalize().startsWith(getLegacyStorageDir())) {
+		if (!isInLegacyStorageDir(path)) {
 			throw new IllegalArgumentException("Key must not point outside legacy storage dir. Wrong key: " + key);
 		}
 	}
 
-	/**
-	 * Exists as a separate method so that tests can count the number of existence checks a storage
-	 * operation performs.
-	 *
-	 * @param path the path to check
-	 * @return true if the path exists
-	 * @see #exists(String)
-	 */
-	boolean fileExists(Path path) {
-		return Files.exists(path);
+	private boolean isInLegacyStorageDir(Path path) {
+		return path.normalize().startsWith(getLegacyStorageDir());
 	}
 
 	@Override
@@ -295,19 +287,18 @@ public class LocalStorageService extends BaseStorageService implements StorageSe
 	@Override
 	public boolean exists(String key) {
 		Path path = storageDir.resolve(encodeKey(key));
-		if (isInStorageDir(path) && fileExists(path)) {
+		if (isInStorageDir(path) && Files.exists(path)) {
 			return true;
 		}
 
 		// The legacy location is resolved from the raw key, so the key must be checked to be inside it
 		// before its existence is reported
 		Path legacyPath = getLegacyStorageDir().resolve(key);
-		if (fileExists(legacyPath)) {
+		if (Files.exists(legacyPath)) {
 			assertKeyInLegacyStorageDir(legacyPath, key);
 			return true;
 		}
 
-		// Preserve master's containment check for a key outside the current storage dir
 		assertKeyInStorageDir(path, key);
 		return false;
 	}
