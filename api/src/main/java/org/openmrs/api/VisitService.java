@@ -393,4 +393,26 @@ public interface VisitService extends OpenmrsService {
 	 */
 	@Authorized(PrivilegeConstants.EDIT_VISITS)
 	public void stopVisits(Date maximumStartDate);
+
+	/**
+	 * Gets the start datetime of a visit as stored in the database, ignoring any unsaved changes made
+	 * to the given object. Pending changes are not flushed.
+	 *
+	 * @param visit the visit to look up
+	 * @return the stored start datetime, or null if the visit has not been saved
+	 * @since 3.0.0, 2.9.0
+	 */
+	@Authorized(PrivilegeConstants.GET_VISITS)
+	public Date getSavedStartDatetime(Visit visit);
+
+	/**
+	 * Gets the stop datetime of a visit as stored in the database, ignoring any unsaved changes made to
+	 * the given object. Pending changes are not flushed.
+	 *
+	 * @param visit the visit to look up
+	 * @return the stored stop datetime, or null if the visit has not been saved or has no stop datetime
+	 * @since 3.0.0, 2.9.0
+	 */
+	@Authorized(PrivilegeConstants.GET_VISITS)
+	public Date getSavedStopDatetime(Visit visit);
 }
