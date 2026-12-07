@@ -20,8 +20,6 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
-import java.util.Arrays;
-import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -76,12 +74,20 @@ class JobRunrStorageProviderFactory {
 
 	private static final String JOB_STATS_MIGRATION = "v014__improve_job_stats.sql";
 
-	private static final List<String> MYSQL_56_MIGRATIONS = Arrays.asList(JOB_TABLE_MIGRATION, JOB_STATS_MIGRATION);
-
-	private static final String MYSQL_56_MIGRATION_PATH = "/org/openmrs/scheduler/jobrunr/mysql56/";
-
-	private static final String JOBRUNR_JOB_STATS_MIGRATION = "/org/jobrunr/storage/sql/mysql/migrations/"
+	private static final String MYSQL_56_JOB_STATS_MIGRATION = "/org/openmrs/scheduler/jobrunr/mysql56/"
 	        + JOB_STATS_MIGRATION;
+
+	private static final String JOBRUNR_MIGRATION_PATH = "/org/jobrunr/storage/sql/mysql/migrations/";
+
+	private static final String JOBRUNR_JOB_TABLE_MIGRATION = JOBRUNR_MIGRATION_PATH + JOB_TABLE_MIGRATION;
+
+	private static final String JOBRUNR_JOB_STATS_MIGRATION = JOBRUNR_MIGRATION_PATH + JOB_STATS_MIGRATION;
+
+	private static final Pattern JOB_SIGNATURE_INDEX = Pattern.compile("\\(\\s*jobSignature\\s*\\)",
+	    Pattern.CASE_INSENSITIVE);
+
+	/** Characters of jobSignature to index: 191 of utf8mb4 is 764 bytes, within InnoDB's 767. */
+	private static final int JOB_SIGNATURE_PREFIX = 191;
 
 	/** The derived table of JobRunr's view, by which information_schema tells the two views apart. */
 	private static final String DERIVED_TABLE = "job_stat_results";
@@ -147,14 +153,14 @@ class JobRunrStorageProviderFactory {
 	private static void dropLeftoverJobsTable(DataSource dataSource) {
 		try (Connection connection = dataSource.getConnection()) {
 			if (!tableExists(connection, JOBS_TABLE) || isMigrationApplied(connection, JOB_TABLE_MIGRATION)
-			        || !isEmpty(connection, JOBS_TABLE)) {
+			        || !isJobsTableEmpty(connection)) {
 				return;
 			}
 
 			log.warn("Dropping the empty {} table left behind by a database migration that did not complete, so "
 			        + "that JobRunr can run its migrations again", JOBS_TABLE);
 			try (Statement dropTable = connection.createStatement()) {
-				dropTable.execute("drop table " + JOBS_TABLE);
+				dropTable.execute("drop table jobrunr_jobs");
 			}
 		}
 		catch (SQLException e) {
@@ -175,7 +181,7 @@ class JobRunrStorageProviderFactory {
 		}
 
 		try (PreparedStatement statement = connection
-		        .prepareStatement("select count(*) from " + MIGRATIONS_TABLE + " where script = ?")) {
+		        .prepareStatement("select count(*) from jobrunr_migrations where script = ?")) {
 			statement.setString(1, migration);
 			try (ResultSet resultSet = statement.executeQuery()) {
 				return resultSet.next() && resultSet.getInt(1) > 0;
@@ -183,9 +189,9 @@ class JobRunrStorageProviderFactory {
 		}
 	}
 
-	private static boolean isEmpty(Connection connection, String table) throws SQLException {
+	private static boolean isJobsTableEmpty(Connection connection) throws SQLException {
 		try (Statement statement = connection.createStatement();
-		        ResultSet resultSet = statement.executeQuery("select count(*) from " + table)) {
+		        ResultSet resultSet = statement.executeQuery("select count(*) from jobrunr_jobs")) {
 			return resultSet.next() && resultSet.getInt(1) == 0;
 		}
 	}
@@ -266,34 +272,65 @@ class JobRunrStorageProviderFactory {
 
 		@Override
 		protected Stream<SqlMigration> getMigrations() {
-			return super.getMigrations().map(migration -> MYSQL_56_MIGRATIONS.contains(migration.getFileName())
-			        ? new MySql56Migration(migration.getFileName())
-			        : migration);
+			return super.getMigrations().map(MySql56DatabaseCreator::forMySql56);
+		}
+
+		private static SqlMigration forMySql56(SqlMigration migration) {
+			if (JOB_TABLE_MIGRATION.equals(migration.getFileName())) {
+				return new MySql56JobTableMigration();
+			}
+			if (JOB_STATS_MIGRATION.equals(migration.getFileName())) {
+				return new MySql56JobStatsMigration();
+			}
+			return migration;
 		}
 	}
 
-	/** One of JobRunr's MySQL migrations, as the OpenMRS resource of the same file name. */
-	private static class MySql56Migration implements SqlMigration {
-
-		private final String fileName;
-
-		MySql56Migration(String fileName) {
-			this.fileName = fileName;
-		}
+	/**
+	 * JobRunr's v001 with its index on jobSignature narrowed to a prefix, taken from JobRunr itself so
+	 * that the table is exactly the one it creates. JobRunr indexes all 512 characters of that column,
+	 * which in utf8 is past the 767 bytes InnoDB indexes under the file format MySQL 5.6 defaults to: a
+	 * server left at 5.6's own sql_mode truncates the index to what fits and warns, a strict one fails
+	 * the migration.
+	 */
+	private static class MySql56JobTableMigration implements SqlMigration {
 
 		@Override
 		public String getFileName() {
-			return fileName;
+			return JOB_TABLE_MIGRATION;
 		}
 
 		@Override
 		public String getMigrationSql() throws IOException {
-			return readResource(MYSQL_56_MIGRATION_PATH + fileName);
+			Matcher index = JOB_SIGNATURE_INDEX.matcher(readResource(JOBRUNR_JOB_TABLE_MIGRATION));
+			if (!index.find()) {
+				throw new IOException("Could not find the index on jobSignature in " + JOBRUNR_JOB_TABLE_MIGRATION);
+			}
+			return index.replaceFirst("(jobSignature(" + JOB_SIGNATURE_PREFIX + "))");
 		}
 
 		@Override
 		public String toString() {
-			return MYSQL_56_MIGRATION_PATH + fileName;
+			return JOBRUNR_JOB_TABLE_MIGRATION + ", indexing jobSignature(" + JOB_SIGNATURE_PREFIX + ")";
+		}
+	}
+
+	/** The stats view of v010, which MySQL 5.6 can create, from the OpenMRS resources. */
+	private static class MySql56JobStatsMigration implements SqlMigration {
+
+		@Override
+		public String getFileName() {
+			return JOB_STATS_MIGRATION;
+		}
+
+		@Override
+		public String getMigrationSql() throws IOException {
+			return readResource(MYSQL_56_JOB_STATS_MIGRATION);
+		}
+
+		@Override
+		public String toString() {
+			return MYSQL_56_JOB_STATS_MIGRATION;
 		}
 	}
 }
