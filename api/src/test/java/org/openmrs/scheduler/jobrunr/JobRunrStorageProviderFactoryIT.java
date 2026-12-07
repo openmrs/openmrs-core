@@ -33,8 +33,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Runs JobRunr's schema migrations against the oldest MySQL OpenMRS supports, where JobRunr's own
- * v014 cannot run, and against one where it can.
+ * Runs JobRunr's schema migrations against the oldest MySQL OpenMRS supports, where two of JobRunr's
+ * own migrations cannot run, and against one where they can.
  *
  * @see <a href="https://openmrs.atlassian.net/browse/TRUNK-6778">TRUNK-6778</a>
  */
@@ -44,6 +44,18 @@ public class JobRunrStorageProviderFactoryIT {
 	/** The last MySQL 5.6 release, which cannot create a view selecting from a derived table. */
 	@Container
 	private static final MySQLContainer<?> MYSQL_5_6 = mySql("mysql:5.6.51");
+
+	/**
+	 * The same, on the utf8 database the setup wizard creates, where JobRunr's index on a 512 character
+	 * column is past the 767 bytes InnoDB indexes here. Left at 5.6's own sql_mode MySQL truncates that
+	 * index and warns, so this runs the sql_mode of 5.7, under which it is an error, as a server aligned
+	 * with the defaults of later versions would have it.
+	 */
+	@Container
+	private static final MySQLContainer<?> MYSQL_5_6_UTF8 = mySql("mysql:5.6.51").withCommand("mysqld",
+	    "--character-set-server=utf8", "--collation-server=utf8_general_ci",
+	    "--sql-mode=ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,"
+	            + "ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION");
 
 	/** The MySQL the rest of the test suite runs on, new enough for JobRunr's own migrations. */
 	@Container
@@ -60,7 +72,7 @@ public class JobRunrStorageProviderFactoryIT {
 
 	@BeforeEach
 	public void dropJobRunrObjects() throws SQLException {
-		for (MySQLContainer<?> container : new MySQLContainer<?>[] { MYSQL_5_6, MYSQL_5_7 }) {
+		for (MySQLContainer<?> container : new MySQLContainer<?>[] { MYSQL_5_6, MYSQL_5_6_UTF8, MYSQL_5_7 }) {
 			for (String drop : DROP_JOBRUNR_OBJECTS) {
 				execute(dataSource(container), drop);
 			}
@@ -77,6 +89,33 @@ public class JobRunrStorageProviderFactoryIT {
 
 		assertFalse(jobStatsViewDefinition(dataSource).contains("job_stat_results"));
 		assertTrue(appliedMigrations(dataSource).contains("v014__improve_job_stats.sql"));
+	}
+
+	@Test
+	public void shouldRunTheMigrationsOnMySql56WithTheCharacterSetOfTheSetupWizard() throws SQLException {
+		DataSource dataSource = dataSource(MYSQL_5_6_UTF8);
+
+		try (StorageProvider storageProvider = JobRunrStorageProviderFactory.create(dataSource)) {
+			assertEquals(0L, storageProvider.getJobStats().getTotal().longValue());
+		}
+
+		assertTrue(appliedMigrations(dataSource).contains("v001__create_job_table.sql"));
+	}
+
+	/**
+	 * JobRunr's v001 creates the jobs table before it fails to index it, and MySQL commits that create,
+	 * so the table is left behind with the migration unrecorded - the state this ticket reports as
+	 * "Table 'jobrunr_jobs' already exists".
+	 */
+	@Test
+	public void shouldRunTheMigrationsAfterAStartupFailedOnTheJobTableMigration() throws SQLException {
+		DataSource dataSource = dataSource(MYSQL_5_6_UTF8);
+		assertThrows(JobRunrException.class, () -> SqlStorageProviderFactory.using(dataSource));
+		assertEquals("", appliedMigrations(dataSource).replace("v000__create_migrations_table.sql", ""));
+
+		try (StorageProvider storageProvider = JobRunrStorageProviderFactory.create(dataSource)) {
+			assertEquals(0L, storageProvider.getJobStats().getTotal().longValue());
+		}
 	}
 
 	/**

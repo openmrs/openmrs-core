@@ -20,6 +20,8 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.Arrays;
+import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -35,13 +37,17 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Creates JobRunr's {@link StorageProvider}, with the one schema migration JobRunr cannot run on
- * older MySQL replaced by a variant that can.
+ * Creates JobRunr's {@link StorageProvider}, with the schema migrations JobRunr cannot run on older
+ * MySQL replaced by variants that can.
  * <p>
- * JobRunr's v014 recreates the jobrunr_jobs_stats view selecting from a derived table, which MySQL
- * only allows in a view since 5.7.7. On older servers the migration is replaced with a variant that
- * keeps the view of v010, and that view is replaced with JobRunr's own as soon as the database runs
+ * Two of its MySQL migrations do not run on MySQL 5.6. v001 indexes the whole of a 512 character
+ * column, past the 767 bytes InnoDB indexes there, and v014 recreates the jobrunr_jobs_stats view
+ * selecting from a derived table, which MySQL only allows in a view since 5.7.7. Below that version
+ * both are replaced, and the stats view is replaced with JobRunr's own as soon as the database runs
  * on a version that supports it.
+ * <p>
+ * A database that failed on either migration before this class existed is also repaired, on every
+ * MySQL version, since the server may have been upgraded in the meantime.
  *
  * @since 2.9.0
  * @see <a href="https://openmrs.atlassian.net/browse/TRUNK-6778">TRUNK-6778</a>
@@ -59,13 +65,20 @@ class JobRunrStorageProviderFactory {
 
 	private static final Pattern CREATE_VIEW = Pattern.compile("^create\\s+view\\s+", Pattern.CASE_INSENSITIVE);
 
+	private static final String JOBS_TABLE = "jobrunr_jobs";
+
+	private static final String MIGRATIONS_TABLE = "jobrunr_migrations";
+
 	private static final String JOB_STATS_VIEW = "jobrunr_jobs_stats";
 
-	/** JobRunr identifies an applied migration by this file name, so its substitute must share it. */
+	/** JobRunr identifies an applied migration by its file name, so a substitute has to share it. */
+	private static final String JOB_TABLE_MIGRATION = "v001__create_job_table.sql";
+
 	private static final String JOB_STATS_MIGRATION = "v014__improve_job_stats.sql";
 
-	private static final String MYSQL_56_JOB_STATS_MIGRATION = "/org/openmrs/scheduler/jobrunr/mysql56/"
-	        + JOB_STATS_MIGRATION;
+	private static final List<String> MYSQL_56_MIGRATIONS = Arrays.asList(JOB_TABLE_MIGRATION, JOB_STATS_MIGRATION);
+
+	private static final String MYSQL_56_MIGRATION_PATH = "/org/openmrs/scheduler/jobrunr/mysql56/";
 
 	private static final String JOBRUNR_JOB_STATS_MIGRATION = "/org/jobrunr/storage/sql/mysql/migrations/"
 	        + JOB_STATS_MIGRATION;
@@ -79,9 +92,13 @@ class JobRunrStorageProviderFactory {
 	static StorageProvider create(DataSource dataSource) {
 		int mySqlVersion = mySqlVersion(dataSource);
 
-		if (mySqlVersion > 0 && mySqlVersion < DERIVED_TABLES_IN_VIEWS_SINCE) {
-			new MySql56DatabaseCreator(dataSource).runMigrations();
-			return new MySqlStorageProvider(dataSource, null, DatabaseOptions.SKIP_CREATE);
+		if (mySqlVersion > 0) {
+			dropLeftoverJobsTable(dataSource);
+
+			if (mySqlVersion < DERIVED_TABLES_IN_VIEWS_SINCE) {
+				new MySql56DatabaseCreator(dataSource).runMigrations();
+				return new MySqlStorageProvider(dataSource, null, DatabaseOptions.SKIP_CREATE);
+			}
 		}
 
 		StorageProvider storageProvider = SqlStorageProviderFactory.using(dataSource);
@@ -117,6 +134,59 @@ class JobRunrStorageProviderFactory {
 		}
 		catch (SQLException e) {
 			throw new IllegalStateException("Failed to read the version of the database", e);
+		}
+	}
+
+	/**
+	 * Drops the {@value #JOBS_TABLE} table a startup that failed on v001 left behind. MySQL commits
+	 * each statement of a migration on its own, so a CREATE INDEX failing after the CREATE TABLE leaves
+	 * the table there while JobRunr has no record of the migration, and every startup after it reports
+	 * "Table 'jobrunr_jobs' already exists" - the error of this ticket. Only an empty table is dropped,
+	 * which is all a v001 that never completed can leave: JobRunr runs no job until its schema is there.
+	 */
+	private static void dropLeftoverJobsTable(DataSource dataSource) {
+		try (Connection connection = dataSource.getConnection()) {
+			if (!tableExists(connection, JOBS_TABLE) || isMigrationApplied(connection, JOB_TABLE_MIGRATION)
+			        || !isEmpty(connection, JOBS_TABLE)) {
+				return;
+			}
+
+			log.warn("Dropping the empty {} table left behind by a database migration that did not complete, so "
+			        + "that JobRunr can run its migrations again", JOBS_TABLE);
+			try (Statement dropTable = connection.createStatement()) {
+				dropTable.execute("drop table " + JOBS_TABLE);
+			}
+		}
+		catch (SQLException e) {
+			log.warn("Failed to look for a {} table left behind by a database migration that did not complete",
+			    JOBS_TABLE, e);
+		}
+	}
+
+	private static boolean tableExists(Connection connection, String table) throws SQLException {
+		try (ResultSet tables = connection.getMetaData().getTables(connection.getCatalog(), null, table, null)) {
+			return tables.next();
+		}
+	}
+
+	private static boolean isMigrationApplied(Connection connection, String migration) throws SQLException {
+		if (!tableExists(connection, MIGRATIONS_TABLE)) {
+			return false;
+		}
+
+		try (PreparedStatement statement = connection
+		        .prepareStatement("select count(*) from " + MIGRATIONS_TABLE + " where script = ?")) {
+			statement.setString(1, migration);
+			try (ResultSet resultSet = statement.executeQuery()) {
+				return resultSet.next() && resultSet.getInt(1) > 0;
+			}
+		}
+	}
+
+	private static boolean isEmpty(Connection connection, String table) throws SQLException {
+		try (Statement statement = connection.createStatement();
+		        ResultSet resultSet = statement.executeQuery("select count(*) from " + table)) {
+			return resultSet.next() && resultSet.getInt(1) == 0;
 		}
 	}
 
@@ -185,7 +255,8 @@ class JobRunrStorageProviderFactory {
 	}
 
 	/**
-	 * Runs JobRunr's MySQL migrations with the MySQL 5.6 variant of v014 in place of JobRunr's own.
+	 * Runs JobRunr's MySQL migrations with the MySQL 5.6 variants of {@link #MYSQL_56_MIGRATIONS} in
+	 * place of JobRunr's own.
 	 */
 	static class MySql56DatabaseCreator extends DatabaseCreator {
 
@@ -195,27 +266,34 @@ class JobRunrStorageProviderFactory {
 
 		@Override
 		protected Stream<SqlMigration> getMigrations() {
-			return super.getMigrations().map(migration -> JOB_STATS_MIGRATION.equals(migration.getFileName())
-			        ? new MySql56JobStatsMigration()
+			return super.getMigrations().map(migration -> MYSQL_56_MIGRATIONS.contains(migration.getFileName())
+			        ? new MySql56Migration(migration.getFileName())
 			        : migration);
 		}
 	}
 
-	private static class MySql56JobStatsMigration implements SqlMigration {
+	/** One of JobRunr's MySQL migrations, as the OpenMRS resource of the same file name. */
+	private static class MySql56Migration implements SqlMigration {
+
+		private final String fileName;
+
+		MySql56Migration(String fileName) {
+			this.fileName = fileName;
+		}
 
 		@Override
 		public String getFileName() {
-			return JOB_STATS_MIGRATION;
+			return fileName;
 		}
 
 		@Override
 		public String getMigrationSql() throws IOException {
-			return readResource(MYSQL_56_JOB_STATS_MIGRATION);
+			return readResource(MYSQL_56_MIGRATION_PATH + fileName);
 		}
 
 		@Override
 		public String toString() {
-			return MYSQL_56_JOB_STATS_MIGRATION;
+			return MYSQL_56_MIGRATION_PATH + fileName;
 		}
 	}
 }
