@@ -117,6 +117,23 @@ public class JobRunrStorageProviderFactoryIT {
 		assertTrue(jobStatsViewDefinition(dataSource).contains("job_stat_results"));
 	}
 
+	/**
+	 * The stats view is created by a migration JobRunr records as applied, so nothing recreates it once
+	 * it is gone - which is what a replacement that failed halfway through would leave behind.
+	 */
+	@Test
+	public void shouldCreateTheJobStatsViewWhenItIsMissing() throws SQLException {
+		DataSource dataSource = dataSource(MYSQL_5_7);
+		JobRunrStorageProviderFactory.create(dataSource).close();
+		execute(dataSource, "drop view jobrunr_jobs_stats");
+
+		try (StorageProvider storageProvider = JobRunrStorageProviderFactory.create(dataSource)) {
+			assertEquals(0L, storageProvider.getJobStats().getTotal().longValue());
+		}
+
+		assertTrue(jobStatsViewDefinition(dataSource).contains("job_stat_results"));
+	}
+
 	private DataSource dataSource(MySQLContainer<?> container) {
 		return new DriverManagerDataSource(container.getJdbcUrl(), container.getUsername(), container.getPassword());
 	}

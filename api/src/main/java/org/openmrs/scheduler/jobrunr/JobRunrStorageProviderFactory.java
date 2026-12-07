@@ -20,8 +20,6 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -58,6 +56,8 @@ class JobRunrStorageProviderFactory {
 	private static final int DERIVED_TABLES_IN_VIEWS_SINCE = 50707;
 
 	private static final Pattern VERSION = Pattern.compile("^(\\d+)\\.(\\d+)\\.(\\d+)");
+
+	private static final Pattern CREATE_VIEW = Pattern.compile("^create\\s+view\\s+", Pattern.CASE_INSENSITIVE);
 
 	private static final String JOB_STATS_VIEW = "jobrunr_jobs_stats";
 
@@ -123,34 +123,33 @@ class JobRunrStorageProviderFactory {
 	/**
 	 * Puts JobRunr's own stats view back in a database migrated by {@link MySql56DatabaseCreator} and
 	 * since moved to MySQL 5.7.7 or later. Failing to do so costs no more than the slower view, so it
-	 * does not fail startup.
+	 * does not fail startup, and the next one tries again.
 	 */
 	private static void replaceMySql56JobStatsView(DataSource dataSource) {
 		try (Connection connection = dataSource.getConnection()) {
-			if (!isMySql56JobStatsView(connection)) {
+			if (!needsJobRunrJobStatsView(connection)) {
 				return;
 			}
 
-			log.info("Replacing the MySQL 5.6 variant of the {} view with JobRunr's own", JOB_STATS_VIEW);
-			for (String statement : jobStatsViewStatements()) {
-				try (Statement createView = connection.createStatement()) {
-					createView.execute(statement);
-				}
+			log.info("Replacing the {} view with the one JobRunr ships", JOB_STATS_VIEW);
+			try (Statement createView = connection.createStatement()) {
+				createView.execute(createJobStatsViewStatement());
 			}
 		}
 		catch (IOException | SQLException e) {
-			log.warn("Failed to replace the MySQL 5.6 variant of the {} view with JobRunr's own. JobRunr keeps "
-			        + "working with the view it finds.", JOB_STATS_VIEW, e);
+			log.warn("Failed to replace the {} view with the one JobRunr ships. JobRunr keeps working with the "
+			        + "view it finds.", JOB_STATS_VIEW, e);
 		}
 	}
 
-	private static boolean isMySql56JobStatsView(Connection connection) throws SQLException {
+	private static boolean needsJobRunrJobStatsView(Connection connection) throws SQLException {
 		try (PreparedStatement statement = connection.prepareStatement("select view_definition from "
 		        + "information_schema.views where table_schema = database() and table_name = ?")) {
 			statement.setString(1, JOB_STATS_VIEW);
 			try (ResultSet resultSet = statement.executeQuery()) {
+				// gone, which a failed replacement or a hand-dropped view leaves behind
 				if (!resultSet.next()) {
-					return false;
+					return true;
 				}
 				// empty for a user without the SHOW VIEW privilege, in which case the view is left alone
 				String definition = resultSet.getString(1);
@@ -160,18 +159,20 @@ class JobRunrStorageProviderFactory {
 	}
 
 	/**
-	 * The statements of JobRunr's v014 that create the stats view, taken from JobRunr itself so that the
-	 * view is exactly the one it ships. Its index statements are left out as the MySQL 5.6 variant of
-	 * the migration has run them already.
+	 * The statement of JobRunr's v014 that creates the stats view, taken from JobRunr itself so that the
+	 * view is exactly the one it ships, but as CREATE OR REPLACE: dropping the view first would leave
+	 * the database without one if creating it then failed. JobRunr's index statements are left out as
+	 * the MySQL 5.6 variant of the migration has run them already.
 	 */
-	private static List<String> jobStatsViewStatements() throws IOException {
-		List<String> statements = new ArrayList<>();
+	private static String createJobStatsViewStatement() throws IOException {
 		for (String statement : readResource(JOBRUNR_JOB_STATS_MIGRATION).split(";")) {
-			if (statement.contains(JOB_STATS_VIEW)) {
-				statements.add(statement.trim());
+			Matcher matcher = CREATE_VIEW.matcher(statement.trim());
+			if (matcher.find()) {
+				return matcher.replaceFirst("CREATE OR REPLACE VIEW ");
 			}
 		}
-		return statements;
+		throw new IOException("Could not find the statement creating the " + JOB_STATS_VIEW + " view in "
+		        + JOBRUNR_JOB_STATS_MIGRATION);
 	}
 
 	private static String readResource(String resource) throws IOException {
