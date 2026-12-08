@@ -256,6 +256,11 @@
 				<version>${hibernateVersion}</version>
 			</dependency>
 			<dependency>
+				<groupId>com.mchange</groupId>
+				<artifactId>c3p0</artifactId>
+				<version>${c3p0Version}</version>
+			</dependency>
+			<dependency>
 				<groupId>org.infinispan</groupId>
 				<artifactId>infinispan-hibernate-cache-v53</artifactId>
 				<version>${infinispanVersion}</version>
@@ -1366,6 +1371,9 @@
 		<springVersion>5.3.39</springVersion>
 		<bouncyCastleVersion>1.84</bouncyCastleVersion>
 		<hibernateVersion>5.6.15.Final</hibernateVersion>
+		<!-- the version hibernate-c3p0 brings in; declared so the scheduler's pool does not depend on
+			 Hibernate exposing c3p0 at compile scope, which it stopped doing in 6.x -->
+		<c3p0Version>0.9.5.5</c3p0Version>
 		<!-- hibernateSearchVersion needs to be adjusted if hibernateVersion changes -->
 		<hibernateSearchVersion>6.2.4.Final</hibernateSearchVersion>
 		<luceneVersion>8.11.2</luceneVersion>

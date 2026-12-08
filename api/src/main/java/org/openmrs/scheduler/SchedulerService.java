@@ -14,6 +14,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.Collection;
+import java.util.Date;
 import java.util.Optional;
 import java.util.stream.Stream;
 
@@ -40,6 +41,29 @@ import org.openmrs.api.OpenmrsService;
  * For more lightweight tasks that are not persisted in the database, please use {@link ScheduledWithLock}.
  */
 public interface SchedulerService extends OpenmrsService {
+	
+	/**
+	 * Shortest repeat interval a recurring task can be registered with, in seconds. JobRunr rejects
+	 * anything shorter.
+	 *
+	 * @since 2.9.0
+	 */
+	long MIN_REPEAT_INTERVAL_SECONDS = 5;
+	
+	/**
+	 * Longest repeat interval a recurring task can be registered with, in seconds: fifty years.
+	 * <p>
+	 * Beyond this an interval no longer describes a repeating schedule, and the next run is computed so far
+	 * out that the task never runs. Further out still, JobRunr's arithmetic gives up: it counts the
+	 * intervals since the job was created in a plain long of nanoseconds, which wraps past roughly 146 years
+	 * (scheduling runs in the past) and throws past roughly 292 years, in the poll that serves every
+	 * recurring job. Enough of those and JobRunr stops the background job server.
+	 * <p>
+	 * A task that should run once per boot belongs on {@code start_on_startup} with no repeat interval.
+	 *
+	 * @since 2.9.0
+	 */
+	long MAX_REPEAT_INTERVAL_SECONDS = 50L * 365 * 24 * 60 * 60;
 	
 	/**
 	 * Checks the status of a scheduled task.
@@ -177,6 +201,23 @@ public interface SchedulerService extends OpenmrsService {
 	 */
 	@Deprecated
 	void scheduleIfNotRunning(TaskDefinition taskDef);
+
+	/**
+	 * Records that the given task ran, writing only {@code last_execution_time}. It is the column
+	 * administrators read to tell a task that is running from one that has stopped.
+	 * <p>
+	 * Saving a whole {@link TaskDefinition} would do more than that: it rewrites every column of the row
+	 * from the caller's snapshot, so a change an administrator committed in between is lost.
+	 *
+	 * @param uuid the uuid of the task that ran
+	 * @param lastExecutionTime when it ran
+	 * @since 2.9.0
+	 * @deprecated since 2.9.x used only to record runs of legacy tasks
+	 */
+	@Deprecated
+	@Authorized( { "Manage Scheduler" })
+	@Logging(ignore = true)
+	void recordLastExecutionTime(String uuid, Date lastExecutionTime);
 
 	/**
 	 * Get TaskDetails of a task with the given uuid.

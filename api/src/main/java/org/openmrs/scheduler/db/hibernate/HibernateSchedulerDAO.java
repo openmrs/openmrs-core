@@ -12,6 +12,7 @@ package org.openmrs.scheduler.db.hibernate;
 import javax.persistence.criteria.CriteriaBuilder;
 import javax.persistence.criteria.CriteriaQuery;
 import javax.persistence.criteria.Root;
+import java.util.Date;
 import java.util.List;
 
 import org.hibernate.Session;
@@ -118,7 +119,19 @@ public class HibernateSchedulerDAO implements SchedulerDAO {
 	public void updateTask(TaskDefinition task) throws DAOException {
 		sessionFactory.getCurrentSession().merge(task);
 	}
-	
+
+	/**
+	 * @see org.openmrs.scheduler.db.SchedulerDAO#updateLastExecutionTime(String, Date)
+	 */
+	@Override
+	public boolean updateLastExecutionTime(String uuid, Date lastExecutionTime) throws DAOException {
+		// One column, by uuid: merging a whole definition would rewrite every column of it from whatever
+		// snapshot the caller read, and reverting a concurrent edit is not something bookkeeping may do.
+		return sessionFactory.getCurrentSession()
+		        .createQuery("update TaskDefinition set lastExecutionTime = :lastExecutionTime where uuid = :uuid")
+		        .setParameter("lastExecutionTime", lastExecutionTime).setParameter("uuid", uuid).executeUpdate() > 0;
+	}
+
 	/**
 	 * Find all tasks in the database
 	 * 

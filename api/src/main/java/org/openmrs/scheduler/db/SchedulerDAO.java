@@ -9,6 +9,7 @@
  */
 package org.openmrs.scheduler.db;
 
+import java.util.Date;
 import java.util.List;
 
 import org.openmrs.api.db.DAOException;
@@ -51,7 +52,19 @@ public interface SchedulerDAO {
 	 * @throws DAOException
 	 */
 	public void updateTask(TaskDefinition task) throws DAOException;
-	
+
+	/**
+	 * Records that the task with the given uuid ran, without reading or rewriting the rest of its
+	 * definition.
+	 *
+	 * @param uuid the uuid of the task that ran
+	 * @param lastExecutionTime when it ran
+	 * @return true if a task with that uuid was found
+	 * @throws DAOException
+	 * @since 2.9.0
+	 */
+	public boolean updateLastExecutionTime(String uuid, Date lastExecutionTime) throws DAOException;
+
 	/**
 	 * Find all tasks in the database
 	 * 
