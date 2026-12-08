@@ -67,6 +67,8 @@ class JobRunrStorageProviderFactory {
 
 	private static final String MIGRATIONS_TABLE = "jobrunr_migrations";
 
+	private static final String METADATA_TABLE = "jobrunr_metadata";
+
 	private static final String JOB_STATS_VIEW = "jobrunr_jobs_stats";
 
 	/** JobRunr identifies an applied migration by its file name, so a substitute has to share it. */
@@ -105,13 +107,11 @@ class JobRunrStorageProviderFactory {
 				new MySql56DatabaseCreator(dataSource).runMigrations();
 				return new MySqlStorageProvider(dataSource, null, DatabaseOptions.SKIP_CREATE);
 			}
+
+			ensureJobRunrJobStatsView(dataSource);
 		}
 
-		StorageProvider storageProvider = SqlStorageProviderFactory.using(dataSource);
-		if (mySqlVersion >= DERIVED_TABLES_IN_VIEWS_SINCE) {
-			replaceMySql56JobStatsView(dataSource);
-		}
-		return storageProvider;
+		return SqlStorageProviderFactory.using(dataSource);
 	}
 
 	/**
@@ -197,13 +197,17 @@ class JobRunrStorageProviderFactory {
 	}
 
 	/**
-	 * Puts JobRunr's own stats view back in a database migrated by {@link MySql56DatabaseCreator} and
-	 * since moved to MySQL 5.7.7 or later. Failing to do so costs no more than the slower view, so it
-	 * does not fail startup, and the next one tries again.
+	 * Makes the stats view the one JobRunr ships, before JobRunr runs its migrations. That is the view
+	 * of v010 in a database migrated by {@link MySql56DatabaseCreator} and since moved to MySQL 5.7.7 or
+	 * later, and no view at all in one where JobRunr's own v014 dropped the view before failing to
+	 * create it: that one has to be put back here, or JobRunr's v014 fails on its DROP VIEW on every
+	 * start. Failing leaves JobRunr to report what it makes of the database, so it does not fail
+	 * startup, and the next start tries again.
 	 */
-	private static void replaceMySql56JobStatsView(DataSource dataSource) {
+	private static void ensureJobRunrJobStatsView(DataSource dataSource) {
 		try (Connection connection = dataSource.getConnection()) {
-			if (!needsJobRunrJobStatsView(connection)) {
+			// nothing to do before the migrations creating the view and the tables it reads have run
+			if (!tableExists(connection, METADATA_TABLE) || !needsJobRunrJobStatsView(connection)) {
 				return;
 			}
 
@@ -261,8 +265,8 @@ class JobRunrStorageProviderFactory {
 	}
 
 	/**
-	 * Runs JobRunr's MySQL migrations with the MySQL 5.6 variants of {@link #MYSQL_56_MIGRATIONS} in
-	 * place of JobRunr's own.
+	 * Runs JobRunr's MySQL migrations with the MySQL 5.6 variants of v001 and v014 in place of
+	 * JobRunr's own.
 	 */
 	static class MySql56DatabaseCreator extends DatabaseCreator {
 
@@ -289,9 +293,10 @@ class JobRunrStorageProviderFactory {
 	/**
 	 * JobRunr's v001 with its index on jobSignature narrowed to a prefix, taken from JobRunr itself so
 	 * that the table is exactly the one it creates. JobRunr indexes all 512 characters of that column,
-	 * which in utf8 is past the 767 bytes InnoDB indexes under the file format MySQL 5.6 defaults to: a
-	 * server left at 5.6's own sql_mode truncates the index to what fits and warns, a strict one fails
-	 * the migration.
+	 * which in utf8 is past the 767 bytes InnoDB indexes under the file format MySQL 5.6 defaults to. A
+	 * 5.6 server left at its own sql_mode would truncate the index to what fits and only warn, but
+	 * Connector/J adds STRICT_TRANS_TABLES to the session unless jdbcCompliantTruncation is turned off,
+	 * so over JDBC the migration fails instead.
 	 */
 	private static class MySql56JobTableMigration implements SqlMigration {
 

@@ -47,15 +47,14 @@ public class JobRunrStorageProviderFactoryIT {
 
 	/**
 	 * The same, on the utf8 database the setup wizard creates, where JobRunr's index on a 512 character
-	 * column is past the 767 bytes InnoDB indexes here. Left at 5.6's own sql_mode MySQL truncates that
-	 * index and warns, so this runs the sql_mode of 5.7, under which it is an error, as a server aligned
-	 * with the defaults of later versions would have it.
+	 * column is past the 767 bytes InnoDB indexes here. The server keeps 5.6's own sql_mode, which would
+	 * only warn and truncate that index: Connector/J is what makes the session strict, by adding
+	 * STRICT_TRANS_TABLES unless jdbcCompliantTruncation is turned off, so the migration fails here as
+	 * it does for an instance.
 	 */
 	@Container
-	private static final MySQLContainer<?> MYSQL_5_6_UTF8 = mySql("mysql:5.6.51").withCommand("mysqld",
-	    "--character-set-server=utf8", "--collation-server=utf8_general_ci",
-	    "--sql-mode=ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,"
-	            + "ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION");
+	private static final MySQLContainer<?> MYSQL_5_6_UTF8 = mySql("mysql:5.6.51")
+	        .withCommand("mysqld --character-set-server=utf8 --collation-server=utf8_general_ci");
 
 	/** The MySQL the rest of the test suite runs on, new enough for JobRunr's own migrations. */
 	@Container
@@ -171,6 +170,49 @@ public class JobRunrStorageProviderFactoryIT {
 		}
 
 		assertTrue(jobStatsViewDefinition(dataSource).contains("job_stat_results"));
+	}
+
+	/**
+	 * JobRunr's v014 drops the stats view before it fails to create it, and nothing recreates a view
+	 * JobRunr has not recorded, so a 5.6 database that failed there and has since moved to 5.7 would
+	 * fail on that DROP VIEW on every start.
+	 */
+	@Test
+	public void shouldRunTheMigrationsOnMySql57AfterAStartupFailedOnTheStatsViewMigration() throws SQLException {
+		DataSource dataSource = dataSource(MYSQL_5_7);
+		new MySql56DatabaseCreator(dataSource).runMigrations();
+		execute(dataSource, "delete from jobrunr_migrations where script = 'v014__improve_job_stats.sql'");
+		execute(dataSource, "drop view jobrunr_jobs_stats");
+		execute(dataSource, "drop index jobrunr_jobs_state_updated_idx on jobrunr_jobs");
+		execute(dataSource, "create index jobrunr_job_updated_at_idx on jobrunr_jobs (updatedAt)");
+
+		try (StorageProvider storageProvider = JobRunrStorageProviderFactory.create(dataSource)) {
+			assertEquals(0L, storageProvider.getJobStats().getTotal().longValue());
+		}
+
+		assertTrue(jobStatsViewDefinition(dataSource).contains("job_stat_results"));
+	}
+
+	/** The table a failed v001 leaves blocks JobRunr's migrations on every version, not only on 5.6. */
+	@Test
+	public void shouldRunTheMigrationsOnMySql57WithAJobsTableLeftBehind() throws SQLException {
+		DataSource dataSource = dataSource(MYSQL_5_7);
+		execute(dataSource, "create table jobrunr_jobs (id nchar(36) primary key)");
+
+		try (StorageProvider storageProvider = JobRunrStorageProviderFactory.create(dataSource)) {
+			assertEquals(0L, storageProvider.getJobStats().getTotal().longValue());
+		}
+	}
+
+	/** A table holding rows is not one a migration left behind, whatever JobRunr has recorded. */
+	@Test
+	public void shouldNotDropALeftBehindJobsTableHoldingRows() throws SQLException {
+		DataSource dataSource = dataSource(MYSQL_5_7);
+		execute(dataSource, "create table jobrunr_jobs (id nchar(36) primary key)");
+		execute(dataSource, "insert into jobrunr_jobs values ('a-job')");
+
+		assertThrows(JobRunrException.class, () -> JobRunrStorageProviderFactory.create(dataSource));
+		assertEquals("1", queryForString(dataSource, "select count(*) from jobrunr_jobs"));
 	}
 
 	private DataSource dataSource(MySQLContainer<?> container) {
