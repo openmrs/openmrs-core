@@ -124,11 +124,42 @@ public class AbstractHandler {
 		String[] names = obs.getValueComplex().split("\\|");
 		String key = names.length < 2 ? names[0] : names[names.length - 1];
 		key = StringUtils.trim(key);
-		if (!storageService.exists(key)) {
-			// prepend legacy storage location
-			key = getObsDir() + '/' + key;
+		return confineToObsDir(key);
+	}
+
+	/**
+	 * Confines a storage key parsed from {@link Obs#getValueComplex()} to the complex obs directory.
+	 * <p>
+	 * {@code valueComplex} can be set directly by a caller (for example over the REST API), so the
+	 * key must never be trusted to point wherever it likes.
+	 * <p>
+	 * A key that does not already live under the complex obs directory is treated as a legacy key and
+	 * namespaced under it, and any attempt to escape that directory (an absolute path or a {@code ..}
+	 * segment) is rejected.
+	 *
+	 * @param key the raw key parsed from {@code valueComplex}
+	 * @return the key confined to the complex obs directory
+	 * @since 2.8.0
+	 */
+	private String confineToObsDir(String key) {
+		String obsDir = StringUtils.defaultIfBlank(StringUtils.strip(getObsDir(), "/"), "complex_obs");
+
+		// normalise legacy Windows-style separators and drop any leading slashes (absolute paths)
+		String normalized = StringUtils.strip(StringUtils.defaultString(key).replace('\\', '/'), "/");
+
+		for (String segment : normalized.split("/")) {
+			if ("..".equals(segment)) {
+				throw new APIException(
+				    "Complex obs data key must not point outside the complex obs directory. Wrong key: " + key);
+			}
 		}
-		return key;
+
+		// legacy keys were stored relative to the complex obs directory, so namespace them under it
+		if (!normalized.equals(obsDir) && !normalized.startsWith(obsDir + '/')) {
+			normalized = obsDir + '/' + normalized;
+		}
+
+		return normalized;
 	}
 
 	/**
