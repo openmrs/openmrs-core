@@ -23,16 +23,19 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInfo;
+import org.mockito.ArgumentCaptor;
 import org.openmrs.logging.MemoryAppender;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.lessThanOrEqualTo;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.atLeast;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -68,12 +71,8 @@ public class JobRunrServerLifecycleTest {
 	}
 
 	@AfterEach
-	public void clearDeferral() {
+	public void tearDown() {
 		new JobRunrServerLifecycle(mock(BackgroundJobServer.class)).openmrsStarted();
-	}
-
-	@AfterEach
-	public void stopCapturingWarnings() {
 		logger.removeAppender(memoryAppender);
 		logger.setLevel(originalLevel);
 		logger.setAdditive(originalAdditive);
@@ -95,8 +94,31 @@ public class JobRunrServerLifecycleTest {
 
 		lifecycle.stop();
 
-		// the third answer is the one that ends the wait, so anything less would pass without waiting
-		verify(jobZooKeeper, atLeast(3)).getOccupiedWorkerCount();
+		// exactly three: the third answer is what ends the wait, and the warning reads the jobs, not the
+		// count, so a loop that never stopped on the count would call this until the deadline instead
+		verify(jobZooKeeper, times(3)).getOccupiedWorkerCount();
+	}
+
+	/**
+	 * JobRunr's own stop can take twenty seconds, so a deadline taken once it returns would let the whole
+	 * stop run past a 30 second termination grace period.
+	 */
+	@Test
+	public void stop_shouldCountJobRunrsOwnStopAgainstTheDeadline() {
+		long[] jobRunrStopCalledAt = new long[1];
+		doAnswer(invocation -> {
+			jobRunrStopCalledAt[0] = System.currentTimeMillis();
+			Thread.sleep(50);
+			return null;
+		}).when(server).stop();
+		JobRunrServerLifecycle spiedLifecycle = spy(lifecycle);
+		ArgumentCaptor<Long> deadline = ArgumentCaptor.forClass(Long.class);
+
+		spiedLifecycle.stop();
+
+		verify(spiedLifecycle).awaitRunningJobs(deadline.capture());
+		assertThat(deadline.getValue() - JobRunrServerLifecycle.SHUTDOWN_TIMEOUT_MS,
+		    lessThanOrEqualTo(jobRunrStopCalledAt[0]));
 	}
 
 	/**

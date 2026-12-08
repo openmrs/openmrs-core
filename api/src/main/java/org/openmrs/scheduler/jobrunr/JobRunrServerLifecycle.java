@@ -41,7 +41,7 @@ public class JobRunrServerLifecycle implements SmartLifecycle {
 	 * twenty, so this bounds the whole stop rather than adding to it, and stays inside a typical 30 second
 	 * termination grace period.
 	 */
-	private static final long SHUTDOWN_TIMEOUT_MS = 20000;
+	static final long SHUTDOWN_TIMEOUT_MS = 20000;
 	
 	private static volatile boolean startDeferred = false;
 
