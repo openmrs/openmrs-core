@@ -29,6 +29,7 @@ import org.openmrs.test.jupiter.BaseContextSensitiveTest;
 import org.openmrs.util.OpenmrsUtil;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -119,6 +120,38 @@ public class ComplexObsValueComplexKeyTest extends BaseContextSensitiveTest {
 
 		assertThrows(APIException.class, () -> os.saveObs(toEdit, "edit"));
 		assertTrue(Files.exists(outsideFile), outsideFile + " was deleted by editing a complex obs");
+	}
+
+	@Test
+	public void saveObs_shouldKeepFileGivenParentSegmentInEditedKey() {
+		Obs obs = newComplexObs(TEXT_HANDLER_CONCEPT, "doc.txt|" + legacyFile.getFileName());
+		os.saveObs(obs, null);
+		Context.flushSession();
+
+		// the stored key is valid, so the reload passes and only the purge sees the new key
+		obs.setValueComplex("doc.txt|../" + outsideFile.getFileName());
+		try {
+			os.saveObs(obs, "edit");
+		} catch (APIException e) {
+			// a rejected edit is fine, a deleted file is not
+		}
+
+		assertTrue(Files.exists(outsideFile), outsideFile + " was deleted by editing a complex obs");
+	}
+
+	@Test
+	public void purgeObs_shouldDeleteRowAndKeepFileGivenParentSegment() {
+		Obs obs = newComplexObs(TEXT_HANDLER_CONCEPT, "doc.txt|../" + outsideFile.getFileName());
+		os.saveObs(obs, null);
+		Context.flushSession();
+		Integer obsId = obs.getObsId();
+
+		os.purgeObs(obs);
+		Context.flushSession();
+		Context.clearSession();
+
+		assertNull(os.getObs(obsId));
+		assertTrue(Files.exists(outsideFile), outsideFile + " was deleted by purging a complex obs");
 	}
 
 	@Test

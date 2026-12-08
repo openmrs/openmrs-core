@@ -103,7 +103,14 @@ public class AbstractHandler {
 	 * @see org.openmrs.obs.ComplexObsHandler#purgeComplexData(org.openmrs.Obs)
 	 */
 	public boolean purgeComplexData(Obs obs) {
-		String key = parseDataKey(obs);
+		String key;
+		try {
+			key = parseDataKey(obs);
+		} catch (APIException e) {
+			// a rejected key is never passed to storage, so the obs itself can still be purged
+			log.warn("Not deleting complex data object for obsId={}: {}", obs.getObsId(), e.getMessage());
+			return false;
+		}
 
 		try {
 			storageService.purgeData(key);
@@ -141,7 +148,6 @@ public class AbstractHandler {
 	 *
 	 * @param key the raw key parsed from {@code valueComplex}
 	 * @return the key confined to the complex obs directory
-	 * @since 2.8.0
 	 */
 	private String confineToObsDir(String key) {
 		String prefix = StringUtils.defaultIfBlank(getObsDir(), "complex_obs") + '/';
