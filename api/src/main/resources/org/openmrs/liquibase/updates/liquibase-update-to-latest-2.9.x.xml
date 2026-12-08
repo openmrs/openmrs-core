@@ -216,4 +216,18 @@
 		</modifySql>
 	</changeSet>
 
+	<changeSet id="TRUNK-o3-6114-poc-condition-version" author="O3-6114 proof of concept">
+		<preConditions onFail="MARK_RAN">
+			<not>
+				<columnExists tableName="conditions" columnName="version"/>
+			</not>
+		</preConditions>
+		<comment>Adding conditions.version, a Hibernate optimistic-locking counter (existing rows start at 0)</comment>
+		<addColumn tableName="conditions">
+			<column name="version" type="int" defaultValueNumeric="0">
+				<constraints nullable="false"/>
+			</column>
+		</addColumn>
+	</changeSet>
+
 </databaseChangeLog>

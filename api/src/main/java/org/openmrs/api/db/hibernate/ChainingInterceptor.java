@@ -77,8 +77,36 @@ public class ChainingInterceptor implements Interceptor {
 			objectChanged = i.onFlushDirty(entity, id, currentState, previousState, propertyNames, types) || objectChanged;
 		}
 		
+		// O3-6114 proof of concept, not enabled: return objectChanged only when the result still differs from
+		// the loaded state.
+		//
+		// Why: AuditableInterceptor fills a null creator and sets dateChanged, and DropMillisecondsHibernateInterceptor
+		// then strips the milliseconds, so this method returns true even when the final state equals what was
+		// loaded (a save that changes nothing, by the user who created the row and changed it last, within the same
+		// second). Hibernate 5.6 (DefaultFlushEntityEventListener) answers true by re-running the dirty check; it finds
+		// no dirty properties and then treats that as "increment the version", so a versioned entity (Condition) gets a
+		// new version in memory while no UPDATE is written. Callers then report a version the database never had.
+		// Returning false here keeps Hibernate's first dirty list, so the update runs for real and the version stays in
+		// step with the database (that save then writes a row and raises the version). This is the general fix; the
+		// proof of concept instead stops fhir2's ConditionTranslatorImpl from setting creator on an existing condition.
+		// Enabling it makes HibernateConditionDAOTest.shouldKeepTheVersionInStepWithTheDatabaseWhenOnlyTheCreatorChanges
+		// pass; it has not been run against the rest of the test suite.
+		//
+		// return objectChanged && differsFromLoadedState(currentState, previousState, types);
 		return objectChanged;
 	}
+	
+	// private static boolean differsFromLoadedState(Object[] currentState, Object[] previousState, Type[] types) {
+	// 	if (previousState == null) {
+	// 		return true;
+	// 	}
+	// 	for (int i = 0; i < types.length; i++) {
+	// 		if (!types[i].isEqual(currentState[i], previousState[i])) {
+	// 			return true;
+	// 		}
+	// 	}
+	// 	return false;
+	// }
 	
 	@Override
 	public boolean onLoad(Object entity, Serializable id, Object[] state, String[] propertyNames, Type[] types) {
