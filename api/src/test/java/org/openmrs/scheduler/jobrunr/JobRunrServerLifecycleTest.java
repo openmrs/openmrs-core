@@ -11,7 +11,6 @@ package org.openmrs.scheduler.jobrunr;
 
 import java.util.Collections;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
@@ -32,7 +31,6 @@ import static org.hamcrest.Matchers.hasItem;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.atLeast;
-import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -86,27 +84,6 @@ public class JobRunrServerLifecycleTest {
 	}
 
 	/**
-	 * JobRunr's thread pool runs every job already queued when it is asked to stop, so the handler has to be
-	 * able to tell that a shutdown has begun before the server is stopped, not merely once it has returned.
-	 */
-	@Test
-	public void stop_shouldReportItselfStoppingBeforeTheServerIsStopped() {
-		lifecycle.start();
-		assertFalse(lifecycle.isStopping());
-		AtomicBoolean stoppingWhenTheServerWasStopped = new AtomicBoolean();
-		doAnswer(invocation -> {
-			stoppingWhenTheServerWasStopped.set(lifecycle.isStopping());
-			return null;
-		}).when(server).stop();
-		
-		lifecycle.stop();
-		
-		assertTrue(stoppingWhenTheServerWasStopped.get(),
-			"jobs queued when the pool shuts down would still have been started");
-		assertTrue(lifecycle.isStopping());
-	}
-
-	/**
 	 * JobRunr interrupts the workers that outlast its own wait and returns, so a job that misses the
 	 * interrupt would still be working when the session factory closes next.
 	 */
@@ -148,16 +125,6 @@ public class JobRunrServerLifecycleTest {
 	 */
 	private List<String> warnings() {
 		return memoryAppender.getLogLines();
-	}
-
-	@Test
-	public void start_shouldAcceptWorkAgainAfterAStop() {
-		lifecycle.start();
-		lifecycle.stop();
-		
-		lifecycle.start();
-		
-		assertFalse(lifecycle.isStopping());
 	}
 
 	@Test

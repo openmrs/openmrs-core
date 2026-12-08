@@ -48,8 +48,6 @@ public class JobRunrServerLifecycle implements SmartLifecycle {
 	private final BackgroundJobServer backgroundJobServer;
 
 	private volatile boolean running;
-	
-	private volatile boolean stopping;
 
 	public JobRunrServerLifecycle(BackgroundJobServer backgroundJobServer) {
 		this.backgroundJobServer = backgroundJobServer;
@@ -78,22 +76,15 @@ public class JobRunrServerLifecycle implements SmartLifecycle {
 		if (startDeferred) {
 			return;
 		}
-		stopping = false;
 		backgroundJobServer.start();
 		running = true;
 	}
 
 	/**
 	 * Stops the background job server, waiting for the jobs it is running.
-	 * <p>
-	 * {@link #isStopping()} answers true from the moment this is called, because JobRunr asks its thread
-	 * pool to shut down, which still runs everything already queued, and OpenMRS stops its modules and
-	 * closes its session factory straight after {@code onShutdown()} returns. A job that has not started
-	 * yet must not start now.
 	 */
 	@Override
 	public synchronized void stop() {
-		stopping = true;
 		running = false;
 		// Taken before JobRunr's own stop, not after it, so that what the two of them wait for together is
 		// bounded: JobRunr's stop alone can take twenty seconds.
@@ -139,13 +130,6 @@ public class JobRunrServerLifecycle implements SmartLifecycle {
 	 */
 	private static String describe(Job job) {
 		return job.getJobName() != null ? job.getJobName() : String.valueOf(job.getId());
-	}
-
-	/**
-	 * @return true once {@link #stop()} has been called on this server
-	 */
-	public boolean isStopping() {
-		return stopping;
 	}
 
 	@Override
