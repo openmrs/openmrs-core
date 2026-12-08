@@ -47,6 +47,11 @@ public final class Daemon {
 	 */
 	static final String DAEMON_USER_UUID = "A4F30A1B-5EB9-11DF-A648-37A07F9C90FB";
 
+	/**
+	 * The system id of that same user, which work running on a daemon thread runs as
+	 */
+	private static final String DAEMON_USER_SYSTEM_ID = "daemon";
+
 	private static final ThreadLocal<Boolean> isDaemonThread = new ThreadLocal<>();
 
 	private static final ThreadLocal<User> daemonThreadUser = new ThreadLocal<>();
@@ -234,12 +239,7 @@ public final class Daemon {
 					//We intentionally do not start a new thread yet, rather wrap the run call in a session.
 					runnable.run();
 				} finally {
-					try {
-						Context.closeSession();
-					} finally {
-						isDaemonThread.remove();
-						daemonThreadUser.remove();
-					}
+					endDaemonWork(DAEMON_USER_SYSTEM_ID);
 				}
 			}
 		};
@@ -393,12 +393,7 @@ public final class Daemon {
 					//We intentionally do not start a new thread yet, rather wrap the run call in a session.
 					runnable.run();
 				} finally {
-					try {
-						Context.closeSession();
-					} finally {
-						isDaemonThread.remove();
-						daemonThreadUser.remove();
-					}
+					endDaemonWork(DAEMON_USER_SYSTEM_ID);
 				}
 			}
 		};
@@ -466,12 +461,7 @@ public final class Daemon {
 				Context.openSession();
 				return callable.call();
 			} finally {
-				try {
-					Context.closeSession();
-				} finally {
-					isDaemonThread.remove();
-					daemonThreadUser.remove();
-				}
+				endDaemonWork(DAEMON_USER_SYSTEM_ID);
 			}
 		});
 	}
@@ -489,12 +479,7 @@ public final class Daemon {
 				countDownLatch.countDown();
 				runnable.run();
 			} finally {
-				try {
-					Context.closeSession();
-				} finally {
-					isDaemonThread.remove();
-					daemonThreadUser.remove();
-				}
+				endDaemonWork(DAEMON_USER_SYSTEM_ID);
 			}
 		});
 
@@ -505,6 +490,35 @@ public final class Daemon {
 		return result;
 	}
 
+	/**
+	 * Ends a unit of work that ran on one of the pooled daemon threads: closes its session, releases one it
+	 * left bound to the thread, and clears the thread's markers. Every pooled body shares this, so the
+	 * boundary cannot be half-applied in one of them.
+	 * <p>
+	 * The release matters because the thread outlives the work: a session the work left bound to it would
+	 * otherwise be joined by the next unit of work here, along with its connection, its open database
+	 * transaction and its stale first-level cache.
+	 *
+	 * @param ranAs the system id the work ran as, for the warning that names an unbalanced session
+	 */
+	private static void endDaemonWork(String ranAs) {
+		try {
+			Context.closeSession();
+			Context.clearUserContext();
+			if (Context.releaseThreadSession()) {
+				log.warn("Work run as {} on thread {} left its Hibernate session open; it was rolled back and "
+					+ "closed. Wrap the work's openSession()/closeSession() in try/finally.", ranAs,
+					Thread.currentThread().getName());
+			}
+		}
+		finally {
+			isDaemonThread.remove();
+			// The thread is pooled; do not let the cached daemon User (attached to this work's session)
+			// carry over to the next unit of work on it.
+			daemonThreadUser.remove();
+		}
+	}
+	
 	private static CountDownLatch getCountDownLatch(boolean isThread) {
 		return isThread ? new CountDownLatch(1) : new CountDownLatch(0);
 	}
@@ -547,6 +561,15 @@ public final class Daemon {
 	        throws Exception {
 		requireDaemonCaller(callerKey, "executeScheduledTaskAsUser can only be called from JobRequestHandlerAdapter");
 
+		// JobRunr workers are pooled and long-lived. A session left bound to this thread by a previous job
+		// would otherwise be silently joined by this one (openSession() only increments a counter), along
+		// with its JDBC connection, its open InnoDB transaction and its stale first-level cache.
+		if (Context.releaseThreadSession()) {
+			log.error("Released a Hibernate session leaked onto worker thread {} by a previous task. "
+			        + "A task is calling Context.openSession() without a matching closeSession() in a finally block.",
+			    Thread.currentThread().getName());
+		}
+		
 		isDaemonThread.set(true);
 		try {
 			Context.openSession();
@@ -554,8 +577,7 @@ public final class Daemon {
 			isDaemonThread.remove();
 			runnable.run();
 		} finally {
-			isDaemonThread.remove();
-			Context.closeSession();
+			endDaemonWork(userSystemId);
 		}
 	}
 

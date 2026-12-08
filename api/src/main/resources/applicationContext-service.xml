@@ -321,6 +321,7 @@
 
 	<bean id="schedulerServiceTarget" class="org.openmrs.scheduler.jobrunr.JobRunrSchedulerService" autowire="constructor">
 		<property name="jobRunrServerLifecycle" ref="jobRunrServerLifecycle"/>
+		<property name="schedulerDataSource" ref="dataSource"/>
 	</bean>
 
 	<bean id="hL7ServiceTarget" class="org.openmrs.hl7.impl.HL7ServiceImpl">

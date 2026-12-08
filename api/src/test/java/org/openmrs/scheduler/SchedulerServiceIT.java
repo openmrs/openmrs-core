@@ -25,12 +25,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.Serializable;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Calendar;
 import java.util.Collection;
+import java.util.Date;
 import java.util.List;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -43,6 +45,7 @@ import org.openmrs.Person;
 import org.openmrs.PersonName;
 import org.openmrs.User;
 import org.openmrs.api.APIAuthenticationException;
+import org.openmrs.api.APIException;
 import org.openmrs.api.AdministrationService;
 import org.openmrs.api.UserService;
 import org.openmrs.api.context.Context;
@@ -60,6 +63,8 @@ import org.springframework.stereotype.Component;
 public class SchedulerServiceIT extends BaseContextSensitiveNonTransactionalTest {
 
 	public static final String EXECUTED_COUNT = "EXECUTED_COUNT";
+
+	public static final String UNSAVED_PROPERTY = "UNSAVED_PROPERTY";
 	
 	@Autowired
 	SchedulerService schedulerService;
@@ -104,6 +109,79 @@ public class SchedulerServiceIT extends BaseContextSensitiveNonTransactionalTest
 
 		schedulerService.scheduleTask(task);
 		waitForExecutedCount(2);
+
+		// the column administrators read to tell a task that is still running from one that has stopped
+		waitForLastExecutionTime(task.getId());
+	}
+
+	/**
+	 * Opening and closing its own session around its work is how legacy tasks are written, and
+	 * ProcessHL7InQueueTask and SendEmailTask both do it. closeSession() clears the thread's user context
+	 * whether or not it closes the session, so the run has to be recorded without it.
+	 */
+	@Test
+	void scheduleTask_shouldRecordTheRunOfATaskThatOpensAndClosesItsOwnSession()
+	        throws SchedulerException, InterruptedException {
+		TaskDefinition task = new TaskDefinition();
+		task.setName("recordTheRunOfASessionClosingTask");
+		task.setTaskClass(SessionClosingTestTask.class.getName());
+		task.setStartOnStartup(false);
+		task.setRepeatInterval(5L);
+		task.setStartTime(null);
+		schedulerService.saveTaskDefinition(task);
+
+		schedulerService.scheduleTask(task);
+		waitForExecutedCount(1);
+
+		waitForLastExecutionTime(task.getId());
+		schedulerService.deleteTask(task.getId());
+	}
+
+	/**
+	 * Recording the run commits the session the task ran in, so it must not also write what the task
+	 * changed and chose not to save. Before 2.9.0 closing the session discarded it.
+	 */
+	@Test
+	void scheduleTask_shouldNotSaveWhatATaskLeftUnsaved() throws Exception {
+		adminService.saveGlobalProperty(new GlobalProperty(UNSAVED_PROPERTY, "original"));
+		TaskDefinition task = new TaskDefinition();
+		task.setName("scheduleTask_shouldNotSaveWhatATaskLeftUnsaved");
+		task.setTaskClass(UnsavedChangeTestTask.class.getName());
+		task.setStartOnStartup(false);
+		task.setRepeatInterval(5L);
+		task.setStartTime(null);
+		schedulerService.saveTaskDefinition(task);
+
+		schedulerService.scheduleTask(task);
+		// the run is recorded even though the task failed, so the recording did reach the database
+		waitForLastExecutionTime(task.getId());
+
+		assertEquals("original", storedPropertyValue(UNSAVED_PROPERTY));
+		schedulerService.deleteTask(task.getId());
+	}
+
+	/**
+	 * Recording a run touches only {@code last_execution_time}, so the rest of the definition is left to
+	 * whoever edits it. A task deleted while it was running is not an error either.
+	 */
+	@Test
+	void recordLastExecutionTime_shouldWriteOnlyThatColumn() throws Exception {
+		TaskDefinition task = new TaskDefinition();
+		task.setName("recordLastExecutionTime");
+		task.setTaskClass(LegacyTestTask.class.getName());
+		task.setDescription("original");
+		task.setStartOnStartup(false);
+		task.setRepeatInterval(5L);
+		schedulerService.saveTaskDefinition(task);
+		assertNull(storedTaskColumn("last_execution_time", task.getUuid()));
+
+		schedulerService.recordLastExecutionTime(task.getUuid(), new Date());
+
+		assertNotNull(storedTaskColumn("last_execution_time", task.getUuid()));
+		assertEquals("original", storedTaskColumn("description", task.getUuid()));
+
+		schedulerService.recordLastExecutionTime("not-a-task-that-exists", new Date());
+		schedulerService.deleteTask(task.getId());
 	}
 
 	@Test
@@ -315,7 +393,16 @@ public class SchedulerServiceIT extends BaseContextSensitiveNonTransactionalTest
 		
 		schedulerService.onStartup(); // should not fail
 
-		assertThat(schedulerService.getRecurringTasks().count(), equalTo(1L));
+		RecurringTaskDetails before = schedulerService.getRecurringTasks()
+				.filter(r -> task.getUuid().equals(r.getUuid())).findFirst()
+				.orElseThrow(() -> new AssertionError("recurring task was not registered"));
+
+		schedulerService.onStartup();
+
+		RecurringTaskDetails after = schedulerService.getRecurringTasks()
+				.filter(r -> task.getUuid().equals(r.getUuid())).findFirst()
+				.orElseThrow(() -> new AssertionError("recurring task was not registered"));
+		assertThat(after.getCreatedAt(), equalTo(before.getCreatedAt()));
 		schedulerService.deleteTask(task.getId());
 	}
 
@@ -619,6 +706,19 @@ public class SchedulerServiceIT extends BaseContextSensitiveNonTransactionalTest
 		assertFalse(schedulerService.getRecurringTask(taskUser2.getUuid()).isPresent());
 	}
 	
+	private void waitForLastExecutionTime(Integer taskId) throws InterruptedException {
+		long start = System.currentTimeMillis();
+		while (System.currentTimeMillis() - start < 30000) {
+			Context.clearSession(); // the task runs in its own session, on its own thread
+			Context.clearEntireCache();
+			if (schedulerService.getTask(taskId).getLastExecutionTime() != null) {
+				return;
+			}
+			Thread.sleep(200);
+		}
+		throw new RuntimeException("Task did not record its last execution time within 30s");
+	}
+	
 	private void waitForExecutedCount(int moreThan) throws InterruptedException {
 		long start = System.currentTimeMillis();
 		while (System.currentTimeMillis() - start < 30000) {
@@ -631,6 +731,65 @@ public class SchedulerServiceIT extends BaseContextSensitiveNonTransactionalTest
 			Thread.sleep(200);
 		}
 		throw new RuntimeException("Task did not execute within 30s");
+	}
+
+	private String storedTaskColumn(String column, String uuid) throws SQLException {
+		try (PreparedStatement statement = Context.getDatabaseConnection()
+		        .prepareStatement("SELECT " + column + " FROM scheduler_task_config WHERE uuid = ?")) {
+			statement.setString(1, uuid);
+			try (ResultSet resultSet = statement.executeQuery()) {
+				assertTrue(resultSet.next(), "task " + uuid + " is not in the database");
+				return resultSet.getString(1);
+			}
+		}
+	}
+
+	private String storedPropertyValue(String property) throws SQLException {
+		// read around the session and the cache; if the task's change was written, it was written elsewhere
+		try (PreparedStatement statement = Context.getDatabaseConnection().prepareStatement(
+		    "SELECT property_value FROM global_property WHERE property = ?")) {
+			statement.setString(1, property);
+			try (ResultSet resultSet = statement.executeQuery()) {
+				assertTrue(resultSet.next(), property + " is not in the database");
+				return resultSet.getString(1);
+			}
+		}
+	}
+
+	/**
+	 * Shaped like ProcessHL7InQueueTask and SendEmailTask: opens and closes its own session around its work.
+	 */
+	public static class SessionClosingTestTask extends AbstractTask {
+
+		@Override
+		public void execute() {
+			Context.openSession();
+			try (PreparedStatement statement = Context.getDatabaseConnection().prepareStatement(
+			    "UPDATE global_property SET property_value = property_value + 1 WHERE property = ?")) {
+				statement.setString(1, EXECUTED_COUNT);
+				statement.executeUpdate();
+				statement.getConnection().commit();
+			}
+			catch (SQLException e) {
+				throw new RuntimeException(e);
+			}
+			finally {
+				Context.closeSession();
+			}
+		}
+	}
+
+	/**
+	 * Changes a global property in the session it runs in, saves nothing, and then fails.
+	 */
+	public static class UnsavedChangeTestTask extends AbstractTask {
+
+		@Override
+		public void execute() {
+			GlobalProperty property = Context.getAdministrationService().getGlobalPropertyObject(UNSAVED_PROPERTY);
+			property.setPropertyValue("changed by the task");
+			throw new APIException("the task failed after changing a global property");
+		}
 	}
 
 	public static class LegacyTestTask extends AbstractTask {
