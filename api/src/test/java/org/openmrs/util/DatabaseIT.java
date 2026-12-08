@@ -49,7 +49,7 @@ public class DatabaseIT implements LiquibaseProvider {
 	}
 	
 	@AfterEach
-	public void tearDown() throws SQLException {
+	public final void tearDown() throws SQLException {
 		this.dropAllDatabaseObjects();
 	}
 	
