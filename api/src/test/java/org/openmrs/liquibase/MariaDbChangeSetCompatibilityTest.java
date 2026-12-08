@@ -59,14 +59,6 @@ public class MariaDbChangeSetCompatibilityTest {
 		document21x = parseDocument(CHANGELOG_2_1);
 	}
 
-	// -------------------------------------------------------------------------
-	// Helpers
-	// -------------------------------------------------------------------------
-
-	/**
-	 * Parses a changelog from the classpath into a DOM Document (non-validating).
-	 * Fails with a clear message rather than an NPE when the path is wrong.
-	 */
 	private static Document parseDocument(String path) throws Exception {
 		DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
 		factory.setNamespaceAware(false);
@@ -77,20 +69,7 @@ public class MariaDbChangeSetCompatibilityTest {
 		}
 	}
 
-	// -------------------------------------------------------------------------
-	// Parameterized tests — run against all three changed changelogs
-	// -------------------------------------------------------------------------
-
-	/**
-	 * Validates each changelog against the Liquibase XSD bundled in liquibase-core.
-	 * <p>
-	 * The XSD URLs declared in {@code xsi:schemaLocation} take the form
-	 * {@code http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-*.xsd}.
-	 * Liquibase packages the matching schema files on the classpath at the same
-	 * path with the leading {@code http://} stripped, e.g.
-	 * {@code www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.6.xsd}.
-	 * The entity resolver below maps every such HTTP URL to that classpath entry.
-	 */
+	
 	@ParameterizedTest
 	@MethodSource("changedChangelogs")
 	public void changelog_shouldBeValidAccordingToLiquibaseXsd(String path) throws Exception {
@@ -149,10 +128,7 @@ public class MariaDbChangeSetCompatibilityTest {
 		assertTrue(errors.isEmpty(), "XSD validation errors in " + path + ":\n" + String.join("\n", errors));
 	}
 
-	/**
-	 * Asserts that every {@code <changeSet dbms="...">} attribute containing
-	 * {@code mysql} also contains {@code mariadb}.
-	 */
+	
 	@ParameterizedTest
 	@MethodSource("changedChangelogs")
 	public void changelog_shouldHaveNoMysqlOnlyDbmsAttributes(String path) throws Exception {
