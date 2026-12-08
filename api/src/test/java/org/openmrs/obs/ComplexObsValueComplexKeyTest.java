@@ -9,9 +9,6 @@
  */
 package org.openmrs.obs;
 
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -25,13 +22,19 @@ import org.openmrs.Concept;
 import org.openmrs.Location;
 import org.openmrs.Obs;
 import org.openmrs.Person;
+import org.openmrs.api.APIException;
 import org.openmrs.api.ObsService;
 import org.openmrs.api.context.Context;
 import org.openmrs.test.jupiter.BaseContextSensitiveTest;
 import org.openmrs.util.OpenmrsUtil;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 /**
- * Tests that storage keys parsed from Obs.valueComplex are confined to the complex obs directory.
+ * Tests that storage keys parsed from Obs.valueComplex are confined to the complex obs directory,
+ * through {@link ObsService}. The complex obs directory is {@code complex_obs} in COMPLEX_OBS_XML.
  */
 public class ComplexObsValueComplexKeyTest extends BaseContextSensitiveTest {
 
@@ -47,20 +50,29 @@ public class ComplexObsValueComplexKeyTest extends BaseContextSensitiveTest {
 
 	private ObsService os;
 
+	/** a file in the application data directory, one level above the complex obs directory */
 	private Path outsideFile;
+
+	/** a file stored the legacy way, directly under the complex obs directory */
+	private Path legacyFile;
 
 	@BeforeEach
 	public void setUp() throws Exception {
 		executeDataSet(COMPLEX_OBS_XML);
 		os = Context.getObsService();
-		// a file outside the complex obs directory
+
 		outsideFile = Paths.get(OpenmrsUtil.getApplicationDataDirectory(), "outside-complex-obs.txt");
 		Files.write(outsideFile, CONTENT.getBytes(StandardCharsets.UTF_8));
+
+		legacyFile = Paths.get(OpenmrsUtil.getApplicationDataDirectory(), "complex_obs", "legacy-complex-obs.txt");
+		Files.createDirectories(legacyFile.getParent());
+		Files.write(legacyFile, CONTENT.getBytes(StandardCharsets.UTF_8));
 	}
 
 	@AfterEach
 	public void tearDown() throws Exception {
 		Files.deleteIfExists(outsideFile);
+		Files.deleteIfExists(legacyFile);
 	}
 
 	private Obs newComplexObs(int conceptId, String valueComplex) {
@@ -70,45 +82,56 @@ public class ComplexObsValueComplexKeyTest extends BaseContextSensitiveTest {
 		return obs;
 	}
 
-	@Test
-	public void getObs_shouldNotReadFileGivenKeyOutsideObsDir() {
-		Obs obs = newComplexObs(TEXT_HANDLER_CONCEPT, "doc.txt|" + outsideFile.getFileName());
+	private Integer saveAndClear(Obs obs) {
+		os.saveObs(obs, null);
+		Context.flushSession();
+		Context.clearSession();
+		return obs.getObsId();
+	}
 
-		Obs loaded;
-		try {
-			os.saveObs(obs, null);
-			Context.flushSession();
-			Context.clearSession();
-			loaded = os.getObs(obs.getObsId());
-		}
-		catch (RuntimeException e) {
-			return; // rejected (at save or read): acceptable
-		}
-
-		Object data = loaded.getComplexData() == null ? null : loaded.getComplexData().getData();
-		if (data instanceof byte[] && new String((byte[]) data, StandardCharsets.UTF_8).contains(CONTENT)) {
-			fail("Read " + outsideFile + " through complex obs " + obs.getUuid());
-		}
+	private static String dataAsString(Obs obs) {
+		return new String((byte[]) obs.getComplexData().getData(), StandardCharsets.UTF_8);
 	}
 
 	@Test
-	public void saveObs_shouldNotDeleteFileGivenKeyOutsideObsDir() {
-		Obs obs = newComplexObs(IMAGE_HANDLER_CONCEPT, "x|" + outsideFile.getFileName());
+	public void getObs_shouldRejectKeyGivenParentSegment() {
+		Integer obsId = saveAndClear(newComplexObs(TEXT_HANDLER_CONCEPT, "doc.txt|../" + outsideFile.getFileName()));
 
-		try {
-			os.saveObs(obs, null);
-			Context.flushSession();
-			Context.clearSession();
+		assertThrows(APIException.class, () -> os.getObs(obsId));
+	}
 
-			// edit the obs: voidExistingObs() purges the previous version's complex data
-			Obs toEdit = os.getObs(obs.getObsId());
-			toEdit.setVoidReason("edit"); // same field updateObs_shouldUpdateAComplexObs uses to make the obs dirty
-			os.saveObs(toEdit, "edit");
-		}
-		catch (RuntimeException e) {
-			// rejected: acceptable, as long as the file survived
-		}
+	@Test
+	public void getObs_shouldRejectKeyGivenAbsolutePath() {
+		Integer obsId = saveAndClear(newComplexObs(TEXT_HANDLER_CONCEPT, "doc.txt|" + outsideFile.toAbsolutePath()));
 
+		assertThrows(APIException.class, () -> os.getObs(obsId));
+	}
+
+	@Test
+	public void saveObs_shouldRejectEditAndKeepFileGivenParentSegment() {
+		Obs toEdit = newComplexObs(IMAGE_HANDLER_CONCEPT, "x|../" + outsideFile.getFileName());
+		os.saveObs(toEdit, null);
+		Context.flushSession();
+
+		// edit the saved instance (getObs would already reject the key): saving a dirty obs creates a new
+		// version, which loads and purges the previous version's complex data
+		toEdit.setComment("edit");
+
+		assertThrows(APIException.class, () -> os.saveObs(toEdit, "edit"));
 		assertTrue(Files.exists(outsideFile), outsideFile + " was deleted by editing a complex obs");
+	}
+
+	@Test
+	public void getObs_shouldReadFileGivenValidLegacyKey() {
+		Integer obsId = saveAndClear(newComplexObs(TEXT_HANDLER_CONCEPT, "doc.txt|" + legacyFile.getFileName()));
+
+		assertEquals(CONTENT, dataAsString(os.getObs(obsId)));
+	}
+
+	@Test
+	public void getObs_shouldReadFileGivenValidPrefixedKey() {
+		Integer obsId = saveAndClear(newComplexObs(TEXT_HANDLER_CONCEPT, "doc.txt|complex_obs/" + legacyFile.getFileName()));
+
+		assertEquals(CONTENT, dataAsString(os.getObs(obsId)));
 	}
 }

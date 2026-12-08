@@ -9,11 +9,18 @@
  */
 package org.openmrs.obs;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 
 import org.apache.commons.io.FilenameUtils;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.openmrs.GlobalProperty;
 import org.openmrs.Obs;
 import org.openmrs.api.APIException;
@@ -22,9 +29,12 @@ import org.openmrs.api.StorageService;
 import org.openmrs.obs.handler.AbstractHandler;
 import org.openmrs.test.jupiter.BaseContextSensitiveTest;
 import org.openmrs.util.OpenmrsConstants;
+import org.openmrs.util.OpenmrsUtil;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class AbstractHandlerTest extends BaseContextSensitiveTest {
 
@@ -97,6 +107,80 @@ public class AbstractHandlerTest extends BaseContextSensitiveTest {
 		String key = nameWithNullTitle[1];
 
 		assertEquals(filename, key);
+	}
+
+	@Test
+	public void parseDataKey_shouldNamespaceLegacyKeyGivenRelativeObsDir() {
+		Obs obs = new Obs();
+		obs.setValueComplex("file.txt|file.txt");
+
+		assertEquals("obs/file.txt", handler.parseDataKey(obs));
+	}
+
+	@Test
+	public void parseDataKey_shouldKeepSavedKeyGivenAbsoluteObsDir() {
+		String obsDir = Paths.get(OpenmrsUtil.getApplicationDataDirectory(), "absolute_obs").toString();
+		adminService.saveGlobalProperty(new GlobalProperty(OpenmrsConstants.GLOBAL_PROPERTY_COMPLEX_OBS_DIR, obsDir));
+		String key = obsDir + "/2026/12-08/2026-12-08-10-00-00-000-abcdefgh-file.txt";
+
+		Obs obs = new Obs();
+		obs.setValueComplex("file.txt|" + key);
+
+		assertEquals(key, handler.parseDataKey(obs));
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "../file.txt", "sub/../../file.txt", "..\\file.txt", "sub\\..\\..\\file.txt", "..",
+	        "obs/../file.txt", "obs/sub/../../file.txt", "obs/..\\file.txt" })
+	public void parseDataKey_shouldRejectKeyGivenParentSegment(String key) {
+		Obs obs = new Obs();
+		obs.setValueComplex("file.txt|" + key);
+
+		APIException e = assertThrows(APIException.class, () -> handler.parseDataKey(obs));
+		assertTrue(e.getMessage().contains(key), e.getMessage());
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "/file.txt", "/etc/file.txt", "\\file.txt", "\\\\server\\share\\file.txt", "C:/file.txt",
+	        "C:\\file.txt", "c:file.txt", "obs//file.txt", "obs/\\file.txt", "obs/C:/file.txt" })
+	public void parseDataKey_shouldRejectKeyGivenAbsolutePath(String key) {
+		Obs obs = new Obs();
+		obs.setValueComplex("file.txt|" + key);
+
+		APIException e = assertThrows(APIException.class, () -> handler.parseDataKey(obs));
+		assertTrue(e.getMessage().contains(key), e.getMessage());
+	}
+
+	@ParameterizedTest
+	@CsvSource({ "file.txt, obs/file.txt", "sub/file.txt, obs/sub/file.txt", "file..txt, obs/file..txt",
+	        "./file.txt, obs/./file.txt", "obs/file.txt, obs/file.txt",
+	        "obs/2026/12-08/2026-12-08-10-00-00-000-abcdefgh-file.txt, obs/2026/12-08/2026-12-08-10-00-00-000-abcdefgh-file.txt" })
+	public void parseDataKey_shouldReturnKeyUnderObsDirGivenValidKey(String key, String expected) {
+		Obs obs = new Obs();
+		obs.setValueComplex("file.txt|" + key);
+
+		assertEquals(expected, handler.parseDataKey(obs));
+	}
+
+	@Test
+	public void getObs_shouldReadLegacyFileGivenAbsoluteObsDir() throws IOException {
+		Path obsDir = Paths.get(OpenmrsUtil.getApplicationDataDirectory(), "absolute_obs");
+		Path legacyFile = obsDir.resolve("legacy.txt");
+		Files.createDirectories(obsDir);
+		Files.write(legacyFile, "legacy".getBytes(StandardCharsets.UTF_8));
+		adminService
+		        .saveGlobalProperty(new GlobalProperty(OpenmrsConstants.GLOBAL_PROPERTY_COMPLEX_OBS_DIR, obsDir.toString()));
+
+		try {
+			Obs obs = new Obs();
+			obs.setValueComplex("legacy.txt|legacy.txt");
+
+			Obs fetchedObs = handler.getObs(obs, null);
+
+			assertEquals("legacy", new String((byte[]) fetchedObs.getComplexData().getData(), StandardCharsets.UTF_8));
+		} finally {
+			Files.deleteIfExists(legacyFile);
+		}
 	}
 
 }
