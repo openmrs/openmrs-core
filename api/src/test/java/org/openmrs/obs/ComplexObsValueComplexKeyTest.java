@@ -155,6 +155,21 @@ public class ComplexObsValueComplexKeyTest extends BaseContextSensitiveTest {
 	}
 
 	@Test
+	public void purgeObs_shouldKeepFileGivenKeyNamingFileOutsideObsDir() {
+		// a bare key is a legacy key and must be namespaced under the complex obs directory, never resolved
+		// against the application data directory where outsideFile lives
+		Obs obs = newComplexObs(TEXT_HANDLER_CONCEPT, "doc.txt|" + outsideFile.getFileName());
+		os.saveObs(obs, null);
+		Context.flushSession();
+
+		os.purgeObs(obs);
+		Context.flushSession();
+		Context.clearSession();
+
+		assertTrue(Files.exists(outsideFile), outsideFile + " was deleted by purging a complex obs");
+	}
+
+	@Test
 	public void getObs_shouldReadFileGivenValidLegacyKey() {
 		Integer obsId = saveAndClear(newComplexObs(TEXT_HANDLER_CONCEPT, "doc.txt|" + legacyFile.getFileName()));
 
