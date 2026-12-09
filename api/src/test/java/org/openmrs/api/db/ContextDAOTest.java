@@ -484,8 +484,8 @@ public class ContextDAOTest extends BaseContextSensitiveTest {
 
 		assertThrows(ContextAuthenticationException.class, () -> dao.authenticate("admin", "wrong"));
 
-		assertEquals("1",
-		    Context.getUserService().getSecurityState(admin, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS));
+		assertEquals("1", Context.getUserService().getSecurityState(Context.getUserService().getUser(1),
+		    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS));
 	}
 
 	/**
