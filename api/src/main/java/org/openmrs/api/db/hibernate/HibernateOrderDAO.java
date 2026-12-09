@@ -271,7 +271,13 @@ public class HibernateOrderDAO implements OrderDAO {
 		}
 
 		cq.where(predicates.toArray(new Predicate[]{}));
-		cq.orderBy(cb.desc(root.get("dateActivated")));
+		Predicate scheduledForLater = cb.and(cb.equal(root.get("urgency"), Order.Urgency.ON_SCHEDULED_DATE),
+		    cb.greaterThan(root.get("scheduledDate"), OpenmrsUtil.getLastMomentOfDay(new Date())));
+		cq.orderBy(
+		    cb.asc(cb.selectCase().when(cb.equal(root.get("urgency"), Order.Urgency.STAT), 0).when(scheduledForLater, 2)
+		            .otherwise(1)),
+		    cb.asc(cb.selectCase().when(scheduledForLater, root.get("scheduledDate")).otherwise(cb.nullLiteral(Date.class))),
+		    cb.desc(root.get("dateActivated")));
 
 		return session.createQuery(cq).getResultList();
 	}
