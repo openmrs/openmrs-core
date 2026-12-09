@@ -24,6 +24,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 
 import org.apache.commons.collections.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
@@ -43,13 +44,17 @@ import org.openmrs.api.db.DAOException;
 import org.openmrs.api.db.LoginCredential;
 import org.openmrs.api.db.StoredRole;
 import org.openmrs.api.db.UserDAO;
+import org.openmrs.api.db.UserSecurityStateDAO;
 import org.openmrs.api.impl.UserServiceImpl;
 import org.openmrs.patient.impl.LuhnIdentifierValidator;
 import org.openmrs.util.OpenmrsConstants;
+import org.openmrs.util.AccountLockoutUtil;
+import org.openmrs.util.PrivilegeConstants;
 import org.openmrs.util.Security;
 import org.openmrs.util.UserByNameComparator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 
 /**
  * Hibernate specific database methods for the UserService
@@ -62,10 +67,15 @@ public class HibernateUserDAO implements UserDAO {
 	
 	private static final Logger log = LoggerFactory.getLogger(HibernateUserDAO.class);
 	
+	private static final long DEFAULT_UNLOCK_ACCOUNT_WAITING_TIME = TimeUnit.MINUTES.toMillis(5);
+	
 	/**
 	 * Hibernate session factory
 	 */
 	private SessionFactory sessionFactory;
+	
+	@Autowired
+	private UserSecurityStateDAO userSecurityStateDao;
 	
 	/**
 	 * Set session factory
@@ -265,6 +275,7 @@ public class HibernateUserDAO implements UserDAO {
 	 */
 	@Override
 	public void deleteUser(User user) {
+		userSecurityStateDao.deleteAll(user.getUserId());
 		sessionFactory.getCurrentSession().delete(user);
 	}
 	
@@ -451,11 +462,56 @@ public class HibernateUserDAO implements UserDAO {
 
 		saveLoginCredential(credentials);
 
-		// reset lockout
-		changeForUser.setUserProperty(OpenmrsConstants.USER_PROPERTY_LOCKOUT_TIMESTAMP, "");
-		changeForUser.removeUserProperty(OpenmrsConstants.USER_PROPERTY_LOCKOUT_COUNT);
-		changeForUser.setUserProperty(OpenmrsConstants.USER_PROPERTY_LOGIN_ATTEMPTS, OpenmrsConstants.ZERO_LOGIN_ATTEMPTS_VALUE);
-		saveUser(changeForUser, null);
+		unlock(userIdToChange);
+	}
+
+	/**
+	 * @see UserDAO#unlockUser(User)
+	 */
+	@Override
+	public void unlockUser(User user) {
+		unlock(user.getUserId());
+	}
+
+	/**
+	 * @see UserDAO#isLockedOut(User)
+	 */
+	@Override
+	public boolean isLockedOut(User user) {
+		String lockoutTime = userSecurityStateDao.getValue(user.getUserId(),
+		    OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP);
+		if (lockoutTime == null) {
+			return false;
+		}
+		try {
+			long lockoutStart = Long.parseLong(lockoutTime);
+			long lockoutCount = getLockoutCount(user.getUserId());
+			long lockoutDuration = AccountLockoutUtil.getLockoutDurationMs(lockoutCount);
+			long lockoutEnd = lockoutDuration > Long.MAX_VALUE - lockoutStart ? Long.MAX_VALUE : lockoutStart + lockoutDuration;
+			return System.currentTimeMillis() < lockoutEnd;
+		} catch (NumberFormatException e) {
+			return false;
+		}
+	}
+
+	private void unlock(Integer userId) {
+		userSecurityStateDao.delete(userId, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS);
+		userSecurityStateDao.delete(userId, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP);
+		userSecurityStateDao.delete(userId, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_COUNT);
+	}
+
+	private long getLockoutCount(Integer userId) {
+		String lockoutCount = userSecurityStateDao.getValue(userId, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_COUNT);
+		if (StringUtils.isBlank(lockoutCount)) {
+			return 0;
+		}
+		try {
+			return Math.max(Long.parseLong(lockoutCount), 0);
+		} catch (NumberFormatException e) {
+			log.warn("bad value stored in {} user security state: {}", OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_COUNT,
+			    lockoutCount);
+			return 0;
+		}
 	}
 	
 	/**

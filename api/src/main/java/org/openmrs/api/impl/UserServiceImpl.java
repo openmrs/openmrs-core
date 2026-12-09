@@ -33,8 +33,10 @@ import org.openmrs.Person;
 import org.openmrs.Privilege;
 import org.openmrs.Role;
 import org.openmrs.User;
+import org.openmrs.UserSecurityState;
 import org.openmrs.annotation.Authorized;
 import org.openmrs.annotation.Logging;
+import org.openmrs.api.APIAuthenticationException;
 import org.openmrs.api.APIException;
 import org.openmrs.api.AdministrationService;
 import org.openmrs.api.CannotDeleteRoleWithChildrenException;
@@ -42,10 +44,12 @@ import org.openmrs.api.InvalidActivationKeyException;
 import org.openmrs.api.UserService;
 import org.openmrs.api.cache.RolePrivilegeCache;
 import org.openmrs.api.context.Context;
+import org.openmrs.api.context.Daemon;
 import org.openmrs.api.db.DAOException;
 import org.openmrs.api.db.LoginCredential;
 import org.openmrs.api.db.StoredRole;
 import org.openmrs.api.db.UserDAO;
+import org.openmrs.api.db.UserSecurityStateDAO;
 import org.openmrs.messagesource.MessageSourceService;
 import org.openmrs.notification.MessageException;
 import org.openmrs.patient.impl.LuhnIdentifierValidator;
@@ -56,9 +60,12 @@ import org.openmrs.util.OpenmrsUtil;
 import org.openmrs.util.PrivilegeConstants;
 import org.openmrs.util.RoleConstants;
 import org.openmrs.util.Security;
+import org.openmrs.validator.ValidateUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -76,6 +83,9 @@ public class UserServiceImpl extends BaseOpenmrsService implements UserService {
 	private static final Logger log = LoggerFactory.getLogger(UserServiceImpl.class);
 	
 	protected UserDAO dao;
+
+	@Autowired
+	private UserSecurityStateDAO userSecurityStateDao;
 
 	private RolePrivilegeCache rolePrivilegeCache;
 
@@ -313,38 +323,7 @@ public class UserServiceImpl extends BaseOpenmrsService implements UserService {
 		});
 	}
 	
-	/**
-	 * @see org.openmrs.api.UserService#getAccountLockoutEndTime(org.openmrs.User)
-	 */
-	@Override
-	@Transactional(readOnly = true)
-	public Date getAccountLockoutEndTime(User user) {
-		if (user == null) {
-			return null;
-		}
-		
-		Long lockoutEnd = AccountLockoutUtil.getLockoutEndTimeMs(user);
-		if (lockoutEnd == null || lockoutEnd <= System.currentTimeMillis()) {
-			return null;
-		}
-		return new Date(lockoutEnd);
-	}
-	
-	/**
-	 * @see org.openmrs.api.UserService#unlockUser(org.openmrs.User)
-	 */
-	@Override
-	public User unlockUser(User user) throws APIException {
-		if (user == null) {
-			throw new IllegalArgumentException("user is required");
-		}
-		
-		Context.requirePrivilege(PrivilegeConstants.EDIT_USERS);
-		user.removeUserProperty(OpenmrsConstants.USER_PROPERTY_LOCKOUT_TIMESTAMP);
-		user.removeUserProperty(OpenmrsConstants.USER_PROPERTY_LOGIN_ATTEMPTS);
-		user.removeUserProperty(OpenmrsConstants.USER_PROPERTY_LOCKOUT_COUNT);
-		return saveUser(user);
-	}
+
 	
 	public User voidUser(User user, String reason) throws APIException {
 		return Context.getUserService().retireUser(user, reason);
@@ -581,8 +560,16 @@ public class UserServiceImpl extends BaseOpenmrsService implements UserService {
 	 * @param user user that has privileges
 	 */
 	private void checkPrivileges(User user) {
-		List<String> requiredPrivs = new ArrayList<>(
-		        RoleAssignments.missingPrivileges(roleNames(user.getRoles()), dao::getStoredRole));
+		checkPrivileges(roleNames(user.getRoles()));
+	}
+
+	/**
+	 * Checks that the authenticated user may hand out the named roles (see {@link RoleAssignments}).
+	 *
+	 * @param roleNames names of roles
+	 */
+	private void checkPrivileges(Collection<String> roleNames) {
+		List<String> requiredPrivs = new ArrayList<>(RoleAssignments.missingPrivileges(roleNames, dao::getStoredRole));
 		if (requiredPrivs.size() == 1) {
 			throw new APIException("User.you.must.have.privilege", new Object[] { requiredPrivs.get(0) });
 		} else if (requiredPrivs.size() > 1) {
@@ -993,7 +980,115 @@ public class UserServiceImpl extends BaseOpenmrsService implements UserService {
 	public void changePassword(User user, String newPassword) {
 		Context.getUserService().changePassword(user, null, newPassword);
 	}
-	
+
+	/**
+	 * @see UserService#unlockUser(User)
+	 */
+	@Override
+	public void unlockUser(User user) {
+		User account = user.getUserId() == null ? null : dao.getUser(user.getUserId());
+		if (account != null) {
+			checkPrivileges(dao.getStoredRoleNames(account.getUserId()));
+			dao.unlockUser(account);
+		}
+	}
+
+	/**
+	 * @see UserService#isLockedOut(User)
+	 */
+	@Override
+	@Transactional(readOnly = true)
+	public boolean isLockedOut(User user) {
+		return dao.isLockedOut(user);
+	}
+
+	/**
+	 * @see org.openmrs.api.UserService#getSecurityState(User, String)
+	 */
+	@Override
+	@Transactional(readOnly = true)
+	public String getSecurityState(User user, String property) {
+		requireSecurityStateAccess();
+		if (user == null || user.getUserId() == null) {
+			throw new APIException("error.null", (Object[]) null);
+		}
+		return userSecurityStateDao.getValue(user.getUserId(), property);
+	}
+
+	/**
+	 * @see org.openmrs.api.UserService#saveSecurityState(User, String, String)
+	 */
+	@Override
+	@Transactional(isolation = Isolation.READ_COMMITTED)
+	public void saveSecurityState(User user, String property, String value) {
+		requireSecurityStateAccess();
+		UserSecurityState entry = validatedSecurityState(user, property, value);
+		userSecurityStateDao.setValue(entry.getUserId(), entry.getProperty(), entry.getValue());
+	}
+
+	/**
+	 * @see org.openmrs.api.UserService#saveSecurityStateIfValueMatches(User, String, String, String)
+	 */
+	@Override
+	@Transactional(isolation = Isolation.READ_COMMITTED)
+	public boolean saveSecurityStateIfValueMatches(User user, String property, String expectedValue, String newValue) {
+		requireSecurityStateAccess();
+		UserSecurityState entry = validatedSecurityState(user, property, newValue);
+		return userSecurityStateDao.compareAndSet(entry.getUserId(), entry.getProperty(), expectedValue, entry.getValue());
+	}
+
+	/**
+	 * @see org.openmrs.api.UserService#deleteSecurityStateIfValueMatches(User, String, String)
+	 */
+	@Override
+	@Transactional(isolation = Isolation.READ_COMMITTED)
+	public boolean deleteSecurityStateIfValueMatches(User user, String property, String expectedValue) {
+		requireSecurityStateAccess();
+		UserSecurityState entry = validatedSecurityState(user, property, expectedValue);
+		return userSecurityStateDao.deleteIfValueMatches(entry.getUserId(), entry.getProperty(), entry.getValue());
+	}
+
+	/**
+	 * @see org.openmrs.api.UserService#deleteSecurityState(User, String)
+	 */
+	@Override
+	@Transactional(isolation = Isolation.READ_COMMITTED)
+	public boolean deleteSecurityState(User user, String property) {
+		requireSecurityStateAccess();
+		if (user == null || user.getUserId() == null) {
+			throw new APIException("error.null", (Object[]) null);
+		}
+		return userSecurityStateDao.delete(user.getUserId(), property);
+	}
+
+	/**
+	 * @see org.openmrs.api.UserService#incrementSecurityState(User, String)
+	 */
+	@Override
+	@Transactional(isolation = Isolation.READ_COMMITTED)
+	public long incrementSecurityState(User user, String property) {
+		requireSecurityStateAccess();
+		UserSecurityState entry = validatedSecurityState(user, property, "1");
+		return userSecurityStateDao.increment(entry.getUserId(), entry.getProperty());
+	}
+
+	private static void requireSecurityStateAccess() {
+		if (!Daemon.isDaemonThread() && Context.getUserContext().getProxyPrivileges().stream()
+		        .noneMatch(PrivilegeConstants.MANAGE_USER_SECURITY_STATE::equalsIgnoreCase)) {
+			throw new APIAuthenticationException("Security state may be accessed only from a daemon thread or under the "
+			        + PrivilegeConstants.MANAGE_USER_SECURITY_STATE + " proxy privilege");
+		}
+	}
+
+	private static UserSecurityState validatedSecurityState(User user, String property, String value) {
+		UserSecurityState entry = new UserSecurityState();
+		entry.setUserId(user == null ? null : user.getUserId());
+		entry.setProperty(property);
+		entry.setValue(value);
+		ValidateUtil.validate(entry);
+		return entry;
+	}
+
 	@Override
 	@Logging(ignoredArgumentIndexes = { 1, 2 })
 	public void changePasswordUsingSecretAnswer(String secretAnswer, String pw) throws APIException {

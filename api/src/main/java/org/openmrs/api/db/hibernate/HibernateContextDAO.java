@@ -43,8 +43,10 @@ import org.openmrs.api.context.Context;
 import org.openmrs.api.context.ContextAuthenticationException;
 import org.openmrs.api.context.Daemon;
 import org.openmrs.api.db.ContextDAO;
+import org.openmrs.api.db.DAOException;
 import org.openmrs.api.db.StoredRole;
 import org.openmrs.api.db.UserDAO;
+import org.openmrs.api.db.UserSecurityStateDAO;
 import org.openmrs.api.db.hibernate.search.session.SearchSessionFactory;
 import org.openmrs.util.AccountLockoutUtil;
 import org.openmrs.util.OpenmrsConstants;
@@ -86,6 +88,9 @@ public class HibernateContextDAO implements ContextDAO {
 	private SearchSessionFactory searchSessionFactory;
 	
 	private UserDAO userDao;
+	
+	@Autowired
+	private UserSecurityStateDAO userSecurityStateDao;
 	
 	/**
 	 * Session factory to use for this DAO. This is usually injected by spring and its application
@@ -158,18 +163,32 @@ public class HibernateContextDAO implements ContextDAO {
 				throw new ContextAuthenticationException(errorMsg);
 			}
 			session.refresh(candidateUser);
+			Integer userId = candidateUser.getUserId();
 
-			Long lockoutEndTime = AccountLockoutUtil.getLockoutEndTimeMs(candidateUser);
+			String lockoutTimeString = userSecurityStateDao.getValue(userId,
+			    OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP);
+			long lockoutTime = -1;
+			if (StringUtils.isNotBlank(lockoutTimeString) && !"0".equals(lockoutTimeString)) {
+				try {
+					lockoutTime = Long.parseLong(lockoutTimeString);
+				} catch (NumberFormatException e) {
+					log.warn("Removing the {} user security state of user {} because it does not hold a number: {}",
+					    OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP, userId, lockoutTimeString);
+					userSecurityStateDao.delete(userId, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP);
+				}
+			}
 
 			// if they've been locked out, don't continue with the authentication
-			if (lockoutEndTime != null) {
+			if (lockoutTime > 0) {
+				long lockoutCount = getLockoutCount(userId);
+				long lockoutDuration = AccountLockoutUtil.getLockoutDurationMs(lockoutCount);
+				long lockoutEnd = lockoutDuration > Long.MAX_VALUE - lockoutTime ? Long.MAX_VALUE : lockoutTime + lockoutDuration;
 				// the lockout timestamp is left untouched while the account is locked so that it
 				// can expire automatically
-				if (System.currentTimeMillis() >= lockoutEndTime) {
+				if (System.currentTimeMillis() >= lockoutEnd) {
 					// keep the lockout count so that the next lockout doubles the duration
-					candidateUser.setUserProperty(OpenmrsConstants.USER_PROPERTY_LOGIN_ATTEMPTS, OpenmrsConstants.ZERO_LOGIN_ATTEMPTS_VALUE);
-					candidateUser.removeUserProperty(OpenmrsConstants.USER_PROPERTY_LOCKOUT_TIMESTAMP);
-					saveUserProperties(candidateUser);
+					userSecurityStateDao.delete(userId, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS);
+					userSecurityStateDao.delete(userId, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP);
 				} else {
 					throw new ContextAuthenticationException(
 						"Invalid number of connection attempts. Please try again later.");
@@ -193,13 +212,10 @@ public class HibernateContextDAO implements ContextDAO {
 
 				// a successful login clears the lockout history, so the next lockout starts at the
 				// initial duration again
-				candidateUser.removeUserProperty(OpenmrsConstants.USER_PROPERTY_LOCKOUT_COUNT);
-
-				// only clean up if the were some login failures, otherwise all should be clean
-				int attempts = getUsersLoginAttempts(candidateUser);
-				if (attempts > 0) {
-					candidateUser.setUserProperty(OpenmrsConstants.USER_PROPERTY_LOGIN_ATTEMPTS, OpenmrsConstants.ZERO_LOGIN_ATTEMPTS_VALUE);
-					candidateUser.removeUserProperty(OpenmrsConstants.USER_PROPERTY_LOCKOUT_TIMESTAMP);
+				// only clean up if there were some login failures, otherwise all should be clean
+				if (userSecurityStateDao.getValue(userId, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS) != null
+				        || userSecurityStateDao.getValue(userId, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_COUNT) != null) {
+					userDao.unlockUser(candidateUser);
 				}
 				setLastLoginTime(candidateUser);
 				saveUserProperties(candidateUser);
@@ -210,9 +226,15 @@ public class HibernateContextDAO implements ContextDAO {
 			} else {
 				// the user failed the username/password, increment their
 				// attempts here and set the "lockout" timestamp if necessary
-				int attempts = getUsersLoginAttempts(candidateUser);
-
-				attempts++;
+				long attempts;
+				try {
+					attempts = userSecurityStateDao.increment(userId, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS);
+				} catch (DAOException e) {
+					log.warn("Resetting the {} user security state of user {} because it does not hold a number",
+					    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS, userId, e);
+					userSecurityStateDao.setValue(userId, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS, "1");
+					attempts = 1;
+				}
 
 				int allowedFailedLoginCount = 7;
 				try {
@@ -231,15 +253,11 @@ public class HibernateContextDAO implements ContextDAO {
 				if (attempts > allowedFailedLoginCount) {
 					// set the user as locked out at this exact time and record the lockout so that
 					// each consecutive lockout lasts twice as long as the previous one
-					candidateUser.setUserProperty(OpenmrsConstants.USER_PROPERTY_LOCKOUT_TIMESTAMP, String.valueOf(System
-						.currentTimeMillis()));
-					candidateUser.setUserProperty(OpenmrsConstants.USER_PROPERTY_LOCKOUT_COUNT, String
-						.valueOf(AccountLockoutUtil.getLockoutCount(candidateUser) + 1));
-				} else {
-					candidateUser.setUserProperty(OpenmrsConstants.USER_PROPERTY_LOGIN_ATTEMPTS, String.valueOf(attempts));
+					userSecurityStateDao.setValue(userId, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_COUNT,
+					    String.valueOf(getLockoutCount(userId) + 1));
+					userSecurityStateDao.setValue(userId, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP,
+					    String.valueOf(System.currentTimeMillis()));
 				}
-
-				saveUserProperties(candidateUser);
 			}
 		}
 
@@ -254,6 +272,20 @@ public class HibernateContextDAO implements ContextDAO {
 			OpenmrsConstants.USER_PROPERTY_LAST_LOGIN_TIMESTAMP,
 			String.valueOf(System.currentTimeMillis())
 		);
+	}
+
+	private long getLockoutCount(Integer userId) {
+		String lockoutCount = userSecurityStateDao.getValue(userId, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_COUNT);
+		if (StringUtils.isBlank(lockoutCount)) {
+			return 0;
+		}
+		try {
+			return Math.max(Long.parseLong(lockoutCount), 0);
+		} catch (NumberFormatException e) {
+			log.warn("bad value stored in {} user security state: {}", OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_COUNT,
+			    lockoutCount);
+			return 0;
+		}
 	}
 
 	/**
@@ -338,24 +370,6 @@ public class HibernateContextDAO implements ContextDAO {
 	}
 	
 	/**
-	 * Get the integer stored for the given user that is their number of login attempts
-	 * 
-	 * @param user the user to check
-	 * @return the # of login attempts for this user defaulting to zero if none defined
-	 */
-	private int getUsersLoginAttempts(User user) {
-		String attemptsString = user.getUserProperty(OpenmrsConstants.USER_PROPERTY_LOGIN_ATTEMPTS, "0");
-		int attempts = 0;
-		try {
-			attempts = Integer.parseInt(attemptsString);
-		}
-		catch (NumberFormatException e) {
-			// skip over errors and leave the attempts at zero
-		}
-		return attempts;
-	}
-	
-	/**
 	 * @see org.openmrs.api.context.Context#openSession()
 	 */
 	@Override
@@ -405,6 +419,54 @@ public class HibernateContextDAO implements ContextDAO {
 		} else if (value != null) {
 			log.debug("Not closing a session this thread did not open ({})", sessionFactory.hashCode());
 		}
+	}
+	
+	/**
+	 * @see org.openmrs.api.db.ContextDAO#releaseThreadSession()
+	 */
+	@Override
+	public boolean releaseThreadSession() {
+		Object value = TransactionSynchronizationManager.getResource(sessionFactory);
+		if (!(value instanceof ContextSessionHolder)) {
+			return false;
+		}
+		ContextSessionHolder holder = (ContextSessionHolder) value;
+		if (holder.isInSpringTransaction()) {
+			log.warn("Not releasing thread session: a Spring transaction is still active on it");
+			return false;
+		}
+		
+		TransactionSynchronizationManager.unbindResource(sessionFactory);
+		Session session = holder.getSession();
+		if (!session.isOpen()) {
+			return true;
+		}
+		try {
+			if (session.getTransaction().isActive()) {
+				session.getTransaction().rollback();
+			}
+			// The JDBC connection is handed out with autocommit=false, so reads or flushes made outside a
+			// Spring transaction leave an implicit InnoDB transaction open. Roll it back explicitly rather
+			// than relying on pool check-in behaviour.
+			session.doWork(connection -> {
+				if (!connection.getAutoCommit()) {
+					connection.rollback();
+				}
+			});
+		}
+		catch (RuntimeException e) {
+			log.error("Failed to roll back leaked thread session", e);
+		}
+		finally {
+			// Always close, so the connection goes back to the pool even if the rollback failed
+			try {
+				session.close();
+			}
+			catch (RuntimeException e) {
+				log.error("Failed to close leaked thread session", e);
+			}
+		}
+		return true;
 	}
 	
 	/**
