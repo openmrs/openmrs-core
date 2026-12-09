@@ -29,6 +29,7 @@ import org.openmrs.test.jupiter.BaseContextSensitiveTest;
 import org.openmrs.util.OpenmrsUtil;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -167,6 +168,58 @@ public class ComplexObsValueComplexKeyTest extends BaseContextSensitiveTest {
 		Context.clearSession();
 
 		assertTrue(Files.exists(outsideFile), outsideFile + " was deleted by purging a complex obs");
+	}
+
+	@Test
+	public void getObs_shouldRejectKeyGivenParentSegmentAfterObsDir() {
+		// starts with the complex obs directory, so it takes the prefixed branch of the confinement check
+		Integer obsId = saveAndClear(
+		    newComplexObs(TEXT_HANDLER_CONCEPT, "doc.txt|complex_obs/../" + outsideFile.getFileName()));
+
+		assertThrows(APIException.class, () -> os.getObs(obsId));
+	}
+
+	@Test
+	public void purgeObs_shouldKeepFileGivenParentSegmentAfterObsDir() {
+		Obs obs = newComplexObs(TEXT_HANDLER_CONCEPT, "doc.txt|complex_obs/../" + outsideFile.getFileName());
+		os.saveObs(obs, null);
+		Context.flushSession();
+
+		os.purgeObs(obs);
+		Context.flushSession();
+		Context.clearSession();
+
+		assertTrue(Files.exists(outsideFile), outsideFile + " was deleted by purging a complex obs");
+	}
+
+	@Test
+	public void getObs_shouldNotReadFileGivenKeyNamingFileOutsideObsDir() {
+		Integer obsId = saveAndClear(newComplexObs(TEXT_HANDLER_CONCEPT, "doc.txt|" + outsideFile.getFileName()));
+
+		Obs loaded;
+		try {
+			loaded = os.getObs(obsId);
+		} catch (RuntimeException e) {
+			return; // the namespaced key does not exist, so failing to load is the expected outcome
+		}
+		assertNotEquals(CONTENT, dataAsString(loaded), "a bare key read a file outside the complex obs directory");
+	}
+
+	@Test
+	public void saveObs_shouldKeepFileGivenEditOfKeyNamingFileOutsideObsDir() {
+		Obs obs = newComplexObs(IMAGE_HANDLER_CONCEPT, "x|" + outsideFile.getFileName());
+		os.saveObs(obs, null);
+		Context.flushSession();
+
+		// saving a dirty obs creates a new version, which loads and purges the previous version's data
+		obs.setComment("edit");
+		try {
+			os.saveObs(obs, "edit");
+		} catch (RuntimeException e) {
+			// a rejected or failed edit is fine, a deleted file is not
+		}
+
+		assertTrue(Files.exists(outsideFile), outsideFile + " was deleted by editing a complex obs");
 	}
 
 	@Test
