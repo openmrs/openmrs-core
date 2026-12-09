@@ -142,7 +142,7 @@ public class AbstractHandlerTest extends BaseContextSensitiveTest {
 
 	@ParameterizedTest
 	@ValueSource(strings = { "/file.txt", "/etc/file.txt", "\\file.txt", "\\\\server\\share\\file.txt", "C:/file.txt",
-	        "C:\\file.txt", "c:file.txt", "obs//file.txt", "obs/\\file.txt", "obs/C:/file.txt" })
+	        "C:\\file.txt", "c:file.txt", "obs/\\file.txt", "obs/C:/file.txt" })
 	public void parseDataKey_shouldRejectKeyGivenAbsolutePath(String key) {
 		Obs obs = new Obs();
 		obs.setValueComplex("file.txt|" + key);
@@ -153,13 +153,43 @@ public class AbstractHandlerTest extends BaseContextSensitiveTest {
 
 	@ParameterizedTest
 	@CsvSource({ "file.txt, obs/file.txt", "sub/file.txt, obs/sub/file.txt", "file..txt, obs/file..txt",
-	        "./file.txt, obs/./file.txt", "obs/file.txt, obs/file.txt",
+	        "./file.txt, obs/./file.txt", "obs/file.txt, obs/file.txt", "obs//file.txt, obs//file.txt",
 	        "obs/2026/12-08/2026-12-08-10-00-00-000-abcdefgh-file.txt, obs/2026/12-08/2026-12-08-10-00-00-000-abcdefgh-file.txt" })
 	public void parseDataKey_shouldReturnKeyUnderObsDirGivenValidKey(String key, String expected) {
 		Obs obs = new Obs();
 		obs.setValueComplex("file.txt|" + key);
 
 		assertEquals(expected, handler.parseDataKey(obs));
+	}
+
+	@ParameterizedTest
+	@CsvSource({ "obs/, obs/2026/12-08/x.txt", "obs, obs//2026/12-08/x.txt", "obs/, obs//2026/12-08/x.txt" })
+	public void parseDataKey_shouldKeepSavedKeyGivenTrailingSlashInObsDir(String obsDir, String key) {
+		adminService.saveGlobalProperty(new GlobalProperty(OpenmrsConstants.GLOBAL_PROPERTY_COMPLEX_OBS_DIR, obsDir));
+		Obs obs = new Obs();
+		obs.setValueComplex("x.txt|" + key);
+
+		assertEquals(key, handler.parseDataKey(obs));
+	}
+
+	@Test
+	public void parseDataKey_shouldNamespaceLegacyKeyGivenTrailingSlashInObsDir() {
+		adminService.saveGlobalProperty(new GlobalProperty(OpenmrsConstants.GLOBAL_PROPERTY_COMPLEX_OBS_DIR, "obs/"));
+		Obs obs = new Obs();
+		obs.setValueComplex("file.txt|file.txt");
+
+		assertEquals("obs/file.txt", handler.parseDataKey(obs));
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "obs//../file.txt", "obs///C:/file.txt" })
+	public void parseDataKey_shouldRejectKeyGivenTrailingSlashInObsDir(String key) {
+		adminService.saveGlobalProperty(new GlobalProperty(OpenmrsConstants.GLOBAL_PROPERTY_COMPLEX_OBS_DIR, "obs/"));
+		Obs obs = new Obs();
+		obs.setValueComplex("file.txt|" + key);
+
+		APIException e = assertThrows(APIException.class, () -> handler.parseDataKey(obs));
+		assertTrue(e.getMessage().contains(key), e.getMessage());
 	}
 
 	@Test

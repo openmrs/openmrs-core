@@ -150,18 +150,28 @@ public class AbstractHandler {
 	 * @return the key confined to the complex obs directory
 	 */
 	private String confineToObsDir(String key) {
-		String prefix = StringUtils.defaultIfBlank(getObsDir(), "complex_obs") + '/';
+		String obsDir = StringUtils.defaultIfBlank(StringUtils.stripEnd(getObsDir(), "/"), "complex_obs");
+		String prefix = obsDir + '/';
 		String rawKey = StringUtils.defaultString(key);
 
-		// legacy keys were stored relative to the complex obs directory, so namespace them under it
-		String relativePart = rawKey.startsWith(prefix) ? rawKey.substring(prefix.length()) : rawKey;
+		if (rawKey.startsWith(prefix)) {
+			// keys saved while the setting had a trailing slash have "//" after the directory
+			String relativePart = StringUtils.stripStart(rawKey.substring(prefix.length()), "/");
+			assertConfined(relativePart, key);
+			// returned unchanged so that S3, which compares keys literally, finds what was saved
+			return rawKey;
+		}
 
+		// legacy keys were stored relative to the complex obs directory, so namespace them under it
+		assertConfined(rawKey, key);
+		return prefix + rawKey;
+	}
+
+	private static void assertConfined(String relativePart, String key) {
 		if (!isConfinedRelativePath(relativePart)) {
 			throw new APIException(
 			        "Complex obs data key must not point outside the complex obs directory. Wrong key: " + key);
 		}
-
-		return prefix + relativePart;
 	}
 
 	/**
