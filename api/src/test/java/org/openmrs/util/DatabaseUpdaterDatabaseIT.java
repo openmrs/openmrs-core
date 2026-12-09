@@ -32,17 +32,17 @@ public class DatabaseUpdaterDatabaseIT extends DatabaseIT {
 	 * This constant needs to be updated when adding new Liquibase update files to openmrs-core.
 	 */
 
-	private static final int CHANGE_SET_COUNT_FOR_GREATER_THAN_2_1_X = 923;
+	private static final int CHANGE_SET_COUNT_FOR_GREATER_THAN_2_1_X = 924;
 
 	private static final int CHANGE_SET_COUNT_FOR_2_1_X = 870;
 
 	@BeforeEach
-	public void setup() throws ClassNotFoundException {
+	public void setUpDatabaseUpdater() throws ClassNotFoundException {
 		DatabaseUpdater.setLiquibaseProvider(this);
 	}
 
 	@AfterEach
-	public void tearDown() {
+	public void tearDownDatabaseUpdater() {
 		DatabaseUpdater.unsetLiquibaseProvider();
 	}
 
