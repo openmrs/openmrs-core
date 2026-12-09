@@ -15,6 +15,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Date;
 
+import org.apache.commons.lang3.SystemUtils;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -33,6 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 /**
  * Tests that storage keys parsed from Obs.valueComplex are confined to the complex obs directory,
@@ -227,6 +229,21 @@ public class ComplexObsValueComplexKeyTest extends BaseContextSensitiveTest {
 		Integer obsId = saveAndClear(newComplexObs(TEXT_HANDLER_CONCEPT, "doc.txt|" + legacyFile.getFileName()));
 
 		assertEquals(CONTENT, dataAsString(os.getObs(obsId)));
+	}
+
+	@Test
+	public void getObs_shouldReadFileGivenLegacyFilenameWithColon() throws Exception {
+		// a colon is a legal filename character off Windows
+		assumeFalse(SystemUtils.IS_OS_WINDOWS);
+		Path colonFile = Paths.get(OpenmrsUtil.getApplicationDataDirectory(), "complex_obs", "Q:notes_abc.txt");
+		Files.write(colonFile, CONTENT.getBytes(StandardCharsets.UTF_8));
+		try {
+			Integer obsId = saveAndClear(newComplexObs(TEXT_HANDLER_CONCEPT, "Q:notes.txt|Q:notes_abc.txt"));
+
+			assertEquals(CONTENT, dataAsString(os.getObs(obsId)));
+		} finally {
+			Files.deleteIfExists(colonFile);
+		}
 	}
 
 	@Test

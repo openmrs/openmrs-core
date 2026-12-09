@@ -16,6 +16,7 @@ import java.util.Arrays;
 
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.SystemUtils;
 import org.openmrs.Obs;
 import org.openmrs.api.APIException;
 import org.openmrs.api.AdministrationService;
@@ -185,13 +186,17 @@ public class AbstractHandler {
 	/**
 	 * @param path the caller-supplied part of a key
 	 * @return true if the path is relative and has no {@code ..} segment, treating both {@code /} and
-	 *         {@code \} as separators so the check holds on every operating system
+	 *         {@code \} as separators so the check holds on every operating system. A drive letter
+	 *         followed by a separator is rejected everywhere; a bare {@code X:name} is rejected only on
+	 *         Windows, since elsewhere a colon is a legal filename character and legacy files such as
+	 *         {@code Q:notes_<uuid>.txt} must keep loading.
 	 */
 	private static boolean isConfinedRelativePath(String path) {
 		String normalized = path.replace('\\', '/');
-		boolean hasDriveLetter = normalized.length() > 1 && normalized.charAt(1) == ':'
+		boolean hasDrive = normalized.length() > 1 && normalized.charAt(1) == ':'
 		        && Character.isLetter(normalized.charAt(0));
-		if (normalized.startsWith("/") || hasDriveLetter) {
+		boolean hasDriveRoot = hasDrive && normalized.length() > 2 && normalized.charAt(2) == '/';
+		if (normalized.startsWith("/") || hasDriveRoot || (hasDrive && SystemUtils.IS_OS_WINDOWS)) {
 			return false;
 		}
 		for (String segment : normalized.split("/")) {

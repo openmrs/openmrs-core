@@ -16,6 +16,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 
 import org.apache.commons.io.FilenameUtils;
+import org.apache.commons.lang3.SystemUtils;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -37,6 +38,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 public class AbstractHandlerTest extends BaseContextSensitiveTest {
 
@@ -144,13 +147,33 @@ public class AbstractHandlerTest extends BaseContextSensitiveTest {
 
 	@ParameterizedTest
 	@ValueSource(strings = { "/file.txt", "/etc/file.txt", "\\file.txt", "\\\\server\\share\\file.txt", "C:/file.txt",
-	        "C:\\file.txt", "c:file.txt", "obs/\\file.txt", "obs/C:/file.txt" })
+	        "C:\\file.txt", "obs/\\file.txt", "obs/C:/file.txt" })
 	public void parseDataKey_shouldRejectKeyGivenAbsolutePath(String key) {
 		Obs obs = new Obs();
 		obs.setValueComplex("file.txt|" + key);
 
 		APIException e = assertThrows(APIException.class, () -> handler.parseDataKey(obs));
 		assertTrue(e.getMessage().contains(key), e.getMessage());
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "c:file.txt", "C:" })
+	public void parseDataKey_shouldRejectDriveRelativeKeyOnWindows(String key) {
+		assumeTrue(SystemUtils.IS_OS_WINDOWS);
+		Obs obs = new Obs();
+		obs.setValueComplex("file.txt|" + key);
+
+		assertThrows(APIException.class, () -> handler.parseDataKey(obs));
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "Q:notes_abc.txt", "c:file.txt" })
+	public void parseDataKey_shouldNamespaceLegacyKeyGivenColonInFilenameOffWindows(String key) {
+		assumeFalse(SystemUtils.IS_OS_WINDOWS);
+		Obs obs = new Obs();
+		obs.setValueComplex("file.txt|" + key);
+
+		assertEquals("obs/" + key, handler.parseDataKey(obs));
 	}
 
 	@ParameterizedTest
