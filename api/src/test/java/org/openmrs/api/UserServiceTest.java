@@ -662,7 +662,7 @@ public class UserServiceTest extends BaseContextSensitiveTest {
 	public void isLockedOut_shouldReturnFalseAfterTheLockoutExpires() {
 		User user = userService.getUser(502);
 		Context.getUserService().saveSecurityState(user, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP,
-		    String.valueOf(System.currentTimeMillis() - TimeUnit.MINUTES.toMillis(6)));
+		    String.valueOf(System.currentTimeMillis() - TimeUnit.MINUTES.toMillis(11)));
 
 		assertFalse(userService.isLockedOut(user));
 	}
@@ -2309,28 +2309,31 @@ public class UserServiceTest extends BaseContextSensitiveTest {
 	public void unlockUser_shouldClearLockoutAndResetHistory() {
 		User user = setLockoutState(System.currentTimeMillis(), "3");
 
-		User unlocked = userService.unlockUser(user);
+		userService.unlockUser(user);
 
-		assertEquals("", unlocked.getUserProperty(OpenmrsConstants.USER_PROPERTY_LOCKOUT_TIMESTAMP));
-		assertEquals("", unlocked.getUserProperty(OpenmrsConstants.USER_PROPERTY_LOGIN_ATTEMPTS));
-		assertEquals("", unlocked.getUserProperty(OpenmrsConstants.USER_PROPERTY_LOCKOUT_COUNT));
+		User unlocked = userService.getUserByUsername(ADMIN_USERNAME);
+		assertNull(userService.getSecurityState(unlocked, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP));
+		assertNull(userService.getSecurityState(unlocked, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS));
+		assertNull(userService.getSecurityState(unlocked, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_COUNT));
 		assertNull(userService.getAccountLockoutEndTime(unlocked));
 	}
 
 	private User setLockoutState(Long lockoutStart, String lockoutCount) {
 		User user = userService.getUserByUsername(ADMIN_USERNAME);
 		if (lockoutStart == null) {
-			user.removeUserProperty(OpenmrsConstants.USER_PROPERTY_LOCKOUT_TIMESTAMP);
+			userService.deleteSecurityState(user, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP);
+			userService.deleteSecurityState(user, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS);
 		} else {
-			user.setUserProperty(OpenmrsConstants.USER_PROPERTY_LOCKOUT_TIMESTAMP, String.valueOf(lockoutStart));
-			user.setUserProperty(OpenmrsConstants.USER_PROPERTY_LOGIN_ATTEMPTS, "7");
+			userService.saveSecurityState(user, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP,
+			    String.valueOf(lockoutStart));
+			userService.saveSecurityState(user, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS, "7");
 		}
 		if (lockoutCount == null) {
-			user.removeUserProperty(OpenmrsConstants.USER_PROPERTY_LOCKOUT_COUNT);
+			userService.deleteSecurityState(user, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_COUNT);
 		} else {
-			user.setUserProperty(OpenmrsConstants.USER_PROPERTY_LOCKOUT_COUNT, lockoutCount);
+			userService.saveSecurityState(user, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_COUNT, lockoutCount);
 		}
-		return userService.saveUser(user);
+		return user;
 	}
 
 	private Credentials getTestUserCredentials() {

@@ -276,8 +276,10 @@ public class ContextDAOTest extends BaseContextSensitiveTest {
 		assertThrows(ContextAuthenticationException.class, () -> dao.authenticate("admin", "wrong"));
 
 		User admin = Context.getUserService().getUserByUsername("admin");
-		assertNotNull(admin.getUserProperty(OpenmrsConstants.USER_PROPERTY_LOCKOUT_TIMESTAMP));
-		assertEquals("1", admin.getUserProperty(OpenmrsConstants.USER_PROPERTY_LOCKOUT_COUNT));
+		assertNotNull(Context.getUserService().getSecurityState(admin,
+		    OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP));
+		assertEquals("1",
+		    Context.getUserService().getSecurityState(admin, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_COUNT));
 
 		// just before the initial ten-minute lockout expires the correct password is still rejected
 		long lockoutTimestamp = System.currentTimeMillis() - TimeUnit.MINUTES.toMillis(10)
@@ -299,8 +301,10 @@ public class ContextDAOTest extends BaseContextSensitiveTest {
 		assertThrows(ContextAuthenticationException.class, () -> dao.authenticate("admin", "test"));
 
 		User admin = Context.getUserService().getUserByUsername("admin");
-		assertEquals(lockoutTimestamp, admin.getUserProperty(OpenmrsConstants.USER_PROPERTY_LOCKOUT_TIMESTAMP));
-		assertEquals("1", admin.getUserProperty(OpenmrsConstants.USER_PROPERTY_LOCKOUT_COUNT));
+		assertEquals(lockoutTimestamp,
+		    Context.getUserService().getSecurityState(admin, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP));
+		assertEquals("1",
+		    Context.getUserService().getSecurityState(admin, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_COUNT));
 	}
 
 	@Test
@@ -313,8 +317,10 @@ public class ContextDAOTest extends BaseContextSensitiveTest {
 		// This failed login passes through the expired-lockout path and restarts failed-attempt tracking.
 		assertThrows(ContextAuthenticationException.class, () -> dao.authenticate("admin", "wrong"));
 		User admin = Context.getUserService().getUserByUsername("admin");
-		assertEquals("1", admin.getUserProperty(OpenmrsConstants.USER_PROPERTY_LOCKOUT_COUNT));
-		assertEquals("1", admin.getUserProperty(OpenmrsConstants.USER_PROPERTY_LOGIN_ATTEMPTS));
+		assertEquals("1",
+		    Context.getUserService().getSecurityState(admin, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_COUNT));
+		assertEquals("1",
+		    Context.getUserService().getSecurityState(admin, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS));
 
 		// Seven failed attempts are allowed before the next one starts a new lockout.
 		for (int attempt = 1; attempt < 7; attempt++) {
@@ -323,7 +329,8 @@ public class ContextDAOTest extends BaseContextSensitiveTest {
 		assertThrows(ContextAuthenticationException.class, () -> dao.authenticate("admin", "wrong"));
 
 		admin = Context.getUserService().getUserByUsername("admin");
-		assertEquals("2", admin.getUserProperty(OpenmrsConstants.USER_PROPERTY_LOCKOUT_COUNT));
+		assertEquals("2",
+		    Context.getUserService().getSecurityState(admin, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_COUNT));
 
 		// the second lockout lasts twenty minutes, so eleven minutes is not enough
 		lockoutTimestamp = System.currentTimeMillis() - TimeUnit.MINUTES.toMillis(11);
@@ -345,7 +352,8 @@ public class ContextDAOTest extends BaseContextSensitiveTest {
 		assertThrows(ContextAuthenticationException.class, () -> dao.authenticate("admin", "wrong"));
 
 		User admin = Context.getUserService().getUserByUsername("admin");
-		assertEquals("3", admin.getUserProperty(OpenmrsConstants.USER_PROPERTY_LOCKOUT_COUNT));
+		assertEquals("3",
+		    Context.getUserService().getSecurityState(admin, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_COUNT));
 
 		long lockoutTimestamp = System.currentTimeMillis() - TimeUnit.MINUTES.toMillis(14);
 		setAdminLockoutState("0", String.valueOf(lockoutTimestamp), "3");
@@ -363,9 +371,10 @@ public class ContextDAOTest extends BaseContextSensitiveTest {
 		assertNotNull(dao.authenticate("admin", "test"));
 
 		User admin = Context.getUserService().getUserByUsername("admin");
-		assertEquals("0", admin.getUserProperty(OpenmrsConstants.USER_PROPERTY_LOGIN_ATTEMPTS));
-		assertEquals("", admin.getUserProperty(OpenmrsConstants.USER_PROPERTY_LOCKOUT_TIMESTAMP));
-		assertEquals("", admin.getUserProperty(OpenmrsConstants.USER_PROPERTY_LOCKOUT_COUNT));
+		assertNull(Context.getUserService().getSecurityState(admin, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS));
+		assertNull(Context.getUserService().getSecurityState(admin,
+		    OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP));
+		assertNull(Context.getUserService().getSecurityState(admin, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_COUNT));
 	}
 
 	@Test
@@ -386,9 +395,11 @@ public class ContextDAOTest extends BaseContextSensitiveTest {
 		Context.getUserService().changePassword(admin, "test", "NewPassword123");
 
 		User unlocked = Context.getUserService().getUserByUsername("admin");
-		assertEquals("0", unlocked.getUserProperty(OpenmrsConstants.USER_PROPERTY_LOGIN_ATTEMPTS));
-		assertEquals("", unlocked.getUserProperty(OpenmrsConstants.USER_PROPERTY_LOCKOUT_TIMESTAMP));
-		assertEquals("", unlocked.getUserProperty(OpenmrsConstants.USER_PROPERTY_LOCKOUT_COUNT));
+		assertNull(Context.getUserService().getSecurityState(unlocked,
+		    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS));
+		assertNull(Context.getUserService().getSecurityState(unlocked,
+		    OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP));
+		assertNull(Context.getUserService().getSecurityState(unlocked, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_COUNT));
 		assertNotNull(dao.authenticate("admin", "NewPassword123"));
 	}
 
@@ -403,24 +414,21 @@ public class ContextDAOTest extends BaseContextSensitiveTest {
 	}
 
 	private void setAdminLockoutState(String loginAttempts, String lockoutTimestamp, String lockoutCount) {
-		Context.addProxyPrivilege(PrivilegeConstants.EDIT_USERS);
-		try {
-			User admin = Context.getUserService().getUserByUsername("admin");
-			admin.setUserProperty(OpenmrsConstants.USER_PROPERTY_LOGIN_ATTEMPTS, loginAttempts);
-			if (lockoutTimestamp == null) {
-				admin.removeUserProperty(OpenmrsConstants.USER_PROPERTY_LOCKOUT_TIMESTAMP);
-			} else {
-				admin.setUserProperty(OpenmrsConstants.USER_PROPERTY_LOCKOUT_TIMESTAMP, lockoutTimestamp);
-			}
-			if (lockoutCount == null) {
-				admin.removeUserProperty(OpenmrsConstants.USER_PROPERTY_LOCKOUT_COUNT);
-			} else {
-				admin.setUserProperty(OpenmrsConstants.USER_PROPERTY_LOCKOUT_COUNT, lockoutCount);
-			}
-			Context.getUserService().saveUser(admin);
+		User admin = Context.getUserService().getUserByUsername("admin");
+		Context.getUserService().saveSecurityState(admin, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS,
+		    loginAttempts);
+		if (lockoutTimestamp == null) {
+			Context.getUserService().deleteSecurityState(admin,
+			    OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP);
+		} else {
+			Context.getUserService().saveSecurityState(admin, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP,
+			    lockoutTimestamp);
 		}
-		finally {
-			Context.removeProxyPrivilege(PrivilegeConstants.EDIT_USERS);
+		if (lockoutCount == null) {
+			Context.getUserService().deleteSecurityState(admin, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_COUNT);
+		} else {
+			Context.getUserService().saveSecurityState(admin, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_COUNT,
+			    lockoutCount);
 		}
 	}
 	

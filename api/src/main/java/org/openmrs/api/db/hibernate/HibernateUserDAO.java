@@ -24,7 +24,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.TimeUnit;
 
 import org.apache.commons.collections.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
@@ -66,8 +65,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 public class HibernateUserDAO implements UserDAO {
 	
 	private static final Logger log = LoggerFactory.getLogger(HibernateUserDAO.class);
-	
-	private static final long DEFAULT_UNLOCK_ACCOUNT_WAITING_TIME = TimeUnit.MINUTES.toMillis(5);
 	
 	/**
 	 * Hibernate session factory
@@ -485,9 +482,7 @@ public class HibernateUserDAO implements UserDAO {
 		}
 		try {
 			long lockoutStart = Long.parseLong(lockoutTime);
-			long lockoutCount = getLockoutCount(user.getUserId());
-			long lockoutDuration = AccountLockoutUtil.getLockoutDurationMs(lockoutCount);
-			long lockoutEnd = lockoutDuration > Long.MAX_VALUE - lockoutStart ? Long.MAX_VALUE : lockoutStart + lockoutDuration;
+			long lockoutEnd = AccountLockoutUtil.getLockoutEndTimeMs(lockoutStart, getLockoutCount(user.getUserId()));
 			return System.currentTimeMillis() < lockoutEnd;
 		} catch (NumberFormatException e) {
 			return false;
@@ -501,17 +496,8 @@ public class HibernateUserDAO implements UserDAO {
 	}
 
 	private long getLockoutCount(Integer userId) {
-		String lockoutCount = userSecurityStateDao.getValue(userId, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_COUNT);
-		if (StringUtils.isBlank(lockoutCount)) {
-			return 0;
-		}
-		try {
-			return Math.max(Long.parseLong(lockoutCount), 0);
-		} catch (NumberFormatException e) {
-			log.warn("bad value stored in {} user security state: {}", OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_COUNT,
-			    lockoutCount);
-			return 0;
-		}
+		return AccountLockoutUtil
+		        .getLockoutCount(userSecurityStateDao.getValue(userId, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_COUNT));
 	}
 	
 	/**

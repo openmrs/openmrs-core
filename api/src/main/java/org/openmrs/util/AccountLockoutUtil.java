@@ -131,8 +131,41 @@ public final class AccountLockoutUtil {
 			return null;
 		}
 		
-		long lockoutDuration = getLockoutDurationMs(getLockoutCount(user));
-		return lockoutDuration > Long.MAX_VALUE - lockoutStart ? Long.MAX_VALUE : lockoutStart + lockoutDuration;
+		return getLockoutEndTimeMs(lockoutStart, getLockoutCount(user));
+	}
+	
+	/**
+	 * Gets the time at which a lockout that started at {@code lockoutStartMs} ends for the given
+	 * number of consecutive lockouts. The result saturates at {@link Long#MAX_VALUE} so that a
+	 * corrupt timestamp or count cannot overflow into a negative time.
+	 *
+	 * @param lockoutStartMs the time the lockout started in milliseconds since the epoch
+	 * @param lockoutCount the number of consecutive lockouts, where the first lockout is 1
+	 * @return the time the lockout ends in milliseconds since the epoch
+	 */
+	public static long getLockoutEndTimeMs(long lockoutStartMs, long lockoutCount) {
+		long lockoutDuration = getLockoutDurationMs(lockoutCount);
+		return lockoutDuration > Long.MAX_VALUE - lockoutStartMs ? Long.MAX_VALUE : lockoutStartMs + lockoutDuration;
+	}
+	
+	/**
+	 * Gets the number of consecutive lockouts stored in the given property or security state value.
+	 *
+	 * @param lockoutCountString the stored value, may be null or blank
+	 * @return the number of consecutive lockouts, defaulting to zero if none is defined
+	 */
+	public static long getLockoutCount(String lockoutCountString) {
+		if (StringUtils.isBlank(lockoutCountString)) {
+			return 0L;
+		}
+		
+		try {
+			return Math.max(Long.parseLong(lockoutCountString.trim()), 0L);
+		}
+		catch (NumberFormatException e) {
+			log.warn("bad value stored in lockout count: {}", lockoutCountString);
+			return 0L;
+		}
 	}
 	
 	/**
@@ -142,15 +175,6 @@ public final class AccountLockoutUtil {
 	 * @return the number of consecutive lockouts, defaulting to zero if none is defined
 	 */
 	public static int getLockoutCount(User user) {
-		String lockoutCountString = user.getUserProperty(OpenmrsConstants.USER_PROPERTY_LOCKOUT_COUNT, "0");
-		int lockoutCount = 0;
-		try {
-			lockoutCount = Integer.parseInt(lockoutCountString);
-		}
-		catch (NumberFormatException e) {
-			log.warn("bad value stored in {} user property: {}", OpenmrsConstants.USER_PROPERTY_LOCKOUT_COUNT,
-			    lockoutCountString);
-		}
-		return Math.max(lockoutCount, 0);
+		return (int) getLockoutCount(user.getUserProperty(OpenmrsConstants.USER_PROPERTY_LOCKOUT_COUNT, null));
 	}
 }

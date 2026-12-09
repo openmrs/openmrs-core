@@ -180,9 +180,7 @@ public class HibernateContextDAO implements ContextDAO {
 
 			// if they've been locked out, don't continue with the authentication
 			if (lockoutTime > 0) {
-				long lockoutCount = getLockoutCount(userId);
-				long lockoutDuration = AccountLockoutUtil.getLockoutDurationMs(lockoutCount);
-				long lockoutEnd = lockoutDuration > Long.MAX_VALUE - lockoutTime ? Long.MAX_VALUE : lockoutTime + lockoutDuration;
+				long lockoutEnd = AccountLockoutUtil.getLockoutEndTimeMs(lockoutTime, getLockoutCount(userId));
 				// the lockout timestamp is left untouched while the account is locked so that it
 				// can expire automatically
 				if (System.currentTimeMillis() >= lockoutEnd) {
@@ -275,17 +273,8 @@ public class HibernateContextDAO implements ContextDAO {
 	}
 
 	private long getLockoutCount(Integer userId) {
-		String lockoutCount = userSecurityStateDao.getValue(userId, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_COUNT);
-		if (StringUtils.isBlank(lockoutCount)) {
-			return 0;
-		}
-		try {
-			return Math.max(Long.parseLong(lockoutCount), 0);
-		} catch (NumberFormatException e) {
-			log.warn("bad value stored in {} user security state: {}", OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_COUNT,
-			    lockoutCount);
-			return 0;
-		}
+		return AccountLockoutUtil
+		        .getLockoutCount(userSecurityStateDao.getValue(userId, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_COUNT));
 	}
 
 	/**

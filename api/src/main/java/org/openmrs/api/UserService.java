@@ -684,6 +684,26 @@ public interface UserService extends OpenmrsService {
 	boolean isLockedOut(User user);
 
 	/**
+	 * Gets the time at which the given user's active lockout ends. An expired lockout or a user who
+	 * has no recorded lockout returns null.
+	 * <p>
+	 * <strong>Should</strong> return null when the user is not locked out<br/>
+	 * <strong>Should</strong> return the end of the initial lockout<br/>
+	 * <strong>Should</strong> use the configured initial lockout duration<br/>
+	 * <strong>Should</strong> honor an initial duration above the maximum<br/>
+	 * <strong>Should</strong> double the duration for repeated lockouts<br/>
+	 * <strong>Should</strong> use the maximum lockout duration<br/>
+	 * <strong>Should</strong> return null when the lockout has expired<br/>
+	 * <strong>Should</strong> fail without the get users privilege
+	 *
+	 * @param user the user to check
+	 * @return the time the lockout ends, or null if the user does not have an active lockout
+	 * @since 3.0.0, 2.9.0
+	 */
+	@Authorized( { PrivilegeConstants.GET_USERS })
+	Date getAccountLockoutEndTime(User user);
+
+	/**
 	 * @param user the user whose entry to read
 	 * @param property the namespaced key of the entry
 	 * @return the stored value, or null when the user has no such entry <strong>Should</strong> read
