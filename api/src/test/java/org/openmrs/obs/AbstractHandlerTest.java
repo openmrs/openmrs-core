@@ -20,6 +20,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openmrs.GlobalProperty;
 import org.openmrs.Obs;
@@ -33,6 +34,7 @@ import org.openmrs.util.OpenmrsUtil;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -211,6 +213,32 @@ public class AbstractHandlerTest extends BaseContextSensitiveTest {
 		} finally {
 			Files.deleteIfExists(legacyFile);
 		}
+	}
+
+	@ParameterizedTest
+	@NullAndEmptySource
+	public void getObsDir_shouldDefaultToComplexObsGivenBlankSetting(String setting) {
+		adminService.saveGlobalProperty(new GlobalProperty(OpenmrsConstants.GLOBAL_PROPERTY_COMPLEX_OBS_DIR, setting));
+
+		assertEquals("complex_obs", handler.getObsDir());
+	}
+
+	@ParameterizedTest
+	@NullAndEmptySource
+	public void saveObs_shouldSaveAndReadDataBackGivenBlankObsDir(String setting) {
+		adminService.saveGlobalProperty(new GlobalProperty(OpenmrsConstants.GLOBAL_PROPERTY_COMPLEX_OBS_DIR, setting));
+		Obs obs = new Obs();
+		obs.setComplexData(new ComplexData(FILENAME, "blank".getBytes(StandardCharsets.UTF_8)));
+
+		handler.saveObs(obs);
+
+		assertTrue(handler.parseDataKey(obs).startsWith("complex_obs/"), handler.parseDataKey(obs));
+		Obs fetchedObs = handler.getObs(obs, null);
+		assertEquals("blank", new String((byte[]) fetchedObs.getComplexData().getData(), StandardCharsets.UTF_8));
+
+		String key = handler.parseDataKey(obs);
+		assertTrue(handler.purgeComplexData(obs));
+		assertFalse(storageService.exists(key));
 	}
 
 }

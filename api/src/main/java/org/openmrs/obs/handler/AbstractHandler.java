@@ -53,11 +53,19 @@ public class AbstractHandler {
 	}
 
 	/**
-	 * @return obs dir
+	 * The directory used when {@code obs.complex_obs_dir} is blank, which is the global property's own
+	 * default.
+	 */
+	private static final String DEFAULT_OBS_DIR = "complex_obs";
+
+	/**
+	 * @return obs dir, falling back to {@code complex_obs} when the setting is blank so that saving and
+	 *         reading complex obs data always use the same directory
 	 * @since 2.8.0
 	 */
 	public String getObsDir() {
-		return adminService.getGlobalProperty(OpenmrsConstants.GLOBAL_PROPERTY_COMPLEX_OBS_DIR);
+		return StringUtils.defaultIfBlank(adminService.getGlobalProperty(OpenmrsConstants.GLOBAL_PROPERTY_COMPLEX_OBS_DIR),
+		    DEFAULT_OBS_DIR);
 	}
 
 	/**
@@ -150,7 +158,7 @@ public class AbstractHandler {
 	 * @return the key confined to the complex obs directory
 	 */
 	private String confineToObsDir(String key) {
-		String obsDir = StringUtils.defaultIfBlank(StringUtils.stripEnd(getObsDir(), "/"), "complex_obs");
+		String obsDir = StringUtils.defaultIfBlank(StringUtils.stripEnd(getObsDir(), "/"), DEFAULT_OBS_DIR);
 		String prefix = obsDir + '/';
 		String rawKey = StringUtils.defaultString(key);
 
