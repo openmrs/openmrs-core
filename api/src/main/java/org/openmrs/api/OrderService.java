@@ -317,7 +317,10 @@ public interface OrderService extends OpenmrsService {
 	 * Each extra value for a parameter that is provided acts as an "and" and will reduce the number of
 	 * results returned
 	 * <p>
-	 * <strong>Should</strong> get the order matching the search criteria
+	 * <strong>Should</strong> get the order matching the search criteria<br/>
+	 * <strong>Should</strong> return stat orders first then by date activated descending<br/>
+	 * <strong>Should</strong> return orders scheduled for a later date last soonest first<br/>
+	 * <strong>Should</strong> return orders scheduled for today by date activated with routine orders
 	 *
 	 * @param orderSearchCriteria the object containing search parameters
 	 * @return a list of orders matching the search criteria
