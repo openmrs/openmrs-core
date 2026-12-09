@@ -85,6 +85,7 @@ import org.openmrs.test.TestUtil;
 import org.openmrs.test.jupiter.BaseContextSensitiveTest;
 import org.openmrs.util.DateUtil;
 import org.openmrs.util.OpenmrsConstants;
+import org.openmrs.util.OpenmrsUtil;
 import org.openmrs.util.PrivilegeConstants;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -107,8 +108,10 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.stream.Collectors;
 
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.empty;
@@ -2297,6 +2300,53 @@ public class OrderServiceTest extends BaseContextSensitiveTest {
 		OrderSearchCriteria orderSearchCriteria = new OrderSearchCriteriaBuilder().setVisit(visit).build();
 		List<Order> orders = orderService.getOrders(orderSearchCriteria);
 		assertEquals(11, orders.size());
+	}
+
+	/**
+	 * @see OrderService#getOrders(OrderSearchCriteria)
+	 */
+	@Test
+	public void getOrders_shouldReturnStatOrdersFirstThenByDateActivatedDescending() {
+		Context.getAdministrationService().executeSQL("update orders set urgency = 'STAT' where order_id in (2, 3)", false);
+		OrderSearchCriteria orderSearchCriteria = new OrderSearchCriteriaBuilder().setPatient(patientService.getPatient(2))
+		        .build();
+		List<Order> orders = orderService.getOrders(orderSearchCriteria);
+		assertThat(orders.stream().map(Order::getOrderId).collect(Collectors.toList()),
+		    contains(3, 2, 7, 6, 5, 444, 44, 4, 222, 22, 9));
+	}
+
+	/**
+	 * @see OrderService#getOrders(OrderSearchCriteria)
+	 */
+	@Test
+	public void getOrders_shouldReturnOrdersScheduledForALaterDateLastSoonestFirst() {
+		Context.getAdministrationService().executeSQL(
+		    "update orders set urgency = 'ON_SCHEDULED_DATE', scheduled_date = '2999-01-01 00:00:00' where order_id = 6",
+		    false);
+		Context.getAdministrationService().executeSQL(
+		    "update orders set urgency = 'ON_SCHEDULED_DATE', scheduled_date = '2999-01-02 00:00:00' where order_id = 7",
+		    false);
+		OrderSearchCriteria orderSearchCriteria = new OrderSearchCriteriaBuilder().setPatient(patientService.getPatient(2))
+		        .build();
+		List<Order> orders = orderService.getOrders(orderSearchCriteria);
+		assertThat(orders.stream().map(Order::getOrderId).collect(Collectors.toList()),
+		    contains(5, 444, 44, 4, 3, 222, 22, 9, 2, 6, 7));
+	}
+
+	/**
+	 * @see OrderService#getOrders(OrderSearchCriteria)
+	 */
+	@Test
+	public void getOrders_shouldReturnOrdersScheduledForTodayByDateActivatedWithRoutineOrders() {
+		String endOfToday = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(OpenmrsUtil.getLastMomentOfDay(new Date()));
+		Context.getAdministrationService().executeSQL(
+		    "update orders set urgency = 'ON_SCHEDULED_DATE', scheduled_date = '" + endOfToday + "' where order_id = 5",
+		    false);
+		OrderSearchCriteria orderSearchCriteria = new OrderSearchCriteriaBuilder().setPatient(patientService.getPatient(2))
+		        .build();
+		List<Order> orders = orderService.getOrders(orderSearchCriteria);
+		assertThat(orders.stream().map(Order::getOrderId).collect(Collectors.toList()),
+		    contains(7, 6, 5, 444, 44, 4, 3, 222, 22, 9, 2));
 	}
 
 
