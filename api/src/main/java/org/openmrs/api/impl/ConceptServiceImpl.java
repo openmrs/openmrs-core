@@ -146,11 +146,15 @@ public class ConceptServiceImpl extends BaseOpenmrsService implements ConceptSer
 				// ignore newly added names
 				if (conceptName.getConceptNameId() != null) {
 					boolean nameChangedInSession = dao.isConceptNameNameDirty(conceptName);
+					// Capture the caller's value before hasNameChanged() refreshes the name from the database.
+					String editedName = conceptName.getName();
 					ConceptName clone = cloneConceptName(conceptName);
 					clone.setConceptNameId(null);
 					uuidClonedConceptNameMap.put(conceptName.getUuid(), clone);
 					boolean nameChangedComparedToDatabase = hasNameChanged(conceptName);
-					String savedName = conceptName.getName();
+					// Keep a deliberate edit made in this session; otherwise use the value refreshed from
+					// the database so an out-of-band (e.g. SQL) fix is not overwritten by the cached value.
+					String savedName = nameChangedInSession ? editedName : conceptName.getName();
 
 					if (nameChangedInSession && nameChangedComparedToDatabase) {
 						if (changedConceptNames == null) {
