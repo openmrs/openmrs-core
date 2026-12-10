@@ -1242,6 +1242,22 @@ public class ProgramWorkflowServiceTest extends BaseContextSensitiveTest {
 		assertEquals(conceptStateConversion, dao.getAllConceptStateConversions().get(0));
 	}
 
+	/**
+	 * @see ProgramWorkflowService#getConceptStateConversion(ProgramWorkflow, Concept)
+	 */
+	@Test
+	public void getConceptStateConversionByWorkflowAndTrigger_shouldFailIfUserHasNoGetProgramsPrivilege() {
+		// a valid workflow and trigger so the missing privilege is the only possible reason for failure
+		ProgramWorkflow programWorkflow = pws.getProgram(1).getWorkflow(2);
+		Concept trigger = dao.getAllConceptStateConversions().get(0).getConcept();
+
+		// log out so the context no longer holds the Get Programs privilege
+		Context.logout();
+
+		assertThrows(AccessDeniedException.class,
+		    () -> Context.getProgramWorkflowService().getConceptStateConversion(programWorkflow, trigger));
+	}
+
 	@Test
 	public void getProgram_shouldGetProgramByName() {
 		Program program = pws.getAllPrograms().get(0);

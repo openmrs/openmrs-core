@@ -538,7 +538,10 @@ public interface ProgramWorkflowService extends OpenmrsService {
 	 * @return ConceptStateConversion that matches the passed <code>ProgramWorkflow</code> and
 	 *         <code>Concept</code>
 	 * @throws APIException
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
+	@PreAuthorize("hasAuthority('" + PrivilegeConstants.GET_PROGRAMS + "')")
 	public ConceptStateConversion getConceptStateConversion(ProgramWorkflow workflow, Concept trigger) throws APIException;
 
 	/**
