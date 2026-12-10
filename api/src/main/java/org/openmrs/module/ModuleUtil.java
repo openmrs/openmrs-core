@@ -20,6 +20,9 @@ import java.net.MalformedURLException;
 import java.net.URL;
 import java.net.URLConnection;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -29,6 +32,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Properties;
 import java.util.Set;
+import java.util.UUID;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.regex.Matcher;
@@ -639,8 +643,23 @@ public class ModuleUtil {
 			throw new UnsupportedOperationException("Attempted to write file '" + name + "' rejected as it attempts to write outside the chosen directory. This may be the result of a zip-slip style attack.");
 		}
 		
-		try (FileOutputStream outStream = new FileOutputStream(file)) {
-			OpenmrsUtil.copyFile(input, outStream);
+		// Write to a temporary file next to the target and move it into place once it is complete. Callers such as
+		// OpenmrsClassLoader.expandURL treat an existing file as already expanded, so the target must never exist
+		// while it is only partly written: a concurrent request for the same resource would be served a truncated file.
+		File tempFile = new File(file.getParentFile(), "." + file.getName() + "." + UUID.randomUUID() + ".tmp");
+		try {
+			try (FileOutputStream outStream = new FileOutputStream(tempFile)) {
+				OpenmrsUtil.copyFile(input, outStream);
+			}
+			try {
+				Files.move(tempFile.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE);
+			}
+			catch (AtomicMoveNotSupportedException e) {
+				Files.move(tempFile.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING);
+			}
+		}
+		finally {
+			Files.deleteIfExists(tempFile.toPath());
 		}
 	}
 	
