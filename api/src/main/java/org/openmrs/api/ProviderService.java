@@ -344,7 +344,10 @@ public interface ProviderService extends OpenmrsService {
 	 *
 	 * @param providerAttributeType the provider attribute type to be saved
 	 * @return the saved provider attribute type
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
+	@PreAuthorize("hasPermission(#providerAttributeType, '" + PrivilegeConstants.MANAGE_PROVIDER_ATTRIBUTE_TYPES + "')")
 	public ProviderAttributeType saveProviderAttributeType(ProviderAttributeType providerAttributeType);
 
 	/**
@@ -355,7 +358,10 @@ public interface ProviderService extends OpenmrsService {
 	 * @param providerAttributeType the provider attribute type to be retired
 	 * @param reason for retiring the provider attribute type
 	 * @return the retired provider attribute type
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
+	@PreAuthorize("hasPermission(#providerAttributeType, '" + PrivilegeConstants.MANAGE_PROVIDER_ATTRIBUTE_TYPES + "')")
 	public ProviderAttributeType retireProviderAttributeType(ProviderAttributeType providerAttributeType, String reason);
 
 	/**
@@ -365,7 +371,10 @@ public interface ProviderService extends OpenmrsService {
 	 *
 	 * @param providerAttributeType the provider type attribute to unretire
 	 * @return the unretire provider attribute type
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
+	@PreAuthorize("hasPermission(#providerAttributeType, '" + PrivilegeConstants.MANAGE_PROVIDER_ATTRIBUTE_TYPES + "')")
 	public ProviderAttributeType unretireProviderAttributeType(ProviderAttributeType providerAttributeType);
 
 	/**
@@ -374,7 +383,10 @@ public interface ProviderService extends OpenmrsService {
 	 * <strong>Should</strong> delete a provider attribute type
 	 *
 	 * @param providerAttributeType provider attribute type to be deleted
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
+	@PreAuthorize("hasPermission(#providerAttributeType, '" + PrivilegeConstants.PURGE_PROVIDER_ATTRIBUTE_TYPES + "')")
 	public void purgeProviderAttributeType(ProviderAttributeType providerAttributeType);
 
 	/**

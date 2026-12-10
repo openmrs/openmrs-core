@@ -28,10 +28,13 @@ import org.openmrs.Provider;
 import org.openmrs.ProviderAttribute;
 import org.openmrs.ProviderAttributeType;
 import org.openmrs.ProviderRole;
+import org.openmrs.User;
 import org.openmrs.api.context.Context;
 import org.openmrs.customdatatype.datatype.FreeTextDatatype;
 import org.openmrs.test.jupiter.BaseContextSensitiveTest;
 import org.openmrs.util.OpenmrsConstants;
+import org.openmrs.util.PrivilegeConstants;
+import org.springframework.security.access.AccessDeniedException;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.equalTo;
@@ -683,5 +686,142 @@ public class ProviderServiceTest extends BaseContextSensitiveTest {
 		assertNull(unretiredProviderRole.getRetiredBy());
 		assertNull(unretiredProviderRole.getRetireReason());
 		assertThat(fetchedUnretiredRoles.size(), equalTo(unretiredRoles.size() + 1));
+	}
+
+	/**
+	 * @see ProviderService#saveProviderAttributeType(ProviderAttributeType)
+	 */
+	@Test
+	public void saveProviderAttributeType_shouldFailIfUserHasNoManageProviderAttributeTypesPrivilege() {
+		ProviderAttributeType providerAttributeType = new ProviderAttributeType();
+		providerAttributeType.setName("new");
+		providerAttributeType.setDatatypeClassname(FreeTextDatatype.class.getName());
+
+		assertThrows(AccessDeniedException.class,
+		    () -> runAsUserWithPrivileges(() -> service.saveProviderAttributeType(providerAttributeType),
+		        PrivilegeConstants.GET_PROVIDER_ATTRIBUTE_TYPES));
+	}
+
+	/**
+	 * @see ProviderService#saveProviderAttributeType(ProviderAttributeType)
+	 */
+	@Test
+	public void saveProviderAttributeType_shouldSaveIfUserHasManageProviderAttributeTypesPrivilege() {
+		int size = service.getAllProviderAttributeTypes().size();
+		ProviderAttributeType providerAttributeType = new ProviderAttributeType();
+		providerAttributeType.setName("new");
+		providerAttributeType.setDatatypeClassname(FreeTextDatatype.class.getName());
+
+		runAsUserWithPrivileges(() -> service.saveProviderAttributeType(providerAttributeType),
+		    PrivilegeConstants.MANAGE_PROVIDER_ATTRIBUTE_TYPES, PrivilegeConstants.GET_PROVIDER_ATTRIBUTE_TYPES);
+
+		assertNotNull(providerAttributeType.getId());
+		assertEquals(size + 1, service.getAllProviderAttributeTypes().size());
+	}
+
+	/**
+	 * @see ProviderService#retireProviderAttributeType(ProviderAttributeType, String)
+	 */
+	@Test
+	public void retireProviderAttributeType_shouldFailIfUserHasNoManageProviderAttributeTypesPrivilege() {
+		ProviderAttributeType providerAttributeType = service.getProviderAttributeType(1);
+
+		assertThrows(AccessDeniedException.class,
+		    () -> runAsUserWithPrivileges(() -> service.retireProviderAttributeType(providerAttributeType, "retire reason"),
+		        PrivilegeConstants.GET_PROVIDER_ATTRIBUTE_TYPES));
+		assertFalse(service.getProviderAttributeType(1).getRetired());
+	}
+
+	/**
+	 * @see ProviderService#retireProviderAttributeType(ProviderAttributeType, String)
+	 */
+	@Test
+	public void retireProviderAttributeType_shouldRetireIfUserHasManageProviderAttributeTypesPrivilege() {
+		ProviderAttributeType providerAttributeType = service.getProviderAttributeType(1);
+		User user = Context.getUserService().getUserByUsername("butch");
+
+		runAsUserWithPrivileges(() -> service.retireProviderAttributeType(providerAttributeType, "retire reason"),
+		    PrivilegeConstants.MANAGE_PROVIDER_ATTRIBUTE_TYPES, PrivilegeConstants.GET_PROVIDER_ATTRIBUTE_TYPES);
+
+		assertTrue(providerAttributeType.getRetired());
+		assertEquals("retire reason", providerAttributeType.getRetireReason());
+		assertEquals(user, providerAttributeType.getRetiredBy());
+		assertNotNull(providerAttributeType.getDateRetired());
+	}
+
+	/**
+	 * @see ProviderService#unretireProviderAttributeType(ProviderAttributeType)
+	 */
+	@Test
+	public void unretireProviderAttributeType_shouldFailIfUserHasNoManageProviderAttributeTypesPrivilege() {
+		ProviderAttributeType providerAttributeType = service.getProviderAttributeType(2);
+
+		assertThrows(AccessDeniedException.class,
+		    () -> runAsUserWithPrivileges(() -> service.unretireProviderAttributeType(providerAttributeType),
+		        PrivilegeConstants.GET_PROVIDER_ATTRIBUTE_TYPES));
+		assertTrue(service.getProviderAttributeType(2).getRetired());
+	}
+
+	/**
+	 * @see ProviderService#unretireProviderAttributeType(ProviderAttributeType)
+	 */
+	@Test
+	public void unretireProviderAttributeType_shouldUnretireIfUserHasManageProviderAttributeTypesPrivilege() {
+		ProviderAttributeType providerAttributeType = service.getProviderAttributeType(2);
+
+		runAsUserWithPrivileges(() -> service.unretireProviderAttributeType(providerAttributeType),
+		    PrivilegeConstants.MANAGE_PROVIDER_ATTRIBUTE_TYPES, PrivilegeConstants.GET_PROVIDER_ATTRIBUTE_TYPES);
+
+		assertFalse(providerAttributeType.getRetired());
+		assertNull(providerAttributeType.getRetireReason());
+	}
+
+	/**
+	 * @see ProviderService#purgeProviderAttributeType(ProviderAttributeType)
+	 */
+	@Test
+	public void purgeProviderAttributeType_shouldFailIfUserHasNoPurgeProviderAttributeTypesPrivilege() {
+		int size = service.getAllProviderAttributeTypes().size();
+		ProviderAttributeType providerAttributeType = service.getProviderAttributeType(2);
+
+		assertThrows(AccessDeniedException.class,
+		    () -> runAsUserWithPrivileges(() -> service.purgeProviderAttributeType(providerAttributeType),
+		        PrivilegeConstants.MANAGE_PROVIDER_ATTRIBUTE_TYPES, PrivilegeConstants.GET_PROVIDER_ATTRIBUTE_TYPES));
+		assertEquals(size, service.getAllProviderAttributeTypes().size());
+	}
+
+	/**
+	 * @see ProviderService#purgeProviderAttributeType(ProviderAttributeType)
+	 */
+	@Test
+	public void purgeProviderAttributeType_shouldPurgeIfUserHasPurgeProviderAttributeTypesPrivilege() {
+		int size = service.getAllProviderAttributeTypes().size();
+		ProviderAttributeType providerAttributeType = service.getProviderAttributeType(2);
+
+		runAsUserWithPrivileges(() -> service.purgeProviderAttributeType(providerAttributeType),
+		    PrivilegeConstants.PURGE_PROVIDER_ATTRIBUTE_TYPES);
+
+		assertEquals(size - 1, service.getAllProviderAttributeTypes().size());
+	}
+
+	/**
+	 * Runs the action as a non-superuser who holds only the given privileges, then restores the
+	 * superuser for the rest of the test.
+	 */
+	private void runAsUserWithPrivileges(Runnable action, String... privileges) {
+		User user = Context.getUserService().getUserByUsername("butch");
+		assertNotNull(user);
+		Context.becomeUser(user.getSystemId());
+		for (String privilege : privileges) {
+			Context.addProxyPrivilege(privilege);
+		}
+		try {
+			action.run();
+		} finally {
+			for (String privilege : privileges) {
+				Context.removeProxyPrivilege(privilege);
+			}
+			authenticate();
+		}
 	}
 }

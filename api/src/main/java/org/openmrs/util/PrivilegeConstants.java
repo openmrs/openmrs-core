@@ -530,6 +530,17 @@ public class PrivilegeConstants {
 
 	public static final String PURGE_LOCATION_ATTRIBUTE_TYPES = "Purge Location Attribute Types";
 
+	/**
+	 * @since 3.0.0
+	 */
+	@AddOnStartup(description = "Able to add/edit/retire provider attribute types")
+	public static final String MANAGE_PROVIDER_ATTRIBUTE_TYPES = "Manage Provider Attribute Types";
+
+	/**
+	 * @since 3.0.0
+	 */
+	public static final String PURGE_PROVIDER_ATTRIBUTE_TYPES = "Purge Provider Attribute Types";
+
 	@AddOnStartup(description = "Able to edit Provider")
 	public static final String MANAGE_PROVIDERS = "Manage Providers";
 
