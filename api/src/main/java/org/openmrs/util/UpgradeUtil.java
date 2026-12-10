@@ -135,13 +135,19 @@ public class UpgradeUtil {
 
 	public static Integer getOrderFrequencyIdForConceptId(Connection connection, Integer conceptIdForFrequency)
 	        throws SQLException {
-		PreparedStatement orderFrequencyIdQuery = connection
-		        .prepareStatement("select order_frequency_id from order_frequency where concept_id = ?");
-		orderFrequencyIdQuery.setInt(1, conceptIdForFrequency);
-		ResultSet orderFrequencyIdResultSet = orderFrequencyIdQuery.executeQuery();
-		if (!orderFrequencyIdResultSet.next()) {
-			return null;
+
+		try (PreparedStatement query = connection
+		        .prepareStatement("select order_frequency_id from order_frequency where concept_id = ?")) {
+
+			query.setInt(1, conceptIdForFrequency);
+
+			try (ResultSet resultSet = query.executeQuery()) {
+				if (resultSet.next()) {
+					return resultSet.getInt("order_frequency_id");
+				}
+			}
 		}
-		return orderFrequencyIdResultSet.getInt("order_frequency_id");
+
+		return null;
 	}
 }
