@@ -805,6 +805,138 @@ public class ProviderServiceTest extends BaseContextSensitiveTest {
 	}
 
 	/**
+	 * @see ProviderService#getAllProviderAttributeTypes()
+	 */
+	@Test
+	public void getAllProviderAttributeTypes_shouldFailIfUserHasNoGetProviderAttributeTypesPrivilege() {
+		// log out so the context no longer holds the Get Provider Attribute Types privilege
+		Context.logout();
+
+		assertThrows(AccessDeniedException.class, () -> service.getAllProviderAttributeTypes());
+	}
+
+	/**
+	 * @see ProviderService#getProviderAttributeType(Integer)
+	 */
+	@Test
+	public void getProviderAttributeType_shouldFailIfUserHasNoGetProviderAttributeTypesPrivilege() {
+		// a valid id so the missing privilege is the only possible reason for failure
+		Integer providerAttributeTypeId = 1;
+
+		// log out so the context no longer holds the Get Provider Attribute Types privilege
+		Context.logout();
+
+		assertThrows(AccessDeniedException.class, () -> service.getProviderAttributeType(providerAttributeTypeId));
+	}
+
+	/**
+	 * @see ProviderService#getProviderAttributeTypeByUuid(String)
+	 */
+	@Test
+	public void getProviderAttributeTypeByUuid_shouldFailIfUserHasNoGetProviderAttributeTypesPrivilege() {
+		// a valid uuid so the missing privilege is the only possible reason for failure
+		String uuid = "9516cc50-6f9f-11e0-8414-001e378eb67e";
+
+		// log out so the context no longer holds the Get Provider Attribute Types privilege
+		Context.logout();
+
+		assertThrows(AccessDeniedException.class, () -> service.getProviderAttributeTypeByUuid(uuid));
+	}
+
+	/**
+	 * @see ProviderService#getProviderAttribute(Integer)
+	 */
+	@Test
+	public void getProviderAttribute_shouldFailIfUserHasNoGetProvidersPrivilege() {
+		// a valid id so the missing privilege is the only possible reason for failure
+		Integer providerAttributeId = 321;
+
+		// log out so the context no longer holds the Get Providers privilege
+		Context.logout();
+
+		assertThrows(AccessDeniedException.class, () -> service.getProviderAttribute(providerAttributeId));
+	}
+
+	/**
+	 * @see ProviderService#getProviderAttributeByUuid(String)
+	 */
+	@Test
+	public void getProviderAttributeByUuid_shouldFailIfUserHasNoGetProvidersPrivilege() {
+		// a valid uuid so the missing privilege is the only possible reason for failure
+		String uuid = "823382cd-5faa-4b57-8b34-fed33b9c8c65";
+
+		// log out so the context no longer holds the Get Providers privilege
+		Context.logout();
+
+		assertThrows(AccessDeniedException.class, () -> service.getProviderAttributeByUuid(uuid));
+	}
+
+	/**
+	 * @see ProviderService#getAllProviderAttributeTypes(boolean)
+	 */
+	@Test
+	public void getAllProviderAttributeTypesIncludingRetired_shouldFailIfUserHasNoGetProviderAttributeTypesPrivilege() {
+		// log out so the context no longer holds the Get Provider Attribute Types privilege
+		Context.logout();
+
+		assertThrows(AccessDeniedException.class, () -> service.getAllProviderAttributeTypes(true));
+	}
+
+	/**
+	 * @see ProviderService#getAllProviderAttributeTypes(boolean)
+	 */
+	@Test
+	public void getAllProviderAttributeTypes_shouldReturnTypesIfUserHasGetProviderAttributeTypesPrivilege() {
+		int size = service.getAllProviderAttributeTypes(true).size();
+		List<ProviderAttributeType> types = new ArrayList<>();
+
+		runAsUserWithPrivileges(() -> types.addAll(service.getAllProviderAttributeTypes(true)),
+		    PrivilegeConstants.GET_PROVIDER_ATTRIBUTE_TYPES);
+
+		assertEquals(size, types.size());
+	}
+
+	/**
+	 * ProviderValidator reads all provider attribute types to validate a provider's attributes, so
+	 * saving a provider needs Get Provider Attribute Types, as saving a location needs Get Location
+	 * Attribute Types.
+	 *
+	 * @see ProviderService#saveProvider(Provider)
+	 */
+	@Test
+	public void saveProvider_shouldSaveAProviderWithAttributesIfUserHasManageProvidersAndGetProviderAttributeTypes() {
+		Provider provider = newProviderWithAttribute();
+
+		runAsUserWithPrivileges(() -> service.saveProvider(provider), PrivilegeConstants.MANAGE_PROVIDERS,
+		    PrivilegeConstants.GET_PROVIDERS, PrivilegeConstants.GET_PROVIDER_ATTRIBUTE_TYPES);
+
+		assertNotNull(provider.getId());
+		assertEquals("Boston", service.getProvider(provider.getId()).getActiveAttributes().iterator().next().getValue());
+	}
+
+	/**
+	 * @see ProviderService#saveProvider(Provider)
+	 */
+	@Test
+	public void saveProvider_shouldFailIfUserHasNoGetProviderAttributeTypesPrivilege() {
+		Provider provider = newProviderWithAttribute();
+
+		assertThrows(AccessDeniedException.class, () -> runAsUserWithPrivileges(() -> service.saveProvider(provider),
+		    PrivilegeConstants.MANAGE_PROVIDERS, PrivilegeConstants.GET_PROVIDERS));
+	}
+
+	private Provider newProviderWithAttribute() {
+		ProviderAttribute attribute = new ProviderAttribute();
+		attribute.setAttributeType(service.getProviderAttributeType(3));
+		attribute.setValue("Boston");
+		Provider provider = new Provider();
+		provider.setPerson(Context.getPersonService().getPerson(999));
+		provider.setIdentifier("unique-with-attribute");
+		provider.addAttribute(attribute);
+		return provider;
+	}
+
+	/**
 	 * Runs the action as a non-superuser who holds only the given privileges, then restores the
 	 * superuser for the rest of the test.
 	 */
