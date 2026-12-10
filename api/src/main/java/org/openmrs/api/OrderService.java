@@ -1166,7 +1166,10 @@ public interface OrderService extends OpenmrsService {
 	 * @return the {@link OrderGroupAttributeType} with the given uuid
 	 * @should return the order group attribute type with the given uuid
 	 * @should return null if no order group attribute type exists with the given uuid
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
+	@PreAuthorize("hasPermission(#uuid, 'OrderGroupAttributeType', '" + PrivilegeConstants.GET_ORDERS + "')")
 	OrderGroupAttributeType getOrderGroupAttributeTypeByUuid(String uuid) throws APIException;
 
 	/**
@@ -1284,7 +1287,10 @@ public interface OrderService extends OpenmrsService {
 	 * @since 2.5.0
 	 * @should return the order attribute type with the given uuid
 	 * @should return null if no order attribute type exists with the given uuid
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
+	@PreAuthorize("hasPermission(#uuid, 'OrderAttributeType', '" + PrivilegeConstants.GET_ORDERS + "')")
 	OrderAttributeType getOrderAttributeTypeByUuid(String uuid) throws APIException;
 
 	/**

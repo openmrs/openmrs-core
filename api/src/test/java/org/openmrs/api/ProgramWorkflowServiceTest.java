@@ -448,6 +448,21 @@ public class ProgramWorkflowServiceTest extends BaseContextSensitiveTest {
 	 * @see ProgramWorkflowService#getConceptStateConversionByUuid(String)
 	 */
 	@Test
+	public void getConceptStateConversionByUuid_shouldFailIfUserHasNoGetProgramsPrivilege() {
+		// a valid uuid so the missing privilege is the only possible reason for failure
+		String uuid = "6c72b064-506d-11de-80cb-001e378eb67e";
+
+		// log out so the context no longer holds the Get Programs privilege
+		Context.logout();
+
+		assertThrows(AccessDeniedException.class,
+		    () -> Context.getProgramWorkflowService().getConceptStateConversionByUuid(uuid));
+	}
+
+	/**
+	 * @see ProgramWorkflowService#getConceptStateConversionByUuid(String)
+	 */
+	@Test
 	public void getConceptStateConversionByUuid_shouldReturnNullIfNoObjectFoundWithGivenUuid() {
 		assertNull(Context.getProgramWorkflowService().getConceptStateConversionByUuid("some invalid uuid"));
 	}
@@ -530,6 +545,20 @@ public class ProgramWorkflowServiceTest extends BaseContextSensitiveTest {
 	 * @see ProgramWorkflowService#getProgramByUuid(String)
 	 */
 	@Test
+	public void getProgramByUuid_shouldFailIfUserHasNoGetProgramsPrivilege() {
+		// a valid uuid so the missing privilege is the only possible reason for failure
+		String uuid = "eae98b4c-e195-403b-b34a-82d94103b2c0";
+
+		// log out so the context no longer holds the Get Programs privilege
+		Context.logout();
+
+		assertThrows(AccessDeniedException.class, () -> Context.getProgramWorkflowService().getProgramByUuid(uuid));
+	}
+
+	/**
+	 * @see ProgramWorkflowService#getProgramByUuid(String)
+	 */
+	@Test
 	public void getProgramByUuid_shouldReturnNullIfNoObjectFoundWithGivenUuid() {
 		assertNull(Context.getProgramWorkflowService().getProgramByUuid("some invalid uuid"));
 	}
@@ -543,6 +572,20 @@ public class ProgramWorkflowServiceTest extends BaseContextSensitiveTest {
 
 		assertNotNull(state, "ProgramWorkflowState not found");
 		assertThat(state.getId(), is(EXISTING_WORKFLOW_STATE_ID));
+	}
+
+	/**
+	 * @see ProgramWorkflowService#getState(Integer)
+	 */
+	@Test
+	public void getState_shouldFailIfUserHasNoGetProgramsPrivilege() {
+		// a valid id so the missing privilege is the only possible reason for failure
+		Integer stateId = 1;
+
+		// log out so the context no longer holds the Get Programs privilege
+		Context.logout();
+
+		assertThrows(AccessDeniedException.class, () -> Context.getProgramWorkflowService().getState(stateId));
 	}
 
 	@Test
@@ -565,6 +608,20 @@ public class ProgramWorkflowServiceTest extends BaseContextSensitiveTest {
 	 * @see ProgramWorkflowService#getStateByUuid(String)
 	 */
 	@Test
+	public void getStateByUuid_shouldFailIfUserHasNoGetProgramsPrivilege() {
+		// a valid uuid so the missing privilege is the only possible reason for failure
+		String uuid = "92584cdc-6a20-4c84-a659-e035e45d36b0";
+
+		// log out so the context no longer holds the Get Programs privilege
+		Context.logout();
+
+		assertThrows(AccessDeniedException.class, () -> Context.getProgramWorkflowService().getStateByUuid(uuid));
+	}
+
+	/**
+	 * @see ProgramWorkflowService#getStateByUuid(String)
+	 */
+	@Test
 	public void getStateByUuid_shouldReturnNullIfNoObjectFoundWithGivenUuid() {
 		assertNull(Context.getProgramWorkflowService().getStateByUuid("some invalid uuid"));
 	}
@@ -578,6 +635,20 @@ public class ProgramWorkflowServiceTest extends BaseContextSensitiveTest {
 
 		assertNotNull(workflow, "ProgramWorkflow not found");
 		assertThat(workflow.getId(), is(EXISTING_WORKFLOW_ID));
+	}
+
+	/**
+	 * @see ProgramWorkflowService#getWorkflow(Integer)
+	 */
+	@Test
+	public void getWorkflow_shouldFailIfUserHasNoGetProgramsPrivilege() {
+		// a valid id so the missing privilege is the only possible reason for failure
+		Integer workflowId = 1;
+
+		// log out so the context no longer holds the Get Programs privilege
+		Context.logout();
+
+		assertThrows(AccessDeniedException.class, () -> Context.getProgramWorkflowService().getWorkflow(workflowId));
 	}
 
 	@Test
@@ -594,6 +665,20 @@ public class ProgramWorkflowServiceTest extends BaseContextSensitiveTest {
 		String uuid = "84f0effa-dd73-46cb-b931-7cd6be6c5f81";
 		ProgramWorkflow programWorkflow = Context.getProgramWorkflowService().getWorkflowByUuid(uuid);
 		assertEquals(1, (int) programWorkflow.getProgramWorkflowId());
+	}
+
+	/**
+	 * @see ProgramWorkflowService#getWorkflowByUuid(String)
+	 */
+	@Test
+	public void getWorkflowByUuid_shouldFailIfUserHasNoGetProgramsPrivilege() {
+		// a valid uuid so the missing privilege is the only possible reason for failure
+		String uuid = "84f0effa-dd73-46cb-b931-7cd6be6c5f81";
+
+		// log out so the context no longer holds the Get Programs privilege
+		Context.logout();
+
+		assertThrows(AccessDeniedException.class, () -> Context.getProgramWorkflowService().getWorkflowByUuid(uuid));
 	}
 
 	/**

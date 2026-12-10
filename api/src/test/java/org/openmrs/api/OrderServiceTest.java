@@ -80,6 +80,7 @@ import org.openmrs.util.OpenmrsConstants;
 import org.openmrs.util.OpenmrsUtil;
 import org.openmrs.util.PrivilegeConstants;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.access.AccessDeniedException;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.contains;
@@ -4230,6 +4231,20 @@ public class OrderServiceTest extends BaseContextSensitiveTest {
 		assertEquals("Bacteriology", orderGroupAttributeType.getName());
 	}
 
+	/**
+	 * @see OrderService#getOrderGroupAttributeTypeByUuid(String)
+	 */
+	@Test
+	public void getOrderGroupAttributeTypeByUuid_shouldFailIfUserHasNoGetOrdersPrivilege() {
+		// a valid uuid so the missing privilege is the only possible reason for failure
+		String uuid = "9cf1bce0-d18e-11ea-87d0-0242ac130003";
+
+		// log out so the context no longer holds the Get Orders privilege
+		Context.logout();
+
+		assertThrows(AccessDeniedException.class, () -> Context.getOrderService().getOrderGroupAttributeTypeByUuid(uuid));
+	}
+
 	@Test
 	public void saveOrderGroupAttributeType_shouldSaveOrderGroupAttributeTypeGivenOrderGroupAttributeType()
 	        throws ParseException {
@@ -4432,6 +4447,20 @@ public class OrderServiceTest extends BaseContextSensitiveTest {
 	@Test
 	public void getOrderAttributeTypeByUuid_shouldReturnOrderAttributeTypeUsingProvidedUuid() {
 		assertEquals("Referral", orderService.getOrderAttributeTypeByUuid("9758d106-79b0-4f45-8d8c-ae8b3f25d72a").getName());
+	}
+
+	/**
+	 * @see OrderService#getOrderAttributeTypeByUuid(String)
+	 */
+	@Test
+	public void getOrderAttributeTypeByUuid_shouldFailIfUserHasNoGetOrdersPrivilege() {
+		// a valid uuid so the missing privilege is the only possible reason for failure
+		String uuid = "9758d106-79b0-4f45-8d8c-ae8b3f25d72a";
+
+		// log out so the context no longer holds the Get Orders privilege
+		Context.logout();
+
+		assertThrows(AccessDeniedException.class, () -> Context.getOrderService().getOrderAttributeTypeByUuid(uuid));
 	}
 
 	@Test
