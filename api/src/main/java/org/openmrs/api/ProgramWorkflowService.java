@@ -542,6 +542,7 @@ public interface ProgramWorkflowService extends OpenmrsService {
 	 *             permission
 	 */
 	@PreAuthorize("hasAuthority('" + PrivilegeConstants.GET_PROGRAMS + "')")
+	@PostAuthorize("hasPermission(returnObject, '" + PrivilegeConstants.GET_PROGRAMS + "')")
 	public ConceptStateConversion getConceptStateConversion(ProgramWorkflow workflow, Concept trigger) throws APIException;
 
 	/**

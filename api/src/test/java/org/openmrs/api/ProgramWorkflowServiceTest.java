@@ -9,6 +9,7 @@
  */
 package org.openmrs.api;
 
+import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -37,10 +38,14 @@ import org.openmrs.User;
 import org.openmrs.api.context.Context;
 import org.openmrs.api.db.ProgramWorkflowDAO;
 import org.openmrs.api.impl.ProgramWorkflowServiceImpl;
+import org.openmrs.security.AuthorizationRules;
+import org.openmrs.security.DomainObjectAuthorizationRule;
+import org.openmrs.security.OpenmrsPermissionEvaluator;
 import org.openmrs.test.TestUtil;
 import org.openmrs.test.jupiter.BaseContextSensitiveTest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.Authentication;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.empty;
@@ -70,6 +75,9 @@ public class ProgramWorkflowServiceTest extends BaseContextSensitiveTest {
 
 	@Autowired
 	protected ProgramWorkflowDAO dao = null;
+
+	@Autowired
+	private OpenmrsPermissionEvaluator permissionEvaluator;
 
 	private ProgramWorkflowServiceImpl pwsi = null;
 
@@ -1256,6 +1264,47 @@ public class ProgramWorkflowServiceTest extends BaseContextSensitiveTest {
 
 		assertThrows(AccessDeniedException.class,
 		    () -> Context.getProgramWorkflowService().getConceptStateConversion(programWorkflow, trigger));
+	}
+
+	/**
+	 * @see ProgramWorkflowService#getConceptStateConversion(ProgramWorkflow, Concept)
+	 */
+	@Test
+	public void getConceptStateConversionByWorkflowAndTrigger_shouldFailIfARegisteredRuleDeniesTheConversion() {
+		ProgramWorkflow programWorkflow = pws.getProgram(1).getWorkflow(2);
+		Concept trigger = dao.getAllConceptStateConversions().get(0).getConcept();
+		assertNotNull(pws.getConceptStateConversion(programWorkflow, trigger),
+		    "the premise: the conversion is found undenied");
+
+		DomainObjectAuthorizationRule denyConversions = new DenyingConceptStateConversionRule();
+		AuthorizationRules.register(permissionEvaluator, denyConversions);
+		try {
+			assertThrows(AccessDeniedException.class, () -> pws.getConceptStateConversion(programWorkflow, trigger));
+		} finally {
+			AuthorizationRules.unregister(permissionEvaluator, denyConversions);
+		}
+	}
+
+	/**
+	 * Denies every concept state conversion, authorizing every other target.
+	 */
+	private static class DenyingConceptStateConversionRule implements DomainObjectAuthorizationRule {
+
+		@Override
+		public Class<?> getTargetType() {
+			return ConceptStateConversion.class;
+		}
+
+		@Override
+		public boolean isAuthorized(Authentication authentication, Object targetDomainObject, Object permission) {
+			return !(targetDomainObject instanceof ConceptStateConversion);
+		}
+
+		@Override
+		public boolean isAuthorized(Authentication authentication, Serializable targetId, Class<?> targetType,
+		        Object permission) {
+			return false;
+		}
 	}
 
 	@Test
