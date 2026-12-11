@@ -500,6 +500,22 @@ public class UserServiceTest extends BaseContextSensitiveTest {
 	}
 
 	/**
+	 * @see UserService#changePassword(User,String)
+	 */
+	@Test
+	public void changePassword_shouldClearTheLoginBackoff() {
+		User user = userService.getUser(502);
+		Context.getUserService().saveSecurityState(user,
+		    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_BACKOFF_TIMESTAMP,
+		    String.valueOf(System.currentTimeMillis() + 60000));
+		
+		userService.changePassword(user, "Tester12");
+		
+		assertNull(Context.getUserService().getSecurityState(user,
+		    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_BACKOFF_TIMESTAMP));
+	}
+	
+	/**
 	 * @see UserService#unlockUser(User)
 	 */
 	@Test
@@ -526,6 +542,22 @@ public class UserServiceTest extends BaseContextSensitiveTest {
 		assertNull(Context.getUserService().getSecurityState(user, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS));
 	}
 
+	/**
+	 * @see UserService#unlockUser(User)
+	 */
+	@Test
+	public void unlockUser_shouldClearTheLoginBackoff() {
+		User user = userService.getUser(502);
+		Context.getUserService().saveSecurityState(user,
+		    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_BACKOFF_TIMESTAMP,
+		    String.valueOf(System.currentTimeMillis() + 60000));
+		
+		userService.unlockUser(user);
+		
+		assertNull(Context.getUserService().getSecurityState(user,
+		    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_BACKOFF_TIMESTAMP));
+	}
+	
 	/**
 	 * @see UserService#unlockUser(User)
 	 */

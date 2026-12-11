@@ -138,6 +138,7 @@ public class ContextDAOConcurrentLockoutIT extends BaseContextSensitiveNonTransa
 		Context.addProxyPrivilege(PrivilegeConstants.MANAGE_USER_SECURITY_STATE);
 		Context.getAdministrationService().setGlobalProperty(OpenmrsConstants.GP_ALLOWED_FAILED_LOGINS_BEFORE_LOCKOUT,
 		    String.valueOf(ALLOWED_FAILED_LOGINS));
+		Context.getAdministrationService().setGlobalProperty(OpenmrsConstants.GP_MAX_FAILED_LOGIN_BACKOFF_TIME, "0");
 		Context.clearSession();
 	}
 
@@ -238,6 +239,40 @@ public class ContextDAOConcurrentLockoutIT extends BaseContextSensitiveNonTransa
 		assertEquals("authenticated", authenticateInSeparateSession(LOCKED_USERNAME, LOCKED_USER_PASSWORD));
 	}
 
+	@Test
+	void authenticate_shouldNotCountAttemptsRefusedByTheBackoff() throws Exception {
+		Context.getAdministrationService().setGlobalProperty(
+		    OpenmrsConstants.GP_ALLOWED_FAILED_LOGINS_BEFORE_LOCKOUT, "1000");
+		int countedAttempts = 11;
+		for (int i = 0; i < countedAttempts; i++) {
+			assertFalse(authenticateInSeparateSession(LOCKED_USERNAME, WRONG_PASSWORD).contains(LOCKOUT_MESSAGE));
+		}
+		
+		Context.getAdministrationService().setGlobalProperty(OpenmrsConstants.GP_MAX_FAILED_LOGIN_BACKOFF_TIME, "600");
+		assertFalse(authenticateInSeparateSession(LOCKED_USERNAME, WRONG_PASSWORD).contains(LOCKOUT_MESSAGE));
+		countedAttempts++;
+		Context.clearSession();
+		User user = Context.getUserService().getUserByUsername(LOCKED_USERNAME);
+		String backoffTimestamp = Context.getUserService().getSecurityState(user,
+		    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_BACKOFF_TIMESTAMP);
+		assertTrue(Long.parseLong(backoffTimestamp) > System.currentTimeMillis(),
+		    "the seeded failure should have started an active back-off");
+		
+		List<String> outcomes = authenticateConcurrently(LOCKED_USERNAME, WRONG_PASSWORD, CONCURRENT_ATTEMPTS);
+		
+		assertTrue(outcomes.stream().noneMatch(m -> m.contains(LOCKOUT_MESSAGE)), outcomes.toString());
+		Context.clearSession();
+		User afterRefusals = Context.getUserService().getUserByUsername(LOCKED_USERNAME);
+		assertEquals(String.valueOf(countedAttempts), Context.getUserService().getSecurityState(afterRefusals,
+		    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS),
+		    "attempts refused by the back-off must not count towards the lockout; outcomes: " + outcomes);
+		assertEquals(backoffTimestamp, Context.getUserService().getSecurityState(afterRefusals,
+		    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_BACKOFF_TIMESTAMP),
+		    "attempts refused by the back-off must not extend it");
+		assertNull(Context.getUserService().getSecurityState(afterRefusals,
+		    OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP));
+	}
+	
 	@Test
 	void liquibase_shouldCreateIndexesOnUsersUsernameAndSystemId() throws Exception {
 		Set<String> indexedColumns = new HashSet<>();

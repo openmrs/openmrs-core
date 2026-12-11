@@ -492,6 +492,7 @@ public class HibernateUserDAO implements UserDAO {
 	private void unlock(Integer userId) {
 		userSecurityStateDao.delete(userId, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS);
 		userSecurityStateDao.delete(userId, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP);
+		userSecurityStateDao.delete(userId, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_BACKOFF_TIMESTAMP);
 	}
 
 	private long getUnlockTimeMs() {
