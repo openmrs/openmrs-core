@@ -18,12 +18,14 @@ import org.junit.jupiter.api.Test;
 import org.openmrs.CodedOrFreeText;
 import org.openmrs.Concept;
 import org.openmrs.Condition;
+import org.openmrs.ConditionClinicalStatus;
 import org.openmrs.ConditionVerificationStatus;
 import org.openmrs.Diagnosis;
 import org.openmrs.Encounter;
 import org.openmrs.Patient;
 import org.openmrs.User;
 import org.openmrs.Visit;
+import org.openmrs.api.context.Context;
 import org.openmrs.api.db.DiagnosisDAO;
 import org.openmrs.test.jupiter.BaseContextSensitiveTest;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -49,12 +51,16 @@ public class HibernateDiagnosisDAOTest extends BaseContextSensitiveTest {
 	public void shouldSaveDiagnosis() {
 		CodedOrFreeText codedOrFreeText = new CodedOrFreeText(new Concept(4), null, "non coded");
 
+		Condition condition = new Condition(codedOrFreeText, ConditionClinicalStatus.ACTIVE,
+		        ConditionVerificationStatus.CONFIRMED, null, null, null, null, new Patient(2));
+		Context.getConditionService().saveCondition(condition);
+
 		Diagnosis diagnosis = new Diagnosis();
 		diagnosis.setEncounter(new Encounter(3));
 		diagnosis.setRank(2);
 		diagnosis.setCertainty(ConditionVerificationStatus.CONFIRMED);
 		diagnosis.setPatient(new Patient(2));
-		diagnosis.setCondition(new Condition());
+		diagnosis.setCondition(condition);
 		diagnosis.setDiagnosis(codedOrFreeText);
 		diagnosis.setCreator(new User(1));
 		diagnosis.setVoided(false);

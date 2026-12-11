@@ -235,7 +235,7 @@ public class PatientServiceTest extends BaseContextSensitiveTest {
 		patient.setBirthdate(new Date());
 		patient.setBirthdateEstimated(true);
 		patient.setDeathDate(new Date());
-		patient.setCauseOfDeath(new Concept());
+		patient.setCauseOfDeath(Context.getConceptService().getConcept(3));
 		patient.setGender("male");
 		patient.setDeathdateEstimated(true);
 
@@ -269,7 +269,7 @@ public class PatientServiceTest extends BaseContextSensitiveTest {
 		patient.setBirthdate(new Date());
 		patient.setBirthdateEstimated(true);
 		patient.setDeathDate(new Date());
-		patient.setCauseOfDeath(new Concept());
+		patient.setCauseOfDeath(Context.getConceptService().getConcept(3));
 		patient.setGender("male");
 
 		List<PatientIdentifierType> patientIdTypes = patientService.getAllPatientIdentifierTypes();

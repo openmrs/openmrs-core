@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
+import jakarta.persistence.PersistenceUnitUtil;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Join;
@@ -31,8 +32,14 @@ import org.hibernate.SessionFactory;
 import org.hibernate.dialect.Dialect;
 import org.hibernate.dialect.HSQLDialect;
 import org.hibernate.dialect.PostgreSQLDialect;
+import org.hibernate.engine.spi.CascadeStyle;
+import org.hibernate.engine.spi.CascadingAction;
+import org.hibernate.engine.spi.CascadingActions;
 import org.hibernate.engine.spi.SessionFactoryImplementor;
+import org.hibernate.persister.entity.EntityPersister;
 import org.hibernate.proxy.HibernateProxy;
+import org.hibernate.type.ManyToOneType;
+import org.hibernate.type.Type;
 import org.openmrs.Location;
 import org.openmrs.LocationAttribute;
 import org.openmrs.api.db.DAOException;
@@ -63,10 +70,12 @@ public class HibernateUtil {
 	@SuppressWarnings("unchecked")
 	public static <T> T saveOrUpdate(Session session, T entity) {
 		if (session.contains(entity)) {
+			validateNonCascadedAssociations(session, entity, CascadingActions.PERSIST);
 			return entity;
 		}
 		Object id = session.getSessionFactory().getPersistenceUnitUtil().getIdentifier(entity);
 		if (id == null) {
+			validateNonCascadedAssociations(session, entity, CascadingActions.PERSIST);
 			session.persist(entity);
 			return entity;
 		} else {
@@ -75,10 +84,56 @@ public class HibernateUtil {
 			Object existing = session.get(entityClass, id);
 			if (existing == null) {
 				// Entity has an assigned ID but doesn't exist in DB yet - persist it
+				validateNonCascadedAssociations(session, entity, CascadingActions.PERSIST);
 				session.persist(entity);
 				return entity;
 			} else {
+				validateNonCascadedAssociations(session, entity, CascadingActions.MERGE);
 				return (T) session.merge(entity);
+			}
+		}
+	}
+
+	/**
+	 * Validates that non-cascaded {@code @ManyToOne} associations on {@code entity} do not reference
+	 * unsaved transient instances, failing fast before Hibernate defers the error until flush.
+	 */
+	private static void validateNonCascadedAssociations(Session session, Object entity, CascadingAction<?> action) {
+		if (entity == null || !Hibernate.isInitialized(entity)) {
+			return;
+		}
+		SessionFactoryImplementor sfi = session.getSessionFactory().unwrap(SessionFactoryImplementor.class);
+		Class<?> entityClass = Hibernate.getClass(entity);
+		EntityPersister persister = sfi.getRuntimeMetamodels().getMappingMetamodel().findEntityDescriptor(entityClass);
+		if (persister == null) {
+			return;
+		}
+		PersistenceUnitUtil persistenceUnitUtil = session.getSessionFactory().getPersistenceUnitUtil();
+		String[] propertyNames = persister.getPropertyNames();
+		Type[] propertyTypes = persister.getPropertyTypes();
+		CascadeStyle[] cascadeStyles = persister.getPropertyCascadeStyles();
+		boolean[] insertability = persister.getPropertyInsertability();
+		boolean[] updateability = persister.getPropertyUpdateability();
+
+		for (int i = 0; i < propertyNames.length; i++) {
+			if (!(propertyTypes[i] instanceof ManyToOneType)) {
+				continue;
+			}
+			if (!insertability[i] && !updateability[i]) {
+				continue;
+			}
+			CascadeStyle cascadeStyle = cascadeStyles[i];
+			if (cascadeStyle != null && cascadeStyle.doCascade(action)) {
+				continue;
+			}
+			Object associated = persister.getPropertyValue(entity, i);
+			if (associated == null || associated instanceof HibernateProxy || session.contains(associated)) {
+				continue;
+			}
+			if (persistenceUnitUtil.getIdentifier(associated) == null) {
+				throw new DAOException("Cannot persist " + entityClass.getSimpleName() + " with unsaved transient "
+				        + Hibernate.getClass(associated).getSimpleName() + " in non-cascaded association '"
+				        + propertyNames[i] + "'. Save the associated entity first.");
 			}
 		}
 	}
