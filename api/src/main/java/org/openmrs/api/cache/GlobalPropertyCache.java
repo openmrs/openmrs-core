@@ -29,11 +29,8 @@ import org.openmrs.util.OpenmrsConstants;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.DisposableBean;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.ApplicationListener;
 import org.springframework.context.event.ContextRefreshedEvent;
-import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -72,7 +69,6 @@ import org.springframework.transaction.support.TransactionTemplate;
  *
  * @since 2.8.10
  */
-@Component("globalPropertyCache")
 public class GlobalPropertyCache implements ApplicationListener<ContextRefreshedEvent>, DisposableBean {
 
 	private static final Logger log = LoggerFactory.getLogger(GlobalPropertyCache.class);
@@ -109,9 +105,8 @@ public class GlobalPropertyCache implements ApplicationListener<ContextRefreshed
 
 	private final CacheInvalidation invalidation;
 
-	@Autowired
-	public GlobalPropertyCache(@Qualifier("apiCacheManager") SpringEmbeddedCacheManager cacheManager, AdministrationDAO dao,
-	    @Qualifier("transactionManager") TransactionManager transactionManager) {
+	public GlobalPropertyCache(SpringEmbeddedCacheManager cacheManager, AdministrationDAO dao,
+	    TransactionManager transactionManager) {
 		this(cacheManager, dao, (PlatformTransactionManager) transactionManager,
 		        task -> Daemon.runNewDaemonTask(task, daemonCallerKey()));
 	}
