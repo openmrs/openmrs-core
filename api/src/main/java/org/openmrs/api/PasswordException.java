@@ -10,7 +10,7 @@
 package org.openmrs.api;
 
 import org.openmrs.User;
-import org.openmrs.util.OpenmrsUtil;
+import org.openmrs.util.PasswordUtil;
 
 /**
  * Represents common exceptions that happen when validating a {@link User}'s password.
@@ -19,7 +19,8 @@ import org.openmrs.util.OpenmrsUtil;
  * {@link #PasswordException(String)}. The empty constructor will create an exception object using
  * without an exception message.
  * <p>
- * For details on what is checked, see {@link OpenmrsUtil#validatePassword(String, String, String)}.
+ * For details on what is checked, see
+ * {@link PasswordUtil#validatePassword(String, String, String)}.
  *
  * @since 1.5
  */

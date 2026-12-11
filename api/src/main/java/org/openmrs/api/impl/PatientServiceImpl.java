@@ -143,9 +143,9 @@ public class PatientServiceImpl extends BaseOpenmrsService implements PatientSer
 			checkPatientIdentifiers(patient);
 		}
 
-		setPreferredPatientIdentifier(patient);
-		setPreferredPatientName(patient);
-		setPreferredPatientAddress(patient);
+		patient.setPreferredIdentifier();
+		patient.setPreferredName();
+		patient.setPreferredAddress();
 
 		return dao.savePatient(patient);
 	}
@@ -158,67 +158,6 @@ public class PatientServiceImpl extends BaseOpenmrsService implements PatientSer
 		}
 		if (patient.getVoided()) {
 			Context.requirePrivilege(PrivilegeConstants.DELETE_PATIENTS);
-		}
-	}
-
-	private void setPreferredPatientIdentifier(Patient patient) {
-		PatientIdentifier preferredIdentifier = null;
-		PatientIdentifier possiblePreferredId = patient.getPatientIdentifier();
-		if (possiblePreferredId != null && possiblePreferredId.getPreferred() && !possiblePreferredId.getVoided()) {
-			preferredIdentifier = possiblePreferredId;
-		}
-
-		for (PatientIdentifier id : patient.getIdentifiers()) {
-			if (preferredIdentifier == null && !id.getVoided()) {
-				id.setPreferred(true);
-				preferredIdentifier = id;
-				continue;
-			}
-
-			if (!id.equals(preferredIdentifier)) {
-				id.setPreferred(false);
-			}
-		}
-	}
-
-	private void setPreferredPatientName(Patient patient) {
-		PersonName preferredName = null;
-		PersonName possiblePreferredName = patient.getPersonName();
-		if (possiblePreferredName != null && possiblePreferredName.getPreferred() && !possiblePreferredName.getVoided()) {
-			preferredName = possiblePreferredName;
-		}
-
-		for (PersonName name : patient.getNames()) {
-			if (preferredName == null && !name.getVoided()) {
-				name.setPreferred(true);
-				preferredName = name;
-				continue;
-			}
-
-			if (!name.equals(preferredName)) {
-				name.setPreferred(false);
-			}
-		}
-	}
-
-	private void setPreferredPatientAddress(Patient patient) {
-		PersonAddress preferredAddress = null;
-		PersonAddress possiblePreferredAddress = patient.getPersonAddress();
-		if (possiblePreferredAddress != null && possiblePreferredAddress.getPreferred()
-		        && !possiblePreferredAddress.getVoided()) {
-			preferredAddress = possiblePreferredAddress;
-		}
-
-		for (PersonAddress address : patient.getAddresses()) {
-			if (preferredAddress == null && !address.getVoided()) {
-				address.setPreferred(true);
-				preferredAddress = address;
-				continue;
-			}
-
-			if (!address.equals(preferredAddress)) {
-				address.setPreferred(false);
-			}
 		}
 	}
 
