@@ -335,6 +335,7 @@ public interface VisitService extends OpenmrsService {
 	 */
 	@PreAuthorize("hasPermission(#visitSearchCriteria?.patients, '" + PrivilegeConstants.GET_VISITS + "')")
 	@PostFilter("hasPermission(filterObject, '" + PrivilegeConstants.GET_VISITS + "')")
+	//TODO: DAO auth filter - @PostFilter runs after paging, so a page can hold fewer than maxResults visits
 	public List<Visit> getVisits(VisitSearchCriteria visitSearchCriteria) throws APIException;
 
 	/**
