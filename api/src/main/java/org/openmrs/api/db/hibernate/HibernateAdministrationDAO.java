@@ -374,6 +374,10 @@ public class HibernateAdministrationDAO implements AdministrationDAO, Applicatio
 
 	@Override
 	public boolean isDatabaseStringComparisonCaseSensitive() {
+		// PostgreSQL compares strings case-sensitively, so the global property is only an option on MySQL
+		if (HibernateUtil.isPostgreSQLDialect(sessionFactory)) {
+			return true;
+		}
 		GlobalProperty gp = sessionFactory.getCurrentSession().get(GlobalProperty.class,
 		    OpenmrsConstants.GP_CASE_SENSITIVE_DATABASE_STRING_COMPARISON);
 		if (gp != null) {
