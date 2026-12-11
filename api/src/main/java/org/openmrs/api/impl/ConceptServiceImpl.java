@@ -145,11 +145,18 @@ public class ConceptServiceImpl extends BaseOpenmrsService implements ConceptSer
 			for (ConceptName conceptName : concept.getNames()) {
 				// ignore newly added names
 				if (conceptName.getConceptNameId() != null) {
+					boolean nameChangedInSession = dao.isConceptNameNameDirty(conceptName);
+					// Capture the caller's value before hasNameChanged() refreshes the name from the database.
+					String editedName = conceptName.getName();
 					ConceptName clone = cloneConceptName(conceptName);
 					clone.setConceptNameId(null);
 					uuidClonedConceptNameMap.put(conceptName.getUuid(), clone);
+					boolean nameChangedComparedToDatabase = hasNameChanged(conceptName);
+					// Keep a deliberate edit made in this session; otherwise use the value refreshed from
+					// the database so an out-of-band (e.g. SQL) fix is not overwritten by the cached value.
+					String savedName = nameChangedInSession ? editedName : conceptName.getName();
 
-					if (hasNameChanged(conceptName)) {
+					if (nameChangedInSession && nameChangedComparedToDatabase) {
 						if (changedConceptNames == null) {
 							changedConceptNames = new ArrayList<>();
 						}
@@ -160,6 +167,8 @@ public class ConceptServiceImpl extends BaseOpenmrsService implements ConceptSer
 						// Use the cloned version
 						try {
 							BeanUtils.copyProperties(conceptName, clone);
+							conceptName.setName(savedName);
+							clone.setName(savedName);
 						} catch (IllegalAccessException | InvocationTargetException e) {
 							log.error(ERROR_MESSAGE, e);
 						}
