@@ -10,6 +10,7 @@
 package org.openmrs.util;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import java.io.File;
@@ -17,7 +18,11 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.net.URL;
 import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Random;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
@@ -95,6 +100,62 @@ public class OpenmrsClassLoaderExpandUrlTest {
 		}
 	}
 
+	/**
+	 * @see OpenmrsClassLoader#expandURL(URL, File)
+	 */
+	@Test
+	public void expandURL_shouldWorkWhenSeveralThreadsExpandTheSameResourceAtTheSameTime() throws Exception {
+		final int threads = 4;
+		final File cacheFolder = Files.createDirectory(new File(tempDir, "cache-concurrent").toPath()).toFile();
+		final File expandedFile = new File(cacheFolder, ENTRY_NAME);
+		final CyclicBarrier start = new CyclicBarrier(threads + 1);
+		final List<Throwable> failures = java.util.Collections.synchronizedList(new ArrayList<Throwable>());
+		final List<Long> observedLengths = java.util.Collections.synchronizedList(new ArrayList<Long>());
+		
+		List<Thread> writers = new ArrayList<>();
+		for (int i = 0; i < threads; i++) {
+			Thread writer = new Thread(() -> {
+				try {
+					start.await();
+					URL result = OpenmrsClassLoader.expandURL(entryUrl, cacheFolder);
+					assertNotNull(result);
+					observedLengths.add(new File(result.toURI()).length());
+				}
+				catch (Throwable t) {
+					failures.add(t);
+				}
+			});
+			writers.add(writer);
+			writer.start();
+		}
+		
+		// a reader that keeps looking at the target while the writers are working
+		final AtomicBoolean done = new AtomicBoolean(false);
+		Thread reader = new Thread(() -> {
+			while (!done.get()) {
+				if (expandedFile.exists()) {
+					observedLengths.add(expandedFile.length());
+				}
+				Thread.yield();
+			}
+		});
+		reader.start();
+		start.await();
+		for (Thread writer : writers) {
+			writer.join();
+		}
+		done.set(true);
+		reader.join();
+		
+		assertEquals(new ArrayList<Throwable>(), failures);
+		assertTrue(!observedLengths.isEmpty());
+		for (Long length : observedLengths) {
+			assertEquals(ENTRY_SIZE, length.longValue(), "the file must only be visible once it is complete");
+		}
+		assertEquals(ENTRY_SIZE, expandedFile.length());
+		assertEquals(1, expandedFile.getParentFile().list().length, "no temporary files should be left behind");
+	}
+	
 	/**
 	 * @see OpenmrsClassLoader#expandURL(URL, File)
 	 */

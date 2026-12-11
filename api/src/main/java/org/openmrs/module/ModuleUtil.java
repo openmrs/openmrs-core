@@ -20,7 +20,6 @@ import java.net.MalformedURLException;
 import java.net.URL;
 import java.net.URLConnection;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
@@ -32,13 +31,13 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Properties;
 import java.util.Set;
-import java.util.UUID;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 
+import org.apache.commons.io.FileUtils;
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.math.NumberUtils;
@@ -643,23 +642,45 @@ public class ModuleUtil {
 			throw new UnsupportedOperationException("Attempted to write file '" + name + "' rejected as it attempts to write outside the chosen directory. This may be the result of a zip-slip style attack.");
 		}
 		
-		// Write to a temporary file next to the target and move it into place once it is complete. Callers such as
+		// Write to a temporary file next to the target and publish it once it is complete. Callers such as
 		// OpenmrsClassLoader.expandURL treat an existing file as already expanded, so the target must never exist
 		// while it is only partly written: a concurrent request for the same resource would be served a truncated file.
-		File tempFile = new File(file.getParentFile(), "." + file.getName() + "." + UUID.randomUUID() + ".tmp");
+		File tempFile = Files.createTempFile(file.getParentFile().toPath(), ".expand-", ".tmp").toFile();
 		try {
 			try (FileOutputStream outStream = new FileOutputStream(tempFile)) {
 				OpenmrsUtil.copyFile(input, outStream);
 			}
+			
+			if (file.exists() && FileUtils.contentEquals(tempFile, file)) {
+				// already expanded with the same content, e.g. by a concurrent request or before a module was
+				// restarted. Leave it alone: rewriting it would only bring back a window with a partly written file,
+				// and on Windows the file may still be open in the class loader of the previous module instance.
+				return;
+			}
+			
 			try {
 				Files.move(tempFile.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE);
 			}
-			catch (AtomicMoveNotSupportedException e) {
-				Files.move(tempFile.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING);
+			catch (IOException e) {
+				// Publishing atomically is not possible: the file system does not support atomic moves, or, on Windows,
+				// the target is still open in a class loader that was never closed (e.g. when a module is restarted,
+				// see ModuleClassLoader.dispose()) and cannot be replaced. Overwrite it in place, as was always done.
+				log.debug("Unable to move {} to {}, overwriting it in place", tempFile, file, e);
+				try (FileOutputStream outStream = new FileOutputStream(file)) {
+					Files.copy(tempFile.toPath(), outStream);
+				}
 			}
 		}
 		finally {
-			Files.deleteIfExists(tempFile.toPath());
+			try {
+				Files.deleteIfExists(tempFile.toPath());
+			}
+			catch (IOException e) {
+				// best effort: the file has been expanded already, and on Windows a virus scanner or indexer can still
+				// have the temporary file open. It is harmless, as the lib cache is emptied when OpenMRS starts.
+				log.debug("Unable to delete temporary file {}", tempFile, e);
+				tempFile.deleteOnExit();
+			}
 		}
 	}
 	
