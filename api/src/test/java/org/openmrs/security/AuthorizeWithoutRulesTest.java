@@ -52,6 +52,13 @@ public class AuthorizeWithoutRulesTest extends BaseContextSensitiveTest {
 	}
 
 	@Test
+	public void hasRules_shouldBeFalseWhenNoModuleContributedOne() {
+		// what a presentation layer keys off to skip work only a rule could make necessary, so it has to
+		// be false here rather than merely cheap
+		assertFalse(Authorize.hasRules());
+	}
+
+	@Test
 	public void maskIfDenied_shouldHandBackTheObjectItself() {
 		assertFalse(evaluator.hasRules(), "the premise: a suite that registers no rule of its own");
 		Patient patient = Context.getPatientService().getPatient(2);
