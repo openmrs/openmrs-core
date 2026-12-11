@@ -34,6 +34,7 @@ import org.openmrs.api.db.VisitDAO;
 import org.openmrs.customdatatype.CustomDatatypeUtil;
 import org.openmrs.parameter.VisitSearchCriteria;
 import org.openmrs.util.OpenmrsConstants;
+import org.openmrs.util.OpenmrsUtil;
 import org.openmrs.util.PrivilegeConstants;
 import org.openmrs.validator.ValidateUtil;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -252,6 +253,15 @@ public class VisitServiceImpl extends BaseOpenmrsService implements VisitService
 	@Override
 	public List<Visit> getVisits(VisitSearchCriteria visitSearchCriteria) throws APIException {
 		return dao.getVisits(visitSearchCriteria);
+	}
+
+	/**
+	 * @see org.openmrs.api.VisitService#getVisitCount(VisitSearchCriteria)
+	 */
+	@Override
+	@Transactional(readOnly = true)
+	public Integer getVisitCount(VisitSearchCriteria visitSearchCriteria) throws APIException {
+		return OpenmrsUtil.convertToInteger(dao.getVisitCount(visitSearchCriteria));
 	}
 
 	/**
