@@ -321,7 +321,9 @@ public interface VisitService extends OpenmrsService {
 	        boolean includeInactive, boolean includeVoided) throws APIException;
 
 	/**
-	 * Gets the visits matching the specified search criteria
+	 * Gets the visits matching the specified search criteria, most recently started first. When the
+	 * criteria set a start index or maximum number of results, only that page of visits is returned;
+	 * use {@link #getVisitCount(VisitSearchCriteria)} to find how many visits there are in total.
 	 *
 	 * @param visitSearchCriteria
 	 * @return
@@ -333,7 +335,24 @@ public interface VisitService extends OpenmrsService {
 	 */
 	@PreAuthorize("hasPermission(#visitSearchCriteria?.patients, '" + PrivilegeConstants.GET_VISITS + "')")
 	@PostFilter("hasPermission(filterObject, '" + PrivilegeConstants.GET_VISITS + "')")
+	//TODO: DAO auth filter - @PostFilter runs after paging, so a page can hold fewer than maxResults visits
 	public List<Visit> getVisits(VisitSearchCriteria visitSearchCriteria) throws APIException;
+
+	/**
+	 * Counts the visits matching the specified search criteria. The start index and maximum number of
+	 * results are ignored, so this is the total a caller paging through
+	 * {@link #getVisits(VisitSearchCriteria)} will walk.
+	 *
+	 * @param visitSearchCriteria the search criteria
+	 * @return the number of matching visits
+	 * @throws APIException
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
+	 * @since 2.9.0
+	 */
+	@PreAuthorize("hasPermission(#visitSearchCriteria?.patients, '" + PrivilegeConstants.GET_VISITS + "')")
+	//TODO: DAO auth filter
+	public Integer getVisitCount(VisitSearchCriteria visitSearchCriteria) throws APIException;
 
 	/**
 	 * Gets all unvoided visits for the specified patient
