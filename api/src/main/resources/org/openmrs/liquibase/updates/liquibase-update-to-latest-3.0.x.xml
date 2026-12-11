@@ -289,4 +289,20 @@
 		</modifySql>
 	</changeSet>
 
+	<changeSet id="TRUNK-6284-2026-12-11" author="0abhi007">
+		<preConditions onFail="MARK_RAN">
+			<not>
+				<columnExists tableName="orders" columnName="discontinue_reason"/>
+			</not>
+		</preConditions>
+		<comment>Adding discontinue_reason and discontinue_reason_non_coded columns to the orders table</comment>
+		<addColumn tableName="orders">
+			<column name="discontinue_reason" type="INT"/>
+			<column name="discontinue_reason_non_coded" type="VARCHAR(255)"/>
+		</addColumn>
+		<addForeignKeyConstraint baseTableName="orders" baseColumnNames="discontinue_reason"
+								 constraintName="orders_discontinue_reason_fk"
+								 referencedTableName="concept" referencedColumnNames="concept_id"/>
+	</changeSet>
+
 </databaseChangeLog>

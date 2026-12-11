@@ -146,6 +146,13 @@ public class Order extends BaseCustomizableData<OrderAttribute> implements FormR
 	@Column(name = "order_reason_non_coded", length = 255)
 	private String orderReasonNonCoded;
 
+	@ManyToOne(fetch = FetchType.LAZY)
+	@JoinColumn(name = "discontinue_reason")
+	private Concept discontinueReason;
+
+	@Column(name = "discontinue_reason_non_coded", length = 255)
+	private String discontinueReasonNonCoded;
+
 	@Enumerated(EnumType.STRING)
 	@JdbcTypeCode(SqlTypes.VARCHAR)
 	@Column(name = "urgency", length = 50, nullable = false)
@@ -261,6 +268,8 @@ public class Order extends BaseCustomizableData<OrderAttribute> implements FormR
 		target.dateStopped = getDateStopped();
 		target.setOrderReason(getOrderReason());
 		target.setOrderReasonNonCoded(getOrderReasonNonCoded());
+		target.setDiscontinueReason(getDiscontinueReason());
+		target.setDiscontinueReasonNonCoded(getDiscontinueReasonNonCoded());
 		target.setAccessionNumber(getAccessionNumber());
 		target.setVoided(getVoided());
 		target.setVoidedBy(getVoidedBy());
@@ -457,6 +466,42 @@ public class Order extends BaseCustomizableData<OrderAttribute> implements FormR
 	 */
 	public void setOrderReasonNonCoded(String orderReasonNonCoded) {
 		this.orderReasonNonCoded = orderReasonNonCoded;
+	}
+
+	/**
+	 * The coded reason a {@link Action#DISCONTINUE} order stopped its previous order.
+	 *
+	 * @return the coded discontinue reason
+	 * @since 3.0.0
+	 */
+	public Concept getDiscontinueReason() {
+		return discontinueReason;
+	}
+
+	/**
+	 * @param discontinueReason the coded discontinue reason
+	 * @since 3.0.0
+	 */
+	public void setDiscontinueReason(Concept discontinueReason) {
+		this.discontinueReason = discontinueReason;
+	}
+
+	/**
+	 * The free-text reason a {@link Action#DISCONTINUE} order stopped its previous order.
+	 *
+	 * @return the non-coded discontinue reason
+	 * @since 3.0.0
+	 */
+	public String getDiscontinueReasonNonCoded() {
+		return discontinueReasonNonCoded;
+	}
+
+	/**
+	 * @param discontinueReasonNonCoded the non-coded discontinue reason
+	 * @since 3.0.0
+	 */
+	public void setDiscontinueReasonNonCoded(String discontinueReasonNonCoded) {
+		this.discontinueReasonNonCoded = discontinueReasonNonCoded;
 	}
 
 	/**
@@ -895,6 +940,8 @@ public class Order extends BaseCustomizableData<OrderAttribute> implements FormR
 		target.setCommentToFulfiller(getCommentToFulfiller());
 		target.setOrderReason(getOrderReason());
 		target.setOrderReasonNonCoded(getOrderReasonNonCoded());
+		target.setDiscontinueReason(getDiscontinueReason());
+		target.setDiscontinueReasonNonCoded(getDiscontinueReasonNonCoded());
 		target.setOrderGroup(getOrderGroup());
 		target.setSortWeight(getSortWeight());
 		target.setFulfillerStatus(getFulfillerStatus());

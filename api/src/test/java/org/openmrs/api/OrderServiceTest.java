@@ -633,7 +633,8 @@ public class OrderServiceTest extends BaseContextSensitiveTest {
 		assertNotNull(discontinueOrder.getId());
 		assertEquals(discontinueOrder.getDateActivated(), discontinueOrder.getAutoExpireDate());
 		assertEquals(discontinueOrder.getAction(), Action.DISCONTINUE);
-		assertEquals(discontinueOrder.getOrderReasonNonCoded(), discontinueReasonNonCoded);
+		assertEquals(discontinueReasonNonCoded, discontinueOrder.getDiscontinueReasonNonCoded());
+		assertNull(discontinueOrder.getOrderReasonNonCoded());
 		assertEquals(discontinueOrder.getPreviousOrder(), order);
 	}
 
@@ -672,7 +673,8 @@ public class OrderServiceTest extends BaseContextSensitiveTest {
 		assertNotNull(discontinueOrder.getId());
 		assertEquals(discontinueOrder.getDateActivated(), discontinueOrder.getAutoExpireDate());
 		assertEquals(discontinueOrder.getAction(), Action.DISCONTINUE);
-		assertEquals(discontinueOrder.getOrderReasonNonCoded(), discontinueReasonNonCoded);
+		assertEquals(discontinueReasonNonCoded, discontinueOrder.getDiscontinueReasonNonCoded());
+		assertNull(discontinueOrder.getOrderReasonNonCoded());
 		assertEquals(discontinueOrder.getPreviousOrder(), order);
 	}
 
@@ -697,7 +699,8 @@ public class OrderServiceTest extends BaseContextSensitiveTest {
 		assertNotNull(discontinueOrder.getId());
 		assertEquals(discontinueOrder.getDateActivated(), discontinueOrder.getAutoExpireDate());
 		assertEquals(discontinueOrder.getAction(), Action.DISCONTINUE);
-		assertEquals(discontinueOrder.getOrderReason(), concept);
+		assertEquals(concept, discontinueOrder.getDiscontinueReason());
+		assertNull(discontinueOrder.getOrderReason());
 		assertEquals(discontinueOrder.getPreviousOrder(), order);
 	}
 
@@ -735,7 +738,8 @@ public class OrderServiceTest extends BaseContextSensitiveTest {
 		assertNotNull(discontinueOrder.getId());
 		assertEquals(discontinueOrder.getDateActivated(), discontinueOrder.getAutoExpireDate());
 		assertEquals(discontinueOrder.getAction(), Action.DISCONTINUE);
-		assertEquals(discontinueOrder.getOrderReason(), concept);
+		assertEquals(concept, discontinueOrder.getDiscontinueReason());
+		assertNull(discontinueOrder.getOrderReason());
 		assertEquals(discontinueOrder.getPreviousOrder(), order);
 	}
 
@@ -4513,6 +4517,30 @@ public class OrderServiceTest extends BaseContextSensitiveTest {
 
 	private Date truncateToSeconds(Date date) {
 		return DateUtils.truncate(date, Calendar.SECOND);
+	}
+
+	@Test
+	public void discontinueOrder_shouldPersistTheDiscontinueReason() {
+		executeDataSet("org/openmrs/api/include/OrderServiceTest-discontinueReason.xml");
+		Concept reason = conceptService.getConcept(1);
+
+		Order discontinueOrder = orderService.discontinueOrder(orderService.getOrderByOrderNumber("111"), reason, null,
+		    providerService.getProvider(1), encounterService.getEncounter(3));
+		Context.flushSession();
+		Context.clearSession();
+
+		assertEquals(reason, orderService.getOrder(discontinueOrder.getOrderId()).getDiscontinueReason());
+	}
+
+	@Test
+	public void discontinueOrder_shouldPersistTheNonCodedDiscontinueReason() {
+		Order discontinueOrder = orderService.discontinueOrder(orderService.getOrderByOrderNumber("111"),
+		    "Patient requested stop", null, providerService.getProvider(1), encounterService.getEncounter(3));
+		Context.flushSession();
+		Context.clearSession();
+
+		assertEquals("Patient requested stop",
+		    orderService.getOrder(discontinueOrder.getOrderId()).getDiscontinueReasonNonCoded());
 	}
 
 	// Test-only subclass
