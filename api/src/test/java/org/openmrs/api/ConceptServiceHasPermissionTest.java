@@ -17,15 +17,21 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.openmrs.Concept;
+import org.openmrs.ConceptReferenceRangeContext;
 import org.openmrs.ConceptSearchResult;
+import org.openmrs.Obs;
+import org.openmrs.Person;
 import org.openmrs.security.AuthorizationRules;
 import org.openmrs.security.DomainObjectAuthorizationRule;
 import org.openmrs.security.OpenmrsPermissionEvaluator;
 import org.openmrs.test.jupiter.BaseContextSensitiveTest;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -88,6 +94,20 @@ public class ConceptServiceHasPermissionTest extends BaseContextSensitiveTest {
 
 		assertFalse(answersFound().contains(YES),
 		    "the rule must be consulted on the concept a search result wraps, not on the wrapper");
+	}
+
+	@Test
+	public void getConceptInterpretation_shouldDenyAccessWhenConceptRuleDeniesConcept() {
+		Person person = new Person();
+		person.setBirthdate(new java.util.Date());
+		Concept concept = conceptService.getConcept(CIVIL_STATUS_ANSWERS_TO);
+		ConceptReferenceRangeContext context = new ConceptReferenceRangeContext(person, concept, null);
+
+		assertEquals(Obs.Interpretation.CRITICALLY_ABNORMAL, conceptService.getConceptInterpretation(context));
+
+		rule.setDeniedConceptId(CIVIL_STATUS_ANSWERS_TO);
+
+		assertThrows(AccessDeniedException.class, () -> conceptService.getConceptInterpretation(context));
 	}
 
 	private List<Integer> conceptsFound() {

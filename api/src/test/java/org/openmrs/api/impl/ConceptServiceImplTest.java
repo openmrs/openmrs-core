@@ -24,6 +24,7 @@ import org.openmrs.Concept;
 import org.openmrs.ConceptClass;
 import org.openmrs.ConceptDatatype;
 import org.openmrs.ConceptDescription;
+import org.openmrs.ConceptInterpretationRule;
 import org.openmrs.ConceptMapType;
 import org.openmrs.ConceptName;
 import org.openmrs.ConceptNameTag;
@@ -1062,6 +1063,79 @@ public class ConceptServiceImplTest extends BaseContextSensitiveTest {
 
 		assertNotNull(range);
 		assertEquals(140.0, range.getHiAbsolute());
+	}
+
+	/**
+	 * @see ConceptServiceImpl#getConceptInterpretation(ConceptReferenceRangeContext)
+	 */
+	@Test
+	public void getConceptInterpretation_shouldReturnInterpretationForMatchingRule() {
+		Person person = new Person();
+		person.setBirthdate(Date.from(LocalDateTime.now().atZone(ZoneId.systemDefault()).minusYears(3).toInstant()));
+
+		Concept concept = new Concept();
+		ConceptInterpretationRule rule = new ConceptInterpretationRule();
+		rule.setCriteria("$patient.getAge() < 5");
+		rule.setInterpretation(Obs.Interpretation.ABNORMAL);
+		rule.setPriority(1);
+		concept.addInterpretationRule(rule);
+
+		ConceptReferenceRangeContext context = new ConceptReferenceRangeContext(person, concept, null);
+		assertEquals(Obs.Interpretation.ABNORMAL, conceptService.getConceptInterpretation(context));
+	}
+
+	/**
+	 * @see ConceptServiceImpl#getConceptInterpretation(ConceptReferenceRangeContext)
+	 */
+	@Test
+	public void getConceptInterpretation_shouldReturnHighestPriorityMatchingRuleWhenMultipleMatch() {
+		Person person = new Person();
+		person.setBirthdate(Date.from(LocalDateTime.now().atZone(ZoneId.systemDefault()).minusYears(3).toInstant()));
+
+		Concept concept = new Concept();
+
+		ConceptInterpretationRule lowerPrecedenceRule = new ConceptInterpretationRule();
+		lowerPrecedenceRule.setCriteria("$patient.getAge() < 18");
+		lowerPrecedenceRule.setInterpretation(Obs.Interpretation.NORMAL);
+		lowerPrecedenceRule.setPriority(10);
+
+		ConceptInterpretationRule higherPrecedenceRule = new ConceptInterpretationRule();
+		higherPrecedenceRule.setCriteria("$patient.getAge() < 5");
+		higherPrecedenceRule.setInterpretation(Obs.Interpretation.CRITICALLY_ABNORMAL);
+		higherPrecedenceRule.setPriority(1);
+
+		concept.addInterpretationRule(lowerPrecedenceRule);
+		concept.addInterpretationRule(higherPrecedenceRule);
+
+		ConceptReferenceRangeContext context = new ConceptReferenceRangeContext(person, concept, null);
+		assertEquals(Obs.Interpretation.CRITICALLY_ABNORMAL, conceptService.getConceptInterpretation(context));
+	}
+
+	/**
+	 * @see ConceptServiceImpl#getConceptInterpretation(ConceptReferenceRangeContext)
+	 */
+	@Test
+	public void getConceptInterpretation_shouldReturnNullWhenNoRuleMatches() {
+		Person person = new Person();
+		person.setBirthdate(Date.from(LocalDateTime.now().atZone(ZoneId.systemDefault()).minusYears(30).toInstant()));
+
+		Concept concept = new Concept();
+		ConceptInterpretationRule rule = new ConceptInterpretationRule();
+		rule.setCriteria("$patient.getAge() < 5");
+		rule.setInterpretation(Obs.Interpretation.ABNORMAL);
+		rule.setPriority(1);
+		concept.addInterpretationRule(rule);
+
+		ConceptReferenceRangeContext context = new ConceptReferenceRangeContext(person, concept, null);
+		assertNull(conceptService.getConceptInterpretation(context));
+	}
+
+	/**
+	 * @see ConceptServiceImpl#getConceptInterpretation(ConceptReferenceRangeContext)
+	 */
+	@Test
+	public void getConceptInterpretation_shouldFailWhenContextIsNull() {
+		assertThrows(IllegalArgumentException.class, () -> conceptService.getConceptInterpretation(null));
 	}
 
 	/**
