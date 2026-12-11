@@ -109,11 +109,12 @@ public class SourceMySqldiffFile implements CustomTaskChange {
 			}
 		}
 
-		// build the mysql command line string
+		// build the mysql/mariadb command line string
 		List<String> commands = new ArrayList<>();
 		String databaseName;
 		try {
-			commands.add("mysql");
+			String cliCommand = "mariadb".equals(database.getShortName()) ? "mariadb" : "mysql";
+			commands.add(cliCommand);
 			commands.add("-u" + username);
 			commands.add("-p" + password);
 			String path = tmpOutputFile.getAbsolutePath();
@@ -130,7 +131,7 @@ public class SourceMySqldiffFile implements CustomTaskChange {
 		}
 
 		// to be used in error messages if this fails
-		String errorCommand = "\"mysql -u" + username + " -p -e\"source " + tmpOutputFile.getAbsolutePath() + "\""
+		String errorCommand = "\"" + commands.get(0) + " -u" + username + " -p -e\"source " + tmpOutputFile.getAbsolutePath() + "\""
 		        + databaseName;
 
 		// run the command line string
@@ -139,11 +140,31 @@ public class SourceMySqldiffFile implements CustomTaskChange {
 		try {
 			exitValue = execCmd(tmpOutputFile.getParentFile(), commands.toArray(new String[] {}), output);
 		} catch (IOException io) {
-			if (io.getMessage().endsWith("not found")) {
+			if (io.getMessage().endsWith("not found") && "mariadb".equals(commands.get(0))) {
+				// mariadb binary not found; fall back to the mysql client (may be the only one installed)
+				log.warn("mariadb client binary not found on PATH; retrying with mysql");
+				commands.set(0, "mysql");
+				errorCommand = "\"mysql -u" + username + " -p -e\"source " + tmpOutputFile.getAbsolutePath() + "\""
+				        + databaseName;
+				try {
+					exitValue = execCmd(tmpOutputFile.getParentFile(), commands.toArray(new String[] {}), output);
+				} catch (IOException io2) {
+					if (io2.getMessage().endsWith("not found")) {
+						throw new CustomChangeException(
+						        "Unable to run command: mysql (also tried mariadb)."
+						                + "  Make sure that mysql or mariadb is on the PATH and then restart your server and try again. "
+						                + " Or run " + errorCommand + " at the command line with the appropriate full mysql path",
+						        io2);
+					}
+				} catch (Exception e2) {
+					throw new CustomChangeException("Error while executing command: 'mysql'", e2);
+				}
+			} else if (io.getMessage().endsWith("not found")) {
 				throw new CustomChangeException(
 				        "Unable to run command: " + commands.get(0)
 				                + ".  Make sure that it is on the PATH and then restart your server and try again. "
-				                + " Or run " + errorCommand + " at the command line with the appropriate full mysql path",
+				                + " Or run " + errorCommand + " at the command line with the appropriate full "
+				                + commands.get(0) + " path",
 				        io);
 			}
 		} catch (Exception e) {
