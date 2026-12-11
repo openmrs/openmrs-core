@@ -24,7 +24,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.TimeUnit;
 
 import org.apache.commons.collections.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
@@ -48,6 +47,7 @@ import org.openmrs.api.db.UserSecurityStateDAO;
 import org.openmrs.api.impl.UserServiceImpl;
 import org.openmrs.patient.impl.LuhnIdentifierValidator;
 import org.openmrs.util.OpenmrsConstants;
+import org.openmrs.util.AccountLockoutUtil;
 import org.openmrs.util.PrivilegeConstants;
 import org.openmrs.util.Security;
 import org.openmrs.util.UserByNameComparator;
@@ -65,8 +65,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 public class HibernateUserDAO implements UserDAO {
 	
 	private static final Logger log = LoggerFactory.getLogger(HibernateUserDAO.class);
-	
-	private static final long DEFAULT_UNLOCK_ACCOUNT_WAITING_TIME = TimeUnit.MINUTES.toMillis(5);
 	
 	/**
 	 * Hibernate session factory
@@ -483,7 +481,9 @@ public class HibernateUserDAO implements UserDAO {
 			return false;
 		}
 		try {
-			return System.currentTimeMillis() - Long.parseLong(lockoutTime) <= getUnlockTimeMs();
+			long lockoutStart = Long.parseLong(lockoutTime);
+			long lockoutEnd = AccountLockoutUtil.getLockoutEndTimeMs(lockoutStart, getLockoutCount(user.getUserId()));
+			return System.currentTimeMillis() < lockoutEnd;
 		} catch (NumberFormatException e) {
 			return false;
 		}
@@ -492,31 +492,12 @@ public class HibernateUserDAO implements UserDAO {
 	private void unlock(Integer userId) {
 		userSecurityStateDao.delete(userId, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS);
 		userSecurityStateDao.delete(userId, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP);
+		userSecurityStateDao.delete(userId, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_COUNT);
 	}
 
-	private long getUnlockTimeMs() {
-		try {
-			Context.addProxyPrivilege(PrivilegeConstants.GET_GLOBAL_PROPERTIES);
-			String unlockTimeGPValue = Context.getAdministrationService()
-			        .getGlobalProperty(OpenmrsConstants.GP_UNLOCK_ACCOUNT_WAITING_TIME);
-			if (StringUtils.isNotBlank(unlockTimeGPValue)) {
-				return convertUnlockAccountWaitingTimeGP(unlockTimeGPValue);
-			} else {
-				return DEFAULT_UNLOCK_ACCOUNT_WAITING_TIME;
-			}
-		} finally {
-			Context.removeProxyPrivilege(PrivilegeConstants.GET_GLOBAL_PROPERTIES);
-		}
-	}
-
-	private long convertUnlockAccountWaitingTimeGP(String waitingTime) {
-		try {
-			return TimeUnit.MINUTES.toMillis(Long.parseLong(waitingTime));
-		} catch (Exception ex) {
-			log.error("Unable to convert the global property " + OpenmrsConstants.GP_UNLOCK_ACCOUNT_WAITING_TIME
-			        + "to a valid Long. Using default value of 5");
-			return DEFAULT_UNLOCK_ACCOUNT_WAITING_TIME;
-		}
+	private long getLockoutCount(Integer userId) {
+		return AccountLockoutUtil
+		        .getLockoutCount(userSecurityStateDao.getValue(userId, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_COUNT));
 	}
 	
 	/**
