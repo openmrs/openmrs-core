@@ -262,6 +262,10 @@ public class Context {
 	public static void clearUserContext() {
 		log.trace("Clearing user context");
 
+		UserContext userContext = userContextHolder.get();
+		if (userContext != null) {
+			userContext.clearProxyPrivileges();
+		}
 		userContextHolder.remove();
 		SecurityContextHolder.clearContext();
 	}
@@ -842,6 +846,8 @@ public class Context {
 	 * }}
 	 * </pre>
 	 * <p/>
+	 * Proxy privileges apply only to the current thread. Work handed to an executor, another thread or
+	 * an asynchronous listener does not get them, so add them again on that thread if it needs them.
 	 *
 	 * @param privilege privileges to add in string form
 	 * @see #hasPrivilege(String)

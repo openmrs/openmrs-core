@@ -9,6 +9,11 @@
  */
 package org.openmrs.api.context;
 
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+import org.apache.commons.lang3.SerializationUtils;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -104,6 +109,65 @@ public class UserContextTest extends BaseContextSensitiveTest {
 		} finally {
 			Context.removeProxyPrivilege("Proxy Case Test Privilege");
 			Context.authenticate("admin", "test");
+		}
+	}
+
+	@Test
+	void hasPrivilege_shouldIsolateProxyPrivilegesBetweenThreadsSharingAUserContext() throws Exception {
+		UserContext session = new UserContext(Context.getAuthenticationScheme());
+		String privilege = "Thread-local test privilege";
+		session.addProxyPrivilege(privilege);
+		ExecutorService executor = Executors.newSingleThreadExecutor();
+		try {
+			executor.submit(() -> {
+				Context.setUserContext(session);
+				try {
+					assertFalse(Context.hasPrivilege(privilege));
+					assertFalse(Context.hasProxyPrivileges());
+					assertTrue(session.getProxyPrivileges().isEmpty());
+				} finally {
+					Context.clearUserContext();
+				}
+			}).get(30, TimeUnit.SECONDS);
+			assertTrue(session.hasPrivilege(privilege));
+		} finally {
+			executor.shutdownNow();
+			session.removeProxyPrivilege(privilege);
+		}
+	}
+
+	@Test
+	void clearUserContext_shouldDropProxyPrivilegesWhenTheSameThreadRebindsTheSession() {
+		UserContext previous = Context.getUserContext();
+		UserContext session = new UserContext(Context.getAuthenticationScheme());
+		String privilege = "Request-scoped test privilege";
+		Context.setUserContext(session);
+		try {
+			Context.addProxyPrivilege(privilege);
+			Context.clearUserContext();
+			Context.setUserContext(session);
+			assertFalse(Context.hasPrivilege(privilege));
+			assertFalse(Context.hasProxyPrivileges());
+		} finally {
+			Context.clearUserContext();
+			Context.setUserContext(previous);
+		}
+	}
+
+	@Test
+	void proxyPrivileges_shouldStartEmptyAfterSessionDeserialization() {
+		UserContext session = new UserContext(null);
+		String privilege = "Transient test privilege";
+		session.addProxyPrivilege(privilege);
+		try {
+			UserContext restored = SerializationUtils.clone(session);
+			assertFalse(restored.hasProxyPrivileges());
+			restored.addProxyPrivilege(privilege);
+			assertTrue(restored.hasPrivilege(privilege));
+			restored.removeProxyPrivilege(privilege);
+			assertFalse(restored.hasProxyPrivileges());
+		} finally {
+			session.removeProxyPrivilege(privilege);
 		}
 	}
 
