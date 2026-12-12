@@ -92,7 +92,7 @@ public class Concept extends BaseOpenmrsObject implements Auditable, Retireable,
 	private Integer conceptId;
 
 	@GenericField
-	private Boolean retired = false;
+	private boolean retired = false;
 
 	private User retiredBy;
 
@@ -106,7 +106,7 @@ public class Concept extends BaseOpenmrsObject implements Auditable, Retireable,
 	@KeywordField(valueBridge = @ValueBridgeRef(type = OpenmrsObjectValueBridge.class))
 	private ConceptClass conceptClass;
 
-	private Boolean set = false;
+	private boolean set = false;
 
 	private String version;
 
@@ -224,9 +224,9 @@ public class Concept extends BaseOpenmrsObject implements Auditable, Retireable,
 			}
 
 			if ((conceptAnswer.getSortWeight() == null) || (conceptAnswer.getSortWeight() <= 0)) {
-				//find largest sort weight
+				// find largest sort weight
 				ConceptAnswer a = Collections.max(answers);
-				//a.sortWeight can be NULL
+				// a.sortWeight can be NULL
 				Double sortWeight = (a == null) ? 1d : ((a.getSortWeight() == null) ? 1d : a.getSortWeight() + 1d);
 				conceptAnswer.setSortWeight(sortWeight);
 			}
@@ -278,24 +278,25 @@ public class Concept extends BaseOpenmrsObject implements Auditable, Retireable,
 
 	/**
 	 * whether or not this concept is a set
-	 *
-	 * @deprecated as of 2.0, use {@link #getSet()}
 	 */
-	@Deprecated
 	@JsonIgnore
-	public Boolean isSet() {
-		return getSet();
+	public boolean isSet() {
+		return set;
 	}
 
 	/**
 	 * @param set whether or not this concept is a set
 	 */
-	public void setSet(Boolean set) {
+	public void setSet(boolean set) {
 		this.set = set;
 	}
 
-	public Boolean getSet() {
-		return set;
+	/**
+	 * @deprecated as of 3.0.0, use {@link #isSet()}
+	 */
+	@Deprecated(since = "3.0.0")
+	public boolean getSet() {
+		return isSet();
 	}
 
 	/**
@@ -394,14 +395,14 @@ public class Concept extends BaseOpenmrsObject implements Auditable, Retireable,
 			throw new APIException(CONCEPT_NAME_LOCALE_NULL, (Object[]) null);
 		}
 
-		//first revert the current preferred name(if any) from being preferred
+		// first revert the current preferred name(if any) from being preferred
 		ConceptName oldPreferredName = getPreferredName(preferredName.getLocale(), true);
 		if (oldPreferredName != null) {
 			oldPreferredName.setLocalePreferred(false);
 		}
 
 		preferredName.setLocalePreferred(true);
-		//add this name, if it is new or not among this concept's names
+		// add this name, if it is new or not among this concept's names
 		if (preferredName.getConceptNameId() == null || !containsNonVoided(preferredName)) {
 			addName(preferredName);
 		}
@@ -483,7 +484,8 @@ public class Concept extends BaseOpenmrsObject implements Auditable, Retireable,
 				return fullySpecifiedName;
 			}
 
-			//if the locale has an variants e.g en_GB, try names in the locale excluding the country code i.e en
+			// if the locale has an variants e.g en_GB, try names in the locale excluding
+			// the country code i.e en
 			if (!StringUtils.isBlank(currentLocale.getCountry()) || !StringUtils.isBlank(currentLocale.getVariant())) {
 				Locale broaderLocale = new Locale(currentLocale.getLanguage());
 				ConceptName prefNameInBroaderLoc = getPreferredName(broaderLocale);
@@ -567,7 +569,8 @@ public class Concept extends BaseOpenmrsObject implements Auditable, Retireable,
 	 * @since 1.9
 	 **/
 	public ConceptName getName(Locale locale, ConceptNameType ofType, ConceptNameTag havingTag) {
-		// single pass over the names: keep the first match, but return early on a locale-preferred one
+		// single pass over the names: keep the first match, but return early on a
+		// locale-preferred one
 		ConceptName firstMatch = null;
 		if (names != null) {
 			for (ConceptName candidate : names) {
@@ -590,7 +593,8 @@ public class Concept extends BaseOpenmrsObject implements Auditable, Retireable,
 			return firstMatch;
 		}
 
-		// if we reach here, there were no matching names, so try to look in the parent locale
+		// if we reach here, there were no matching names, so try to look in the parent
+		// locale
 		Locale parent = new Locale(locale.getLanguage());
 		if (!parent.equals(locale)) {
 			return getName(parent, ofType, havingTag);
@@ -705,7 +709,8 @@ public class Concept extends BaseOpenmrsObject implements Auditable, Retireable,
 			return null;
 		}
 
-		// look for partially locale match - any language matches takes precedence over country matches.
+		// look for partially locale match - any language matches takes precedence over
+		// country matches.
 		String language = forLocale.getLanguage();
 		String country = forLocale.getCountry();
 		boolean hasCountry = StringUtils.isNotBlank(country);
@@ -759,7 +764,8 @@ public class Concept extends BaseOpenmrsObject implements Auditable, Retireable,
 			return null;
 		}
 
-		// look for partially locale match - any language matches takes precedence over country matches.
+		// look for partially locale match - any language matches takes precedence over
+		// country matches.
 		String language = locale.getLanguage();
 		String country = locale.getCountry();
 		boolean hasCountry = StringUtils.isNotBlank(country);
@@ -849,7 +855,7 @@ public class Concept extends BaseOpenmrsObject implements Auditable, Retireable,
 			oldFullySpecifiedName.setConceptNameType(null);
 		}
 		fullySpecifiedName.setConceptNameType(ConceptNameType.FULLY_SPECIFIED);
-		//add this name, if it is new or not among this concept's names
+		// add this name, if it is new or not among this concept's names
 		if (fullySpecifiedName.getConceptNameId() == null || !containsNonVoided(fullySpecifiedName)) {
 			addName(fullySpecifiedName);
 		}
@@ -878,7 +884,7 @@ public class Concept extends BaseOpenmrsObject implements Auditable, Retireable,
 			shortName.setConceptNameType(ConceptNameType.SHORT);
 			if (StringUtils.isNotBlank(shortName.getName())
 			        && (shortName.getConceptNameId() == null || !containsNonVoided(shortName))) {
-				//add this name, if it is new or not among this concept's names
+				// add this name, if it is new or not among this concept's names
 				addName(shortName);
 			}
 		} else {
@@ -903,7 +909,8 @@ public class Concept extends BaseOpenmrsObject implements Auditable, Retireable,
 				if (nameLocale.equals(locale)) {
 					return shortName;
 				}
-				// test for partially locale match - any language matches takes precedence over country matches.
+				// test for partially locale match - any language matches takes precedence over
+				// country matches.
 				if (OpenmrsUtil.nullSafeEquals(locale.getLanguage(), nameLocale.getLanguage())) {
 					bestMatch = shortName;
 				} else if (bestMatch == null && StringUtils.isNotBlank(locale.getCountry())
@@ -1313,32 +1320,26 @@ public class Concept extends BaseOpenmrsObject implements Auditable, Retireable,
 
 	/**
 	 * @return Returns the retired.
-	 * @deprecated as of 2.0, use {@link #getRetired()}
 	 */
 	@Override
-	@Deprecated
-	@JsonIgnore
-	public Boolean isRetired() {
-		return getRetired();
+	public boolean isRetired() {
+		return retired;
 	}
 
 	/**
-	 * This method delegates to {@link #isRetired()}. This is only needed for jstl syntax like
-	 * ${concept.retired} because the return type is a Boolean object instead of a boolean primitive
-	 * type.
-	 *
-	 * @see org.openmrs.Retireable#isRetired()
+	 * @deprecated as of 3.0.0, use {@link #isRetired()}
 	 */
 	@Override
-	public Boolean getRetired() {
-		return retired;
+	@Deprecated(since = "3.0.0")
+	public boolean getRetired() {
+		return isRetired();
 	}
 
 	/**
 	 * @param retired The retired to set.
 	 */
 	@Override
-	public void setRetired(Boolean retired) {
+	public void setRetired(boolean retired) {
 		this.retired = retired;
 	}
 
@@ -1692,9 +1693,9 @@ public class Concept extends BaseOpenmrsObject implements Auditable, Retireable,
 		List<ConceptSet> sortedConceptSets = getSortedConceptSets();
 		int setsSize = sortedConceptSets.size();
 
-		//after sorting, we need to reset the sort weights because retired
-		//sets have moved to the bottom and hence need to be reassigned
-		//higher sort weights than the non retired ones
+		// after sorting, we need to reset the sort weights because retired
+		// sets have moved to the bottom and hence need to be reassigned
+		// higher sort weights than the non retired ones
 		double weight = 990.0;
 		for (ConceptSet conceptSet : sortedConceptSets) {
 			weight += 10.0;

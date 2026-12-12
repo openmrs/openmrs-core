@@ -35,7 +35,7 @@ import org.openmrs.api.db.hibernate.search.SearchAnalysis;
 @Audited
 public abstract class BaseOpenmrsMetadata extends BaseOpenmrsObject implements OpenmrsMetadata {
 
-	//***** Properties *****
+	// ***** Properties *****
 	@Column(name = "name", nullable = false, length = 255)
 	@FullTextField(analyzer = SearchAnalysis.NAME_ANALYZER)
 	private String name;
@@ -59,7 +59,7 @@ public abstract class BaseOpenmrsMetadata extends BaseOpenmrsObject implements O
 
 	@Column(name = "retired", nullable = false)
 	@GenericField
-	private Boolean retired = Boolean.FALSE;
+	private boolean retired = false;
 
 	@Column(name = "date_retired")
 	private Date dateRetired;
@@ -71,7 +71,7 @@ public abstract class BaseOpenmrsMetadata extends BaseOpenmrsObject implements O
 	@Column(name = "retire_reason", length = 255)
 	private String retireReason;
 
-	//***** Constructors *****
+	// ***** Constructors *****
 
 	/**
 	 * Default Constructor
@@ -79,7 +79,7 @@ public abstract class BaseOpenmrsMetadata extends BaseOpenmrsObject implements O
 	public BaseOpenmrsMetadata() {
 	}
 
-	//***** Property Access *****
+	// ***** Property Access *****
 
 	/**
 	 * @return the name
@@ -186,32 +186,27 @@ public abstract class BaseOpenmrsMetadata extends BaseOpenmrsObject implements O
 	}
 
 	/**
-	 * @deprecated as of 2.0, use {@link #getRetired()}
 	 * @see org.openmrs.Retireable#isRetired()
 	 */
 	@Override
-	@Deprecated
-	public Boolean isRetired() {
-		return getRetired();
-	}
-
-	/**
-	 * This method delegates to {@link #isRetired()}. This is only needed for jstl syntax like
-	 * ${fieldType.retired} because the return type is a Boolean object instead of a boolean primitive
-	 * type.
-	 *
-	 * @see org.openmrs.Retireable#isRetired()
-	 */
-	@Override
-	public Boolean getRetired() {
+	public boolean isRetired() {
 		return retired;
 	}
 
 	/**
-	 * @see org.openmrs.Retireable#setRetired(java.lang.Boolean)
+	 * @deprecated as of 3.0.0, use {@link #isRetired()}
 	 */
 	@Override
-	public void setRetired(Boolean retired) {
+	@Deprecated(since = "3.0.0")
+	public boolean getRetired() {
+		return isRetired();
+	}
+
+	/**
+	 * @see org.openmrs.Retireable#setRetired(boolean)
+	 */
+	@Override
+	public void setRetired(boolean retired) {
 		this.retired = retired;
 	}
 

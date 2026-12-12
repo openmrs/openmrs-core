@@ -32,7 +32,7 @@ import org.hibernate.search.mapper.pojo.mapping.definition.annotation.GenericFie
 @Audited
 public abstract class BaseOpenmrsData extends BaseOpenmrsObject implements OpenmrsData {
 
-	//***** Properties *****
+	// ***** Properties *****
 	@ManyToOne(optional = false, fetch = FetchType.LAZY)
 	@JoinColumn(name = "creator", updatable = false)
 	protected User creator;
@@ -49,7 +49,7 @@ public abstract class BaseOpenmrsData extends BaseOpenmrsObject implements Openm
 
 	@Column(name = "voided", nullable = false)
 	@GenericField
-	private Boolean voided = Boolean.FALSE;
+	private boolean voided = false;
 
 	@Column(name = "date_voided")
 	private Date dateVoided;
@@ -61,7 +61,7 @@ public abstract class BaseOpenmrsData extends BaseOpenmrsObject implements Openm
 	@Column(name = "void_reason", length = 255)
 	private String voidReason;
 
-	//***** Constructors *****
+	// ***** Constructors *****
 
 	/**
 	 * Default Constructor
@@ -69,7 +69,7 @@ public abstract class BaseOpenmrsData extends BaseOpenmrsObject implements Openm
 	public BaseOpenmrsData() {
 	}
 
-	//***** Property Access *****
+	// ***** Property Access *****
 
 	/**
 	 * @see org.openmrs.OpenmrsData#getCreator()
@@ -144,28 +144,27 @@ public abstract class BaseOpenmrsData extends BaseOpenmrsObject implements Openm
 	}
 
 	/**
-	 * @deprecated as of 2.0, use {@link #getVoided()}
 	 * @see org.openmrs.Voidable#isVoided()
 	 */
 	@Override
-	@Deprecated
-	public Boolean isVoided() {
-		return getVoided();
-	}
-
-	/**
-	 * @see org.openmrs.Voidable#getVoided()
-	 */
-	@Override
-	public Boolean getVoided() {
+	public boolean isVoided() {
 		return voided;
 	}
 
 	/**
-	 * @see org.openmrs.Voidable#setVoided(java.lang.Boolean)
+	 * @deprecated as of 3.0.0, use {@link #isVoided()}
 	 */
 	@Override
-	public void setVoided(Boolean voided) {
+	@Deprecated(since = "3.0.0")
+	public boolean getVoided() {
+		return isVoided();
+	}
+
+	/**
+	 * @see org.openmrs.Voidable#setVoided(boolean)
+	 */
+	@Override
+	public void setVoided(boolean voided) {
 		this.voided = voided;
 	}
 

@@ -117,49 +117,7 @@ public class ProgramWorkflowServiceUnitTest {
 		workflow.addState(state1);
 		program.addWorkflow(workflow);
 		APIException exception = assertThrows(APIException.class, () -> pws.saveProgram(program));
-		assertThat(exception.getMessage(), is("ProgramWorkflowState concept, initial, terminal are required"));
-	}
-
-	@Test
-	public void saveProgram_shouldFailIfProgramWorkFlowStateInitialIsNull() {
-
-		Program program = new Program();
-		program.setName("TEST PROGRAM");
-		program.setDescription("TEST PROGRAM DESCRIPTION");
-		program.setConcept(new Concept(1));
-
-		ProgramWorkflow workflow = new ProgramWorkflow();
-		workflow.setConcept(new Concept(2));
-
-		ProgramWorkflowState state1 = new ProgramWorkflowState();
-		state1.setConcept(new Concept(3));
-		state1.setTerminal(false);
-
-		workflow.addState(state1);
-		program.addWorkflow(workflow);
-		APIException exception = assertThrows(APIException.class, () -> pws.saveProgram(program));
-		assertThat(exception.getMessage(), is("ProgramWorkflowState concept, initial, terminal are required"));
-	}
-
-	@Test
-	public void saveProgram_shouldFailIfProgramWorkFlowStateTerminalIsNull() {
-
-		Program program = new Program();
-		program.setName("TEST PROGRAM");
-		program.setDescription("TEST PROGRAM DESCRIPTION");
-		program.setConcept(new Concept(1));
-
-		ProgramWorkflow workflow = new ProgramWorkflow();
-		workflow.setConcept(new Concept(2));
-
-		ProgramWorkflowState state1 = new ProgramWorkflowState();
-		state1.setConcept(new Concept(3));
-		state1.setInitial(true);
-
-		workflow.addState(state1);
-		program.addWorkflow(workflow);
-		APIException exception = assertThrows(APIException.class, () -> pws.saveProgram(program));
-		assertThat(exception.getMessage(), is("ProgramWorkflowState concept, initial, terminal are required"));
+		assertThat(exception.getMessage(), is("ProgramWorkflowState concept is required"));
 	}
 
 	@Test

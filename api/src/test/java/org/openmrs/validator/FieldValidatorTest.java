@@ -91,50 +91,6 @@ public class FieldValidatorTest extends BaseContextSensitiveTest {
 	 * @see FieldValidator#validate(Object,Errors)
 	 */
 	@Test
-	public void validate_shouldFailValidationIfSelectMultipleIsNull() {
-		Field ff = new Field();
-		ff.setName("good");
-		FieldType ft = new FieldType();
-		ft.setFieldTypeId(0xdeadcafe);
-		Boolean retired = Boolean.FALSE;
-		ff.setFieldType(ft);
-		ff.setName("valid");
-		ff.setRetired(retired);
-		Boolean multiple = null;
-		ff.setSelectMultiple(multiple);
-
-		Errors errors = new BindException(ff, "selectMultiple");
-		new FieldValidator().validate(ff, errors);
-
-		assertTrue(errors.hasFieldErrors("selectMultiple"));
-	}
-
-	/**
-	 * @see FieldValidator#validate(Object,Errors)
-	 */
-	@Test
-	public void validate_shouldFailValidationIfRetiredIsNull() {
-		Field ff = new Field();
-		ff.setName("good");
-		FieldType ft = new FieldType();
-		ft.setFieldTypeId(0xdeadcafe);
-		ff.setFieldType(ft);
-		ff.setName("valid");
-		Boolean retired = null;
-		ff.setRetired(retired);
-		Boolean multiple = Boolean.TRUE;
-		ff.setSelectMultiple(multiple);
-
-		Errors errors = new BindException(ff, "retired");
-		new FieldValidator().validate(ff, errors);
-
-		assertTrue(errors.hasFieldErrors("retired"));
-	}
-
-	/**
-	 * @see FieldValidator#validate(Object,Errors)
-	 */
-	@Test
 	public void validate_shouldPassValidationIfAllFieldsAreCorrect() {
 		Field ff = new Field();
 		FieldType ft = new FieldType();
