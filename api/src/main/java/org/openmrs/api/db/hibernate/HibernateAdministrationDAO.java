@@ -145,6 +145,25 @@ public class HibernateAdministrationDAO implements AdministrationDAO, Applicatio
 		return session.createQuery(query).uniqueResult();
 	}
 
+	/**
+	 * @see org.openmrs.api.db.AdministrationDAO#getGlobalPropertyValue(java.lang.String)
+	 */
+	@Override
+	public String getGlobalPropertyValue(String propertyName) {
+		if (propertyName == null) {
+			throw new IllegalArgumentException("propertyName is required");
+		}
+
+		Session session = sessionFactory.getCurrentSession();
+		CriteriaBuilder cb = session.getCriteriaBuilder();
+		CriteriaQuery<String> query = cb.createQuery(String.class);
+		Root<GlobalProperty> root = query.from(GlobalProperty.class);
+		query.select(root.get("propertyValue"));
+		// compared as given, since isDatabaseStringComparisonCaseSensitive() loads a GlobalProperty itself
+		query.where(cb.equal(root.get(PROPERTY), propertyName));
+		return session.createQuery(query).uniqueResult();
+	}
+
 	@Override
 	public GlobalProperty getGlobalPropertyByUuid(String uuid) throws DAOException {
 		return HibernateUtil.getUniqueEntityByUUID(sessionFactory, GlobalProperty.class, uuid);
