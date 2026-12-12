@@ -36,8 +36,10 @@ import org.hibernate.engine.spi.CascadeStyle;
 import org.hibernate.engine.spi.CascadingAction;
 import org.hibernate.engine.spi.CascadingActions;
 import org.hibernate.engine.spi.SessionFactoryImplementor;
+import org.hibernate.engine.spi.SharedSessionContractImplementor;
 import org.hibernate.persister.entity.EntityPersister;
 import org.hibernate.proxy.HibernateProxy;
+import org.hibernate.type.CompositeType;
 import org.hibernate.type.ManyToOneType;
 import org.hibernate.type.Type;
 import org.openmrs.Location;
@@ -95,8 +97,9 @@ public class HibernateUtil {
 	}
 
 	/**
-	 * Validates that non-cascaded {@code @ManyToOne} associations on {@code entity} do not reference
-	 * unsaved transient instances, failing fast before Hibernate defers the error until flush.
+	 * Validates that non-cascaded {@code @ManyToOne} associations on {@code entity} (including inside
+	 * embedded components) do not reference unsaved transient instances, failing fast before Hibernate
+	 * defers the error until flush.
 	 */
 	private static void validateNonCascadedAssociations(Session session, Object entity, CascadingAction<?> action) {
 		if (entity == null || !Hibernate.isInitialized(entity)) {
@@ -109,6 +112,7 @@ public class HibernateUtil {
 			return;
 		}
 		PersistenceUnitUtil persistenceUnitUtil = session.getSessionFactory().getPersistenceUnitUtil();
+		SharedSessionContractImplementor sessionImpl = session.unwrap(SharedSessionContractImplementor.class);
 		String[] propertyNames = persister.getPropertyNames();
 		Type[] propertyTypes = persister.getPropertyTypes();
 		CascadeStyle[] cascadeStyles = persister.getPropertyCascadeStyles();
@@ -116,25 +120,44 @@ public class HibernateUtil {
 		boolean[] updateability = persister.getPropertyUpdateability();
 
 		for (int i = 0; i < propertyNames.length; i++) {
-			if (!(propertyTypes[i] instanceof ManyToOneType)) {
-				continue;
-			}
 			if (!insertability[i] && !updateability[i]) {
 				continue;
 			}
-			CascadeStyle cascadeStyle = cascadeStyles[i];
-			if (cascadeStyle != null && cascadeStyle.doCascade(action)) {
-				continue;
+			if (propertyTypes[i] instanceof ManyToOneType || propertyTypes[i] instanceof CompositeType) {
+				validateProperty(session, sessionImpl, persistenceUnitUtil, entityClass, propertyNames[i], propertyTypes[i],
+				    cascadeStyles[i], persister.getPropertyValue(entity, i), action);
 			}
-			Object associated = persister.getPropertyValue(entity, i);
-			if (associated == null || associated instanceof HibernateProxy || session.contains(associated)) {
-				continue;
+		}
+	}
+
+	private static void validateProperty(Session session, SharedSessionContractImplementor sessionImpl,
+	        PersistenceUnitUtil persistenceUnitUtil, Class<?> entityClass, String propertyPath, Type propertyType,
+	        CascadeStyle cascadeStyle, Object value, CascadingAction<?> action) {
+		if (value == null) {
+			return;
+		}
+		if (propertyType instanceof CompositeType compositeType) {
+			String[] subNames = compositeType.getPropertyNames();
+			Type[] subTypes = compositeType.getSubtypes();
+			for (int i = 0; i < subNames.length; i++) {
+				if (subTypes[i] instanceof ManyToOneType || subTypes[i] instanceof CompositeType) {
+					validateProperty(session, sessionImpl, persistenceUnitUtil, entityClass,
+					    propertyPath + "." + subNames[i], subTypes[i], compositeType.getCascadeStyle(i),
+					    compositeType.getPropertyValue(value, i, sessionImpl), action);
+				}
 			}
-			if (persistenceUnitUtil.getIdentifier(associated) == null) {
-				throw new DAOException("Cannot persist " + entityClass.getSimpleName() + " with unsaved transient "
-				        + Hibernate.getClass(associated).getSimpleName() + " in non-cascaded association '"
-				        + propertyNames[i] + "'. Save the associated entity first.");
-			}
+			return;
+		}
+		if (cascadeStyle != null && cascadeStyle.doCascade(action)) {
+			return;
+		}
+		if (value instanceof HibernateProxy || session.contains(value)) {
+			return;
+		}
+		if (persistenceUnitUtil.getIdentifier(value) == null) {
+			throw new DAOException("Cannot persist " + entityClass.getSimpleName() + " with unsaved transient "
+			        + Hibernate.getClass(value).getSimpleName() + " in non-cascaded association '" + propertyPath
+			        + "'. Save the associated entity first.");
 		}
 	}
 

@@ -26,6 +26,7 @@ import org.openmrs.Patient;
 import org.openmrs.User;
 import org.openmrs.Visit;
 import org.openmrs.api.context.Context;
+import org.openmrs.api.db.DAOException;
 import org.openmrs.api.db.DiagnosisDAO;
 import org.openmrs.test.jupiter.BaseContextSensitiveTest;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -33,6 +34,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class HibernateDiagnosisDAOTest extends BaseContextSensitiveTest {
 
@@ -154,5 +157,22 @@ public class HibernateDiagnosisDAOTest extends BaseContextSensitiveTest {
 		assertNotNull(diagnosis);
 		diagnosisDAO.deleteDiagnosis(diagnosis);
 		assertNull(diagnosisDAO.getDiagnosisByUuid(uuid));
+	}
+
+	@Test
+	public void shouldFailFastGivenTransientCodedConceptInEmbeddedDiagnosis() {
+		Diagnosis diagnosis = new Diagnosis();
+		diagnosis.setEncounter(new Encounter(3));
+		diagnosis.setRank(2);
+		diagnosis.setCertainty(ConditionVerificationStatus.CONFIRMED);
+		diagnosis.setPatient(new Patient(2));
+		diagnosis.setDiagnosis(new CodedOrFreeText(new Concept(), null, null));
+		diagnosis.setCreator(new User(1));
+		diagnosis.setVoided(false);
+		diagnosis.setDateCreated(new Date());
+
+		DAOException ex = assertThrows(DAOException.class, () -> diagnosisDAO.saveDiagnosis(diagnosis));
+		assertTrue(ex.getMessage().contains("diagnosis.coded"));
+		assertTrue(ex.getMessage().contains("Concept"));
 	}
 }
