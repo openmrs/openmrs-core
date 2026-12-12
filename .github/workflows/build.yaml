@@ -51,9 +51,17 @@ jobs:
           java-version: ${{ matrix.java-version }}
           cache: 'maven'
       - name: Install dependencies
-        run: mvn clean install -DskipTests=true -D"maven.javadoc.skip"=true -D"spotbugs.skip"=${{ matrix.java-version != '21' || matrix.platform != 'ubuntu-latest' }} --batch-mode --show-version --file pom.xml
+        run: mvn clean install -DskipTests=true -D"maven.javadoc.skip"=true -D"spotbugs.skip"=${{ matrix.java-version != '21' || matrix.platform != 'ubuntu-latest' }} -Dmaven.wagon.http.retryHandler.count=5 -Daether.connector.http.retries=5 --batch-mode --show-version --no-transfer-progress --file pom.xml
       - name: Test
-        run: mvn test ${{ matrix.test-profile }} --batch-mode --file pom.xml
+        run: >
+          mvn test
+          ${{ matrix.test-profile }}
+          -Dmaven.wagon.http.retryHandler.count=5
+          -Daether.connector.http.retries=5
+          --batch-mode
+          --show-version
+          --no-transfer-progress
+          --file pom.xml
       - name: Upload SpotBugs reports
         if: ${{ matrix.test-profile == '' && matrix.java-version == '21' && matrix.platform == 'ubuntu-latest' && (success() || failure()) }}
         uses: actions/upload-artifact@v7
@@ -104,6 +112,9 @@ jobs:
                 server-id: openmrs-repo-snapshots
                 server-username: MAVEN_REPO_USERNAME
                 server-password: MAVEN_REPO_API_KEY
+          - name: Pre-fetch dependencies
+            run: >
+                  run: mvn dependency:go-offline --batch-mode --no-transfer-progress --file pom.xml
           - name: Check project version is a SNAPSHOT
             id: snapshot
             run: |
