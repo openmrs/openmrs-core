@@ -21,6 +21,8 @@ import java.util.List;
 import java.util.Map;
 
 import org.apache.commons.lang3.StringUtils;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.openmrs.Concept;
@@ -33,12 +35,15 @@ import org.openmrs.VisitAttributeType;
 import org.openmrs.VisitType;
 import org.openmrs.api.context.Context;
 import org.openmrs.customdatatype.datatype.FreeTextDatatype;
+import org.openmrs.parameter.VisitSearchCriteria;
+import org.openmrs.parameter.VisitSearchCriteriaBuilder;
 import org.openmrs.test.TestUtil;
 import org.openmrs.test.jupiter.BaseContextSensitiveTest;
 import org.openmrs.util.GlobalPropertiesTestHelper;
 import org.openmrs.util.OpenmrsConstants;
 
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.is;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -59,6 +64,8 @@ public class VisitServiceTest extends BaseContextSensitiveTest {
 	protected static final String VISITS_WITH_DATES_XML = "org/openmrs/api/include/VisitServiceTest-otherVisits.xml";
 
 	protected static final String VISITS_ATTRIBUTES_XML = "org/openmrs/api/include/VisitServiceTest-visitAttributes.xml";
+
+	protected static final String PAGED_VISITS_XML = "org/openmrs/api/include/VisitServiceTest-pagedVisits.xml";
 
 	private GlobalPropertiesTestHelper globalPropertiesTestHelper;
 
@@ -988,4 +995,104 @@ public class VisitServiceTest extends BaseContextSensitiveTest {
 		return visitService.getVisits(null, null, null, null, null, null, null, null, null, true, true).size();
 	}
 
+	@Test
+	public void getVisits_shouldReturnOnlyTheRequestedPageInStartOrder() {
+		// non-voided visits, most recently started first; visitId breaks ties between 5, 4 and 1
+		assertThat(visitIds(visitService.getVisits(new VisitSearchCriteriaBuilder().build())), contains(8, 3, 2, 5, 4, 1));
+
+		assertThat(visitIds(visitService.getVisits(new VisitSearchCriteriaBuilder().maxResults(2).build())), contains(8, 3));
+		assertThat(visitIds(visitService.getVisits(new VisitSearchCriteriaBuilder().startIndex(2).maxResults(2).build())),
+		    contains(2, 5));
+		assertThat(visitIds(visitService.getVisits(new VisitSearchCriteriaBuilder().startIndex(4).maxResults(2).build())),
+		    contains(4, 1));
+		assertThat(visitService.getVisits(new VisitSearchCriteriaBuilder().startIndex(6).maxResults(2).build()), empty());
+	}
+
+	@Test
+	public void getVisits_shouldIgnoreANegativeStartIndexAndANonPositiveMaxResults() {
+		VisitSearchCriteria criteria = new VisitSearchCriteriaBuilder().startIndex(-1).maxResults(0).build();
+
+		assertThat(visitIds(visitService.getVisits(criteria)), contains(8, 3, 2, 5, 4, 1));
+	}
+
+	@Test
+	public void getVisits_shouldFillAPageWithVisitsMatchingTheAttributeValues() {
+		executeDataSet(PAGED_VISITS_XML);
+		Map<VisitAttributeType, String> maternityWard = Collections.singletonMap(visitService.getVisitAttributeType(9001),
+		    "Maternity");
+
+		// visit 8 has a Maternity value too, but for the Referral type, so it must not match
+		assertThat(
+		    visitIds(
+		        visitService.getVisits(new VisitSearchCriteriaBuilder().serializedAttributeValues(maternityWard).build())),
+		    contains(4, 1));
+
+		// the matching visits, 4 and 1, sort after every visit that does not match
+		assertThat(
+		    visitIds(visitService.getVisits(
+		        new VisitSearchCriteriaBuilder().serializedAttributeValues(maternityWard).maxResults(1).build())),
+		    contains(4));
+		assertThat(visitIds(visitService.getVisits(
+		    new VisitSearchCriteriaBuilder().serializedAttributeValues(maternityWard).startIndex(1).maxResults(1).build())),
+		    contains(1));
+	}
+
+	@Test
+	public void getVisits_shouldMatchVisitsWithAnyOfTheAttributeValues() {
+		executeDataSet(PAGED_VISITS_XML);
+		Map<VisitAttributeType, String> attributeValues = new HashMap<>();
+		attributeValues.put(visitService.getVisitAttributeType(9001), "Maternity");
+		attributeValues.put(visitService.getVisitAttributeType(9002), "Community");
+
+		// visit 2's Maternity attribute is voided and visit 3 is in a different ward
+		assertThat(
+		    visitIds(
+		        visitService.getVisits(new VisitSearchCriteriaBuilder().serializedAttributeValues(attributeValues).build())),
+		    contains(5, 4, 1));
+	}
+
+	@Test
+	public void getVisits_shouldNotMatchAnyVisitsForAnEmptyMapOfAttributeValues() {
+		assertThat(
+		    visitService.getVisits(new VisitSearchCriteriaBuilder().serializedAttributeValues(new HashMap<>()).build()),
+		    empty());
+	}
+
+	@Test
+	public void getVisitCount_shouldCountEveryMatchingVisitIgnoringPaging() {
+		executeDataSet(PAGED_VISITS_XML);
+
+		assertEquals(6, visitService.getVisitCount(new VisitSearchCriteriaBuilder().startIndex(2).maxResults(2).build()));
+		assertEquals(7, visitService.getVisitCount(new VisitSearchCriteriaBuilder().includeVoided(true).build()));
+		assertEquals(4, visitService.getVisitCount(new VisitSearchCriteriaBuilder()
+		        .patient(Context.getPatientService().getPatient(2)).includeVoided(true).build()));
+		assertEquals(2, visitService.getVisitCount(new VisitSearchCriteriaBuilder()
+		        .serializedAttributeValues(Collections.singletonMap(visitService.getVisitAttributeType(9001), "Maternity"))
+		        .maxResults(1).build()));
+	}
+
+	@Test
+	public void getVisits_shouldLoadTheEncountersOfAPageOfVisitsInOneQuery() {
+		executeDataSet(PAGED_VISITS_XML);
+		Context.flushSession();
+		Context.clearSession();
+		Statistics stats = ((SessionFactory) applicationContext.getBean("sessionFactory")).getStatistics();
+		stats.clear();
+
+		List<Visit> visits = visitService.getVisits(new VisitSearchCriteriaBuilder().build());
+		assertEquals(6, visits.size());
+		int encounterCount = visits.stream().mapToInt(visit -> visit.getEncounters().size()).sum();
+
+		assertEquals(5, encounterCount);
+		assertEquals(1, stats.getCollectionStatistics(Visit.class.getName() + ".encounters").getFetchCount(),
+		    "a page of visits should load its encounters in one batched select");
+	}
+
+	private static List<Integer> visitIds(List<Visit> visits) {
+		List<Integer> ids = new ArrayList<>();
+		for (Visit visit : visits) {
+			ids.add(visit.getVisitId());
+		}
+		return ids;
+	}
 }

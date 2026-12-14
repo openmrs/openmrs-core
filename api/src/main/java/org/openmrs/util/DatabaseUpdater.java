@@ -32,7 +32,6 @@ import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Properties;
 import java.util.Set;
 
@@ -277,8 +276,9 @@ public class DatabaseUpdater {
 	}
 
 	/**
-	 * Determine if Liquibase updates are required. If OpenMRS Core version did not change, then do not
-	 * run any checks unless <b>optimized.startup</b> runtime property is set to <b>false</b>.
+	 * Determine if Liquibase updates are required. If the stored core.version names this build of
+	 * OpenMRS Core (see {@link OpenmrsConstants#isCoreVersionChanged(String)}), then do not run any
+	 * checks unless <b>optimized.startup</b> runtime property is set to <b>false</b>.
 	 *
 	 * @return true/false whether database updates are required
 	 * @throws Exception when an exception is raised while processing Liquibase changelog files
@@ -296,10 +296,9 @@ public class DatabaseUpdater {
 				}
 			}
 		}
-		String currentCoreVersion = OpenmrsConstants.OPENMRS_VERSION_SHORT;
 		boolean optimizedStartup = Context.isOptimizedStartup();
 
-		if (optimizedStartup && Objects.equals(storedCoreVersion, currentCoreVersion)) {
+		if (optimizedStartup && !OpenmrsConstants.isCoreVersionChanged(storedCoreVersion)) {
 			log.info("No core version changed. Skipping database updates.");
 			return false;
 		}

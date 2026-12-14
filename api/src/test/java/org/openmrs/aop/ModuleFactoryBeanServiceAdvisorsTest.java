@@ -12,15 +12,19 @@ package org.openmrs.aop;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import org.aopalliance.aop.Advice;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.openmrs.api.AdministrationService;
 import org.openmrs.api.ConceptService;
 import org.openmrs.api.OrderService;
+import org.openmrs.api.PatientService;
 import org.openmrs.api.context.Context;
 import org.openmrs.test.jupiter.BaseContextSensitiveTest;
 import org.springframework.aop.framework.Advised;
+import org.springframework.aop.framework.AopProxyUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.config.BeanDefinitionHolder;
@@ -32,6 +36,7 @@ import org.springframework.transaction.annotation.AnnotationTransactionAttribute
 import org.springframework.transaction.interceptor.TransactionInterceptor;
 import org.springframework.transaction.interceptor.TransactionProxyFactoryBean;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -39,7 +44,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Core services must keep their advisors when a module declares a service with a
  * {@link org.springframework.transaction.interceptor.TransactionProxyFactoryBean} whose target
- * references core services.
+ * references core services. TestingApplicationContext.xml declares one such service for each kind
+ * of target: a plain bean (conceptService, adminService), an inner bean (orderService) and a
+ * {@link org.springframework.aop.TargetSource} (patientService).
  */
 public class ModuleFactoryBeanServiceAdvisorsTest extends BaseContextSensitiveTest {
 
@@ -55,20 +62,28 @@ public class ModuleFactoryBeanServiceAdvisorsTest extends BaseContextSensitiveTe
 	@Qualifier("orderService")
 	private OrderService orderService;
 
+	@Autowired
+	@Qualifier("patientService")
+	private PatientService patientService;
+
 	@Test
 	public void coreServicesReferencedByModuleFactoryBean_shouldKeepCoreAdvisors() {
-		for (Object service : List.of(conceptService, adminService, orderService)) {
+		assertAll(Stream.of(conceptService, adminService, orderService, patientService).map(service -> (Executable) () -> {
+			String name = AopProxyUtils.ultimateTargetClass(service).getSimpleName();
 			List<Advice> advices = Arrays.stream(((Advised) service).getAdvisors()).map(a -> a.getAdvice()).toList();
-			assertTrue(advices.stream().anyMatch(AuthorizationAdvice.class::isInstance), "authorization: " + advices);
-			assertTrue(advices.stream().anyMatch(RequiredDataAdvice.class::isInstance), "required data: " + advices);
-			assertTrue(advices.stream().anyMatch(TransactionInterceptor.class::isInstance), "transaction: " + advices);
-		}
+			assertTrue(advices.stream().anyMatch(AuthorizationAdvice.class::isInstance),
+			    name + " authorization: " + advices);
+			assertTrue(advices.stream().anyMatch(RequiredDataAdvice.class::isInstance), name + " required data: " + advices);
+			assertTrue(advices.stream().anyMatch(TransactionInterceptor.class::isInstance),
+			    name + " transaction: " + advices);
+		}));
 	}
 
 	@Test
 	public void coreServicesReferencedByModuleFactoryBean_shouldStillBeAuthorized() {
 		Context.logout();
 		assertThrows(AccessDeniedException.class, () -> conceptService.getConcept(3));
+		assertThrows(AccessDeniedException.class, () -> patientService.getPatient(2));
 	}
 
 	@Test
@@ -129,6 +144,12 @@ public class ModuleFactoryBeanServiceAdvisorsTest extends BaseContextSensitiveTe
 		}
 
 		public void setAdminService(AdministrationService adminService) {
+		}
+	}
+
+	public static class TargetSourceModuleServiceImpl implements FactoryBeanModuleService {
+
+		public void setPatientService(PatientService patientService) {
 		}
 	}
 
