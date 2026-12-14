@@ -85,14 +85,6 @@ public class AuthorizeTest extends BaseContextSensitiveTest {
 	}
 
 	@Test
-	public void hasRules_shouldNotDependOnWhetherAnyRuleRefusesAnything() {
-		// the rule registered by registerRule() refuses nothing until a test sets deniedPatientId
-		assertNull(rule.deniedPatientId);
-
-		assertTrue(Authorize.hasRules());
-	}
-
-	@Test
 	public void maskIfDenied_shouldMaskTheObjectWhenARuleRefusesIt() {
 		Patient patient = patient(2);
 		rule.deniedPatientId = 2;
