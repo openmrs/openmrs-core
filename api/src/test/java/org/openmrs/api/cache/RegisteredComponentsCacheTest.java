@@ -16,6 +16,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 import org.openmrs.PrivilegeListener;
+import org.openmrs.UserSessionListener;
 import org.openmrs.api.context.Context;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -45,6 +46,18 @@ public class RegisteredComponentsCacheTest {
 	}
 
 	@Test
+	void get_shouldCacheAnEmptyResult() {
+		try (MockedStatic<Context> context = mockStatic(Context.class)) {
+			context.when(() -> Context.getRegisteredComponents(PrivilegeListener.class)).thenReturn(new ArrayList<>());
+
+			cache.get();
+			cache.get();
+
+			context.verify(() -> Context.getRegisteredComponents(PrivilegeListener.class), times(1));
+		}
+	}
+
+	@Test
 	void clear_shouldCauseTheNextGetToLookUpComponentsAgain() {
 		try (MockedStatic<Context> context = mockStatic(Context.class)) {
 			context.when(() -> Context.getRegisteredComponents(PrivilegeListener.class))
@@ -55,6 +68,26 @@ public class RegisteredComponentsCacheTest {
 			cache.get();
 
 			context.verify(() -> Context.getRegisteredComponents(PrivilegeListener.class), times(2));
+		}
+	}
+
+	@Test
+	void clearAll_shouldCauseEveryCacheToLookUpComponentsAgain() {
+		RegisteredComponentsCache<UserSessionListener> other = new RegisteredComponentsCache<>(UserSessionListener.class);
+		try (MockedStatic<Context> context = mockStatic(Context.class)) {
+			context.when(() -> Context.getRegisteredComponents(PrivilegeListener.class))
+			        .thenAnswer(invocation -> new ArrayList<>());
+			context.when(() -> Context.getRegisteredComponents(UserSessionListener.class))
+			        .thenAnswer(invocation -> new ArrayList<>());
+
+			cache.get();
+			other.get();
+			RegisteredComponentsCache.clearAll();
+			cache.get();
+			other.get();
+
+			context.verify(() -> Context.getRegisteredComponents(PrivilegeListener.class), times(2));
+			context.verify(() -> Context.getRegisteredComponents(UserSessionListener.class), times(2));
 		}
 	}
 

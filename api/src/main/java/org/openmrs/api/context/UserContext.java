@@ -820,17 +820,6 @@ public class UserContext implements Serializable {
 	}
 
 	/**
-	 * Clears cached listener registrations so that listeners contributed by refreshed application or
-	 * module contexts are discovered again.
-	 *
-	 * @since 2.8.10
-	 */
-	public static void clearCachedListeners() {
-		privilegeListeners.clear();
-		userSessionListeners.clear();
-	}
-
-	/**
 	 * Convenience method that sets the default location of the currently authenticated user using the
 	 * value of the user's default location property
 	 */

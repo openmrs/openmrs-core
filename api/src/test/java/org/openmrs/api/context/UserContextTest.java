@@ -24,6 +24,7 @@ import org.openmrs.UserSessionListener;
 import org.openmrs.api.APIAuthenticationException;
 import org.openmrs.api.PersonService;
 import org.openmrs.api.UserService;
+import org.openmrs.api.cache.RegisteredComponentsCache;
 import org.openmrs.security.UserKeyGenerator;
 import org.openmrs.test.jupiter.BaseContextSensitiveTest;
 import org.openmrs.util.OpenmrsConstants;
@@ -332,7 +333,7 @@ public class UserContextTest extends BaseContextSensitiveTest {
 	@Test
 	void hasPrivilege_shouldCachePrivilegeListeners() {
 		try (MockedStatic<Context> contextMock = Mockito.mockStatic(Context.class)) {
-			UserContext.clearCachedListeners();
+			RegisteredComponentsCache.clearAll();
 			PrivilegeListener privilegeListener = mock(PrivilegeListener.class);
 
 			contextMock.when(() -> Context.getRegisteredComponents(PrivilegeListener.class))
@@ -347,7 +348,7 @@ public class UserContextTest extends BaseContextSensitiveTest {
 			// The listener lookup should happen only once because the result is cached.
 			contextMock.verify(() -> Context.getRegisteredComponents(PrivilegeListener.class), times(1));
 		} finally {
-			UserContext.clearCachedListeners();
+			RegisteredComponentsCache.clearAll();
 		}
 	}
 
@@ -432,61 +433,12 @@ public class UserContextTest extends BaseContextSensitiveTest {
 	}
 
 	/**
-	 * @see org.openmrs.api.context.UserContext#hasPrivilege(java.lang.String)
-	 */
-	@Test
-	void hasPrivilege_shouldCacheEmptyPrivilegeListenerList() {
-		try (MockedStatic<Context> contextMock = Mockito.mockStatic(Context.class)) {
-			UserContext.clearCachedListeners();
-			contextMock.when(() -> Context.getRegisteredComponents(PrivilegeListener.class))
-			        .thenReturn(Collections.emptyList());
-
-			UserContext userContext = new UserContext(new TestUsernameAuthenticationScheme());
-			userContext.addProxyPrivilege("Some Privilege");
-
-			userContext.hasPrivilege("Some Privilege");
-			userContext.hasPrivilege("Some Privilege");
-
-			// An empty listener list should also be cached, avoiding another lookup.
-			contextMock.verify(() -> Context.getRegisteredComponents(PrivilegeListener.class), times(1));
-		} finally {
-			UserContext.clearCachedListeners();
-		}
-	}
-
-	/**
-	 * @see org.openmrs.api.context.UserContext#clearCachedListeners()
-	 */
-	@Test
-	void clearCachedListeners_shouldCausePrivilegeListenerLookupAgain() {
-		try (MockedStatic<Context> contextMock = Mockito.mockStatic(Context.class)) {
-			UserContext.clearCachedListeners();
-			contextMock.when(() -> Context.getRegisteredComponents(PrivilegeListener.class))
-			        .thenReturn(Collections.emptyList());
-
-			UserContext userContext = new UserContext(new TestUsernameAuthenticationScheme());
-			userContext.addProxyPrivilege("Some Privilege");
-
-			// The first lookup populates the cache.
-			userContext.hasPrivilege("Some Privilege");
-
-			// Clearing the cache should force the next privilege check to look up listeners again.
-			UserContext.clearCachedListeners();
-			userContext.hasPrivilege("Some Privilege");
-
-			contextMock.verify(() -> Context.getRegisteredComponents(PrivilegeListener.class), times(2));
-		} finally {
-			UserContext.clearCachedListeners();
-		}
-	}
-
-	/**
 	 * @see org.openmrs.api.context.UserContext#logout()
 	 */
 	@Test
 	void logout_shouldCacheAndNotifyUserSessionListeners() {
 		try (MockedStatic<Context> contextMock = Mockito.mockStatic(Context.class)) {
-			UserContext.clearCachedListeners();
+			RegisteredComponentsCache.clearAll();
 
 			UserSessionListener listener = mock(UserSessionListener.class);
 			contextMock.when(() -> Context.getRegisteredComponents(UserSessionListener.class))
@@ -503,7 +455,7 @@ public class UserContextTest extends BaseContextSensitiveTest {
 			verify(listener, times(2)).loggedInOrOut(null, UserSessionListener.Event.LOGOUT,
 			    UserSessionListener.Status.SUCCESS);
 		} finally {
-			UserContext.clearCachedListeners();
+			RegisteredComponentsCache.clearAll();
 		}
 	}
 }

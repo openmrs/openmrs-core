@@ -7,23 +7,23 @@
  * Copyright (C) OpenMRS Inc. OpenMRS is a registered trademark and the OpenMRS
  * graphic logo is a trademark of OpenMRS Inc.
  */
-package org.openmrs.web;
+package org.openmrs.api.cache;
 
 import org.springframework.context.ApplicationListener;
 import org.springframework.context.event.ContextRefreshedEvent;
 import org.springframework.stereotype.Component;
 
 /**
- * Clears the cached HTTP session listeners after an application context refresh, ensuring listeners
- * registered by the refreshed context are not served from a stale cache.
+ * Clears every {@link RegisteredComponentsCache} whenever the application context is refreshed,
+ * ensuring components contributed by the refreshed context are not served from a stale cache.
  *
- * @since 2.8.10
+ * @since 2.8.11
  */
 @Component
-public class RegisteredHttpSessionListenerCache implements ApplicationListener<ContextRefreshedEvent> {
+public class RegisteredComponentsCacheInvalidator implements ApplicationListener<ContextRefreshedEvent> {
 
 	@Override
 	public void onApplicationEvent(ContextRefreshedEvent event) {
-		Listener.clearHttpSessionListeners();
+		RegisteredComponentsCache.clearAll();
 	}
 }

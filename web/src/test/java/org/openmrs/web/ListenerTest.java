@@ -19,28 +19,25 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
+import org.openmrs.api.cache.RegisteredComponentsCache;
 import org.openmrs.api.context.Context;
-import org.openmrs.web.test.jupiter.BaseWebContextSensitiveTest;
-import org.springframework.context.event.ContextRefreshedEvent;
 
-import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.times;
 
-public class ListenerTest extends BaseWebContextSensitiveTest {
+public class ListenerTest {
 
 	private Listener listener;
 
 	@BeforeEach
 	public void beforeEach() {
 		listener = new Listener();
-		Listener.clearHttpSessionListeners();
+		RegisteredComponentsCache.clearAll();
 	}
 
 	@AfterEach
 	public void afterEach() {
-		Listener.clearHttpSessionListeners();
+		RegisteredComponentsCache.clearAll();
 	}
 
 	/**
@@ -64,78 +61,4 @@ public class ListenerTest extends BaseWebContextSensitiveTest {
 			Listener.setOpenmrsStarted(false);
 		}
 	}
-
-	/**
-	 * @see Listener#getHttpSessionListeners()
-	 */
-	@Test
-	public void getHttpSessionListeners_shouldCacheEmptyListeners() {
-		try (MockedStatic<Context> contextMock = Mockito.mockStatic(Context.class)) {
-			contextMock.when(() -> Context.getRegisteredComponents(HttpSessionListener.class))
-			        .thenReturn(Collections.emptyList());
-
-			Listener.setOpenmrsStarted(true);
-
-			List<HttpSessionListener> first = listener.getHttpSessionListeners();
-			List<HttpSessionListener> second = listener.getHttpSessionListeners();
-
-			assertTrue(first.isEmpty());
-			assertSame(first, second);
-
-			contextMock.verify(() -> Context.getRegisteredComponents(HttpSessionListener.class), times(1));
-		} finally {
-			Listener.setOpenmrsStarted(false);
-		}
-	}
-
-	/**
-	 * @see RegisteredHttpSessionListenerCache#onApplicationEvent(ContextRefreshedEvent)
-	 */
-	@Test
-	public void onApplicationEvent_shouldClearHttpSessionListeners() {
-		try (MockedStatic<Context> contextMock = Mockito.mockStatic(Context.class)) {
-			contextMock.when(() -> Context.getRegisteredComponents(HttpSessionListener.class))
-			        .thenReturn(Collections.emptyList());
-
-			Listener.setOpenmrsStarted(true);
-
-			listener.getHttpSessionListeners();
-
-			RegisteredHttpSessionListenerCache cache = applicationContext.getBean(RegisteredHttpSessionListenerCache.class);
-			cache.onApplicationEvent(new ContextRefreshedEvent(applicationContext));
-
-			listener.getHttpSessionListeners();
-
-			// The refresh invalidates the cached listeners and causes a new lookup.
-			contextMock.verify(() -> Context.getRegisteredComponents(HttpSessionListener.class), times(2));
-		} finally {
-			Listener.setOpenmrsStarted(false);
-		}
-	}
-
-	/**
-	 * @see RegisteredHttpSessionListenerCache#onApplicationEvent(ContextRefreshedEvent)
-	 */
-	@Test
-	public void onApplicationEvent_shouldInvalidateHttpSessionListenerCache() {
-		try (MockedStatic<Context> contextMock = Mockito.mockStatic(Context.class)) {
-			contextMock.when(() -> Context.getRegisteredComponents(HttpSessionListener.class))
-			        .thenReturn(Collections.emptyList());
-
-			Listener.setOpenmrsStarted(true);
-
-			List<HttpSessionListener> first = listener.getHttpSessionListeners();
-
-			RegisteredHttpSessionListenerCache cache = applicationContext.getBean(RegisteredHttpSessionListenerCache.class);
-			cache.onApplicationEvent(new ContextRefreshedEvent(applicationContext));
-
-			List<HttpSessionListener> second = listener.getHttpSessionListeners();
-
-			// Clearing the cache should cause the next lookup to return a new list.
-			assertNotSame(first, second);
-		} finally {
-			Listener.setOpenmrsStarted(false);
-		}
-	}
-
 }

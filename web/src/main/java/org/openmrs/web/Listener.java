@@ -194,14 +194,6 @@ public final class Listener extends ContextLoader implements ServletContextListe
 	}
 
 	/**
-	 * Clears the cached HttpSessionListeners so that listeners from refreshed module contexts are
-	 * discovered again.
-	 */
-	static void clearHttpSessionListeners() {
-		httpSessionListeners.clear();
-	}
-
-	/**
 	 * Sets whether OpenMRS is started.
 	 * <p>
 	 * Package-private for testing so that {@link ListenerTest} can exercise the HttpSessionListener
@@ -630,7 +622,6 @@ public final class Listener extends ContextLoader implements ServletContextListe
 
 		try {
 			openmrsStarted = false;
-			clearHttpSessionListeners();
 			Context.openSession();
 
 			Context.shutdown();
