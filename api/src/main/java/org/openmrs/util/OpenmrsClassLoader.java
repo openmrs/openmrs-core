@@ -738,7 +738,7 @@ public class OpenmrsClassLoader extends URLClassLoader {
 					return null;
 				}
 				
-				ModuleUtil.expandJar(jarFile, folder, filePath, true);
+				ModuleUtil.expandJarIfAbsent(jarFile, folder, filePath, true);
 				return file.toURI().toURL();
 			}
 		}
