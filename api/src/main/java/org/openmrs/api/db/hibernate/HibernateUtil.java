@@ -40,7 +40,9 @@ import org.hibernate.engine.spi.SharedSessionContractImplementor;
 import org.hibernate.persister.entity.EntityPersister;
 import org.hibernate.proxy.HibernateProxy;
 import org.hibernate.type.CompositeType;
-import org.hibernate.type.ManyToOneType;
+import org.hibernate.type.EntityType;
+import org.hibernate.type.ForeignKeyDirection;
+import org.hibernate.type.OneToOneType;
 import org.hibernate.type.Type;
 import org.openmrs.Location;
 import org.openmrs.LocationAttribute;
@@ -97,9 +99,9 @@ public class HibernateUtil {
 	}
 
 	/**
-	 * Validates that non-cascaded {@code @ManyToOne} associations on {@code entity} (including inside
-	 * embedded components) do not reference unsaved transient instances, failing fast before Hibernate
-	 * defers the error until flush.
+	 * Validates that non-cascaded to-one associations ({@code @ManyToOne}, {@code @OneToOne}) on
+	 * {@code entity} (including inside embedded components) do not reference unsaved transient
+	 * instances, failing fast before Hibernate defers the error until flush.
 	 */
 	private static void validateNonCascadedAssociations(Session session, Object entity, CascadingAction<?> action) {
 		if (entity == null || !Hibernate.isInitialized(entity)) {
@@ -120,11 +122,18 @@ public class HibernateUtil {
 		boolean[] updateability = persister.getPropertyUpdateability();
 
 		for (int i = 0; i < propertyNames.length; i++) {
-			if (!insertability[i] && !updateability[i]) {
+			Type propertyType = propertyTypes[i];
+			if (propertyType instanceof OneToOneType oneToOneType) {
+				// Hibernate marks @MapsId / PK-joined @OneToOne properties non-insertable and non-updatable
+				// because the FK shares the PK column; still validate the owning side (FROM_PARENT).
+				if (oneToOneType.getForeignKeyDirection() != ForeignKeyDirection.FROM_PARENT) {
+					continue;
+				}
+			} else if (!insertability[i] && !updateability[i]) {
 				continue;
 			}
-			if (propertyTypes[i] instanceof ManyToOneType || propertyTypes[i] instanceof CompositeType) {
-				validateProperty(session, sessionImpl, persistenceUnitUtil, entityClass, propertyNames[i], propertyTypes[i],
+			if (propertyType instanceof EntityType || propertyType instanceof CompositeType) {
+				validateProperty(session, sessionImpl, persistenceUnitUtil, entityClass, propertyNames[i], propertyType,
 				    cascadeStyles[i], persister.getPropertyValue(entity, i), action);
 			}
 		}
@@ -140,7 +149,9 @@ public class HibernateUtil {
 			String[] subNames = compositeType.getPropertyNames();
 			Type[] subTypes = compositeType.getSubtypes();
 			for (int i = 0; i < subNames.length; i++) {
-				if (subTypes[i] instanceof ManyToOneType || subTypes[i] instanceof CompositeType) {
+				if ((subTypes[i] instanceof EntityType entityType
+				        && entityType.getForeignKeyDirection() == ForeignKeyDirection.FROM_PARENT)
+				        || subTypes[i] instanceof CompositeType) {
 					validateProperty(session, sessionImpl, persistenceUnitUtil, entityClass,
 					    propertyPath + "." + subNames[i], subTypes[i], compositeType.getCascadeStyle(i),
 					    compositeType.getPropertyValue(value, i, sessionImpl), action);
