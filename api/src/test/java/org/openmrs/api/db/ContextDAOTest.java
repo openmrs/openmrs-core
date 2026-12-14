@@ -400,6 +400,7 @@ public class ContextDAOTest extends BaseContextSensitiveTest {
 	
 	@Test
 	public void authenticate_shouldRejectAttemptsBeforeTheBackoffExpiresWithoutChangingSecurityState() {
+		setMaxFailedLoginBackoffSeconds(60);
 		User admin = getAdmin();
 		String deadline = String.valueOf(System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(1));
 		Context.getUserService().saveSecurityState(admin, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS, "2");
@@ -454,6 +455,7 @@ public class ContextDAOTest extends BaseContextSensitiveTest {
 	
 	@Test
 	public void authenticate_shouldIgnoreBackoffWhenTheFailedAttemptsWereCleared() {
+		setMaxFailedLoginBackoffSeconds(60);
 		User admin = getAdmin();
 		Context.getUserService().saveSecurityState(admin, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS, "2");
 		Context.getUserService().saveSecurityState(admin,
@@ -484,6 +486,24 @@ public class ContextDAOTest extends BaseContextSensitiveTest {
 		assertEquals("admin", dao.authenticate("admin", "test").getUsername());
 		assertNull(Context.getUserService().getSecurityState(admin,
 		    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_BACKOFF_TIMESTAMP));
+	}
+	
+	@Test
+	public void authenticate_shouldStopHonouringTheBackoffOnceTheMaximumIsLoweredBelowIt() {
+		User admin = getAdmin();
+		Context.getUserService().saveSecurityState(admin, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS, "12");
+		Context.getUserService().saveSecurityState(admin,
+		    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_BACKOFF_TIMESTAMP,
+		    String.valueOf(System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(10)));
+		// the stored deadline is longer than the lowered maximum allows, so it must not keep refusing
+		// the right password
+		setMaxFailedLoginBackoffSeconds(1);
+		
+		assertEquals("admin", dao.authenticate("admin", "test").getUsername());
+		assertNull(Context.getUserService().getSecurityState(admin,
+		    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_BACKOFF_TIMESTAMP));
+		assertNull(Context.getUserService().getSecurityState(admin,
+		    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS));
 	}
 	
 	@Test
@@ -549,6 +569,7 @@ public class ContextDAOTest extends BaseContextSensitiveTest {
 	
 	@Test
 	public void authenticate_shouldClearTheBackoffWhenTheLockoutWindowExpires() {
+		setMaxFailedLoginBackoffSeconds(60);
 		lockOutAdminSixMinutesAgo();
 		User admin = getAdmin();
 		Context.getUserService().saveSecurityState(admin,

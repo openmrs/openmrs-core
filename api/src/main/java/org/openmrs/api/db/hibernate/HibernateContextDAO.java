@@ -216,11 +216,19 @@ public class HibernateContextDAO implements ContextDAO {
 			// is not checked, so the attempt is not counted towards the lockout either. Counting it
 			// would lock out a user who retries faster than the back-off, and a refusal can never be an
 			// extra password guess.
-			if (backoffTime > System.currentTimeMillis() && getMaxFailedLoginBackoffSeconds() > 0) {
-				log.info("Rejected login attempt for {} because the failed-login back-off has not elapsed yet", login);
-				throw new ContextAuthenticationException(errorMsg);
+			long backoffRemainingMillis = backoffTime - System.currentTimeMillis();
+			if (backoffRemainingMillis > 0) {
+				long maxBackoffMillis = TimeUnit.SECONDS.toMillis(getMaxFailedLoginBackoffSeconds());
+				// a stored deadline further away than the current maximum can only be left over from a
+				// larger maximum that has since been lowered, so stop honouring it rather than keep the
+				// user refused for longer than the current maximum allows
+				if (maxBackoffMillis > 0 && backoffRemainingMillis > maxBackoffMillis) {
+					userSecurityStateDao.delete(userId, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_BACKOFF_TIMESTAMP);
+				} else if (maxBackoffMillis > 0) {
+					log.info("Rejected login attempt for {} because the failed-login back-off has not elapsed yet", login);
+					throw new ContextAuthenticationException(errorMsg);
+				}
 			}
-	
 			Object[] passwordAndSalt = (Object[]) session
 				.createNativeQuery("select password, salt from users where user_id = ?1")
 				.addScalar("password", StandardBasicTypes.STRING).addScalar("salt", StandardBasicTypes.STRING)
