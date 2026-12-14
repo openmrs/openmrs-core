@@ -23,10 +23,12 @@ import org.openmrs.api.AdministrationService;
 import org.openmrs.api.impl.AdministrationServiceImpl;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
+import java.util.function.Supplier;
 
 /**
  * This serializer uses the xstream library to serialize and deserialize objects.
@@ -57,7 +59,7 @@ public class SimpleXStreamSerializer implements OpenmrsSerializer {
 	
 	private final XStream customXStream;
 	
-	private AdministrationService adminService;
+	private final Supplier<AdministrationService> adminService;
 	
 	/**
 	 * Default Constructor
@@ -84,13 +86,22 @@ public class SimpleXStreamSerializer implements OpenmrsSerializer {
 	
 	public SimpleXStreamSerializer(XStream customXStream, AdministrationService adminService) throws SerializationException {
 		this.customXStream = customXStream;
-		this.adminService = adminService;
+		this.adminService = () -> adminService;
 	}
 	
-	@Autowired
 	public SimpleXStreamSerializer(AdministrationService adminService) {
 		this.customXStream = null;
-		this.adminService = adminService;
+		this.adminService = () -> adminService;
+	}
+	
+	/**
+	 * Resolves the AdministrationService only when the XStream is first set up: looking it up by type while
+	 * the context is creating {@code adminService} would not find it.
+	 */
+	@Autowired
+	SimpleXStreamSerializer(ObjectProvider<AdministrationService> adminService) {
+		this.customXStream = null;
+		this.adminService = adminService::getObject;
 	}
 
 	/**
@@ -135,7 +146,7 @@ public class SimpleXStreamSerializer implements OpenmrsSerializer {
 	 * @param newXStream
 	 */
 	public void initXStream(XStream newXStream) {
-		setupXStreamSecurity(newXStream, adminService);
+		setupXStreamSecurity(newXStream, adminService.get());
 		
 		newXStream.registerConverter(new OpenmrsDynamicProxyConverter(), XStream.PRIORITY_VERY_HIGH);
 

@@ -280,6 +280,11 @@
 		<property name="implementationIdHttpClient" ref="implementationIdHttpClient"/>
 		<property name="globalPropertyCache" ref="globalPropertyCache"/>
 	</bean>
+	<bean id="globalPropertyCache" class="org.openmrs.api.cache.GlobalPropertyCache">
+		<constructor-arg ref="apiCacheManager"/>
+		<constructor-arg ref="adminDAO"/>
+		<constructor-arg ref="transactionManager"/>
+	</bean>
 	<bean id="datatypeServiceTarget" class="org.openmrs.api.impl.DatatypeServiceImpl">
 		<property name="dao" ref="datatypeDAO"/>
 	</bean>
