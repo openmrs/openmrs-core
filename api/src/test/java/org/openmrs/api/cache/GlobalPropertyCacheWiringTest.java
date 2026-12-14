@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import org.openmrs.AllergyProperties;
 import org.openmrs.api.AdministrationService;
 import org.openmrs.api.ConceptService;
+import org.openmrs.api.SerializationService;
 import org.openmrs.api.db.AdministrationDAO;
 import org.openmrs.api.impl.AdministrationServiceImpl;
 import org.springframework.aop.support.AopUtils;
@@ -68,7 +69,10 @@ public class GlobalPropertyCacheWiringTest {
 			copyFromProduction(context, "globalPropertyCache");
 
 			context.registerBeanDefinition("serializationService", serviceProxy("serializationServiceTarget"));
-			copyFromProduction(context, "serializationServiceTarget");
+			// a stand-in, as SerializationServiceImpl keeps its serializers in a static map other tests share; like
+			// the real one, it has the serializer created first
+			context.registerBean("serializationServiceTarget", SerializationService.class,
+			    () -> mock(SerializationService.class), bd -> bd.setDependsOn("simpleXStreamSerializer"));
 			copyFromProduction(context, "simpleXStreamSerializer");
 
 			copyFromProduction(context, "allergyProperties");
