@@ -28,9 +28,7 @@ jobs:
           - 21
           # Infinispan 13.x is not compatible with Java 24. It can only be upgraded with Hibernate 6.x
           #- 24
-        isPR:
-          - ${{ github.event_name == 'pull_request' }}
-        test-profile: ["", "-Pintegration-test -Pskip-default-test", "-Pperformance-test -Pskip-default-test"]
+        test-profile: ["", "-Pintegration-test -Pskip-default-test"]
         exclude:
           - platform: windows-latest
             java-version: 11
@@ -40,13 +38,6 @@ jobs:
             java-version: 21
           #- platform: windows-latest
           #  java-version: 24
-          # Do not run performance tests on PRs and older Java versions
-          - test-profile: '-Pperformance-test -Pskip-default-test'
-            isPR: true
-          - test-profile: '-Pperformance-test -Pskip-default-test'
-            java-version: 8
-          - test-profile: '-Pperformance-test -Pskip-default-test'
-            java-version: 11
     runs-on: ${{ matrix.platform }}
     # a wedged test otherwise runs until the 6 hour GitHub default; normal jobs finish in
     # 9-21 minutes, so this leaves roughly 3x headroom for degraded runners
@@ -84,6 +75,33 @@ jobs:
           CI_BRANCH: ${{ steps.refs.outputs.branch_name }}
           CI_PULL_REQUEST: ${{ steps.refs.outputs.pr_number }}
         run: mvn jacoco:report coveralls:report --batch-mode --file pom.xml --no-transfer-progress -DrepoToken=${{ secrets.COVERALLS_TOKEN }}
+
+  # Kept out of the build matrix so that a startup regression fails the run without cancelling the
+  # other builds through fail-fast, and without holding back deploy-snapshot or publish-images,
+  # which only need build. Not run on PRs.
+  performance-test:
+    name: performance-test (${{ matrix.java-version }})
+    if: ${{ github.event_name != 'pull_request' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        java-version:
+          - 17
+          - 21
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup JDK
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: 'temurin'
+          java-version: ${{ matrix.java-version }}
+          cache: 'maven'
+      - name: Install dependencies
+        run: mvn clean install -DskipTests=true -D"maven.javadoc.skip"=true --batch-mode --show-version --file pom.xml
+      - name: Test
+        run: mvn test -Pperformance-test -Pskip-default-test --batch-mode --file pom.xml
 
   deploy-snapshot:
     name: Deploy SNAPSHOT to Maven
