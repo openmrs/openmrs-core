@@ -218,7 +218,7 @@
 		Note that we have circular dependency between service and context object.
 		There's nothing we could do about this.  
 	-->
-	<bean id="patientServiceTarget" class="org.openmrs.api.impl.PatientServiceImpl">
+	<bean id="patientServiceTarget" class="org.openmrs.api.impl.PatientServiceImpl" autowire-candidate="false">
 		<property name="patientDAO" ref="patientDAO"/>
 		<property name="identifierValidators">
 			<map>
@@ -231,17 +231,17 @@
 			</map>
 		</property>
 	</bean>
-	<bean id="personServiceTarget" class="org.openmrs.api.impl.PersonServiceImpl">
+	<bean id="personServiceTarget" class="org.openmrs.api.impl.PersonServiceImpl" autowire-candidate="false">
 		<property name="personDAO" ref="personDAO"/>
 	</bean>
-	<bean id="conceptServiceTarget" class="org.openmrs.api.impl.ConceptServiceImpl">
+	<bean id="conceptServiceTarget" class="org.openmrs.api.impl.ConceptServiceImpl" autowire-candidate="false">
 		<property name="conceptDAO" ref="conceptDAO"/>
 	</bean>
-	<bean id="userServiceTarget" class="org.openmrs.api.impl.UserServiceImpl">
+	<bean id="userServiceTarget" class="org.openmrs.api.impl.UserServiceImpl" autowire-candidate="false">
 		<property name="userDAO" ref="userDAO"/>
 		<property name="rolePrivilegeCache" ref="rolePrivilegeCache"/>
 	</bean>
-	<bean id="obsServiceTarget" class="org.openmrs.api.impl.ObsServiceImpl">
+	<bean id="obsServiceTarget" class="org.openmrs.api.impl.ObsServiceImpl" autowire-candidate="false">
 		<property name="obsDAO" ref="obsDAO"/>
 		<property name="handlers">
 			<map>
@@ -252,65 +252,65 @@
 			</map>
 		</property>
 	</bean>
-	<bean id="encounterServiceTarget" class="org.openmrs.api.impl.EncounterServiceImpl">
+	<bean id="encounterServiceTarget" class="org.openmrs.api.impl.EncounterServiceImpl" autowire-candidate="false">
 		<property name="encounterDAO" ref="encounterDAO"/>
 	</bean>
-	<bean id="locationServiceTarget" class="org.openmrs.api.impl.LocationServiceImpl">
+	<bean id="locationServiceTarget" class="org.openmrs.api.impl.LocationServiceImpl" autowire-candidate="false">
 		<property name="locationDAO" ref="locationDAO"/>
 	</bean>
-	<bean id="orderServiceTarget" class="org.openmrs.api.impl.OrderServiceImpl">
+	<bean id="orderServiceTarget" class="org.openmrs.api.impl.OrderServiceImpl" autowire-candidate="false">
 		<property name="orderDAO" ref="orderDAO"/>
 	</bean>
-	<bean id="conditionServiceTarget" class="org.openmrs.api.impl.ConditionServiceImpl">
+	<bean id="conditionServiceTarget" class="org.openmrs.api.impl.ConditionServiceImpl" autowire-candidate="false">
 		<property name="conditionDAO" ref="conditionDAO"/>
 	</bean>
-	<bean id="diagnosisServiceTarget" class="org.openmrs.api.impl.DiagnosisServiceImpl">
+	<bean id="diagnosisServiceTarget" class="org.openmrs.api.impl.DiagnosisServiceImpl" autowire-candidate="false">
 		<property name="diagnosisDAO" ref="diagnosisDAO"/>
 	</bean>
-	<bean id="medicationDispenseServiceTarget" class="org.openmrs.api.impl.MedicationDispenseServiceImpl">
+	<bean id="medicationDispenseServiceTarget" class="org.openmrs.api.impl.MedicationDispenseServiceImpl" autowire-candidate="false">
 		<property name="medicationDispenseDAO" ref="medicationDispenseDAO"/>
 	</bean>
-	<bean id="orderSetServiceTarget" class="org.openmrs.api.impl.OrderSetServiceImpl">
+	<bean id="orderSetServiceTarget" class="org.openmrs.api.impl.OrderSetServiceImpl" autowire-candidate="false">
 		<property name="orderSetDAO" ref="orderSetDAO"/>
 	</bean>
-	<bean id="formServiceTarget" class="org.openmrs.api.impl.FormServiceImpl">
+	<bean id="formServiceTarget" class="org.openmrs.api.impl.FormServiceImpl" autowire-candidate="false">
 		<property name="formDAO" ref="formDAO"/>
 	</bean>
-	<bean id="adminServiceTarget" class="org.openmrs.api.impl.AdministrationServiceImpl">
+	<bean id="adminServiceTarget" class="org.openmrs.api.impl.AdministrationServiceImpl" autowire-candidate="false">
 		<property name="administrationDAO" ref="adminDAO"/>
 		<property name="eventListeners" ref="openmrsEventListeners"/>
 		<property name="globalLocaleList" ref="globalLocaleList"/>
 		<property name="implementationIdHttpClient" ref="implementationIdHttpClient"/>
 		<property name="globalPropertyCache" ref="globalPropertyCache"/>
 	</bean>
-	<bean id="datatypeServiceTarget" class="org.openmrs.api.impl.DatatypeServiceImpl">
+	<bean id="datatypeServiceTarget" class="org.openmrs.api.impl.DatatypeServiceImpl" autowire-candidate="false">
 		<property name="dao" ref="datatypeDAO"/>
 	</bean>
-	<bean id="programWorkflowServiceTarget" class="org.openmrs.api.impl.ProgramWorkflowServiceImpl">
+	<bean id="programWorkflowServiceTarget" class="org.openmrs.api.impl.ProgramWorkflowServiceImpl" autowire-candidate="false">
 		<property name="programWorkflowDAO" ref="programWorkflowDAO"/>
 	</bean>
-	<bean id="visitServiceTarget" class="org.openmrs.api.impl.VisitServiceImpl">
+	<bean id="visitServiceTarget" class="org.openmrs.api.impl.VisitServiceImpl" autowire-candidate="false">
 		<property name="visitDAO" ref="visitDAO"/>
 	</bean>
-	<bean id="providerServiceTarget" class="org.openmrs.api.impl.ProviderServiceImpl">
+	<bean id="providerServiceTarget" class="org.openmrs.api.impl.ProviderServiceImpl" autowire-candidate="false">
 		<property name="providerDAO" ref="providerDAO"/>
 	</bean>
 
 	<!-- Cohort Service setup -->
-	<bean id="cohortServiceTarget" class="org.openmrs.api.impl.CohortServiceImpl">
+	<bean id="cohortServiceTarget" class="org.openmrs.api.impl.CohortServiceImpl" autowire-candidate="false">
 		<property name="cohortDAO" ref="cohortDAO"/>
 	</bean>
 	<!-- /Cohort Service setup -->
 	
-	<bean id="alertServiceTarget" class="org.openmrs.notification.impl.AlertServiceImpl">
+	<bean id="alertServiceTarget" class="org.openmrs.notification.impl.AlertServiceImpl" autowire-candidate="false">
 		<property name="alertDAO" ref="alertDAO"/>
 	</bean>
-	<bean id="messageServiceTarget" class="org.openmrs.notification.impl.MessageServiceImpl">
+	<bean id="messageServiceTarget" class="org.openmrs.notification.impl.MessageServiceImpl" autowire-candidate="false">
 		<property name="templateDAO" ref="templateDAO"/>
 	</bean>
 
 	<!-- SerializationService setup -->
-	<bean id="serializationServiceTarget" class="org.openmrs.api.impl.SerializationServiceImpl">
+	<bean id="serializationServiceTarget" class="org.openmrs.api.impl.SerializationServiceImpl" autowire-candidate="false">
 		<property name="serializers">
 			<list>
 				<ref bean="simpleXStreamSerializer" />
@@ -319,12 +319,12 @@
 	</bean>
 	<!-- /SerializationService setup -->
 
-	<bean id="schedulerServiceTarget" class="org.openmrs.scheduler.jobrunr.JobRunrSchedulerService" autowire="constructor">
+	<bean id="schedulerServiceTarget" class="org.openmrs.scheduler.jobrunr.JobRunrSchedulerService" autowire-candidate="false" autowire="constructor">
 		<property name="jobRunrServerLifecycle" ref="jobRunrServerLifecycle"/>
 		<property name="schedulerDataSource" ref="dataSource"/>
 	</bean>
 
-	<bean id="hL7ServiceTarget" class="org.openmrs.hl7.impl.HL7ServiceImpl">
+	<bean id="hL7ServiceTarget" class="org.openmrs.hl7.impl.HL7ServiceImpl" autowire-candidate="false">
 		<property name="HL7DAO" ref="hL7DAO"/>
 		<property name="parser">
 			<!-- PipeParser (ER7 only), not GenericParser: rejects XML-encoded payloads outright
@@ -348,7 +348,7 @@
 	</bean>
 
 
-	<bean id="messageSourceServiceTarget" class="org.openmrs.messagesource.impl.MessageSourceServiceImpl">
+	<bean id="messageSourceServiceTarget" class="org.openmrs.messagesource.impl.MessageSourceServiceImpl" autowire-candidate="false">
 		<property name="activeMessageSource" ref="mutableResourceBundleMessageSource"/>
 	</bean>
 
@@ -368,79 +368,84 @@
 		<property name="defaultEncoding" value="UTF-8"/>
 	</bean>
 
-	<bean id="patientService" class="org.springframework.transaction.interceptor.TransactionProxyFactoryBean">
+	<!-- Lets the service proxies below, and those modules declare, be matched by type without being created -->
+	<bean class="org.openmrs.aop.ProxyFactoryBeanObjectTypePostProcessor"/>
+
+	<!-- Services are proxies of their *ServiceTarget beans. The proxies are primary and the targets are not
+		autowire candidates, so injecting a service by type always gets the proxy and its interceptors. -->
+	<bean id="patientService" class="org.springframework.transaction.interceptor.TransactionProxyFactoryBean" primary="true">
 		<property name="transactionManager" ref="transactionManager"/>
 		<property name="target" ref="patientServiceTarget"/>
 		<property name="preInterceptors" ref="serviceInterceptors"/>
 		<property name="transactionAttributeSource" ref="transactionAttributeSource"/>
 	</bean>
-	<bean id="personService" class="org.springframework.transaction.interceptor.TransactionProxyFactoryBean">
+	<bean id="personService" class="org.springframework.transaction.interceptor.TransactionProxyFactoryBean" primary="true">
 		<property name="transactionManager" ref="transactionManager"/>
 		<property name="target" ref="personServiceTarget"/>
 		<property name="preInterceptors" ref="serviceInterceptors"/>
 		<property name="transactionAttributeSource" ref="transactionAttributeSource"/>
 	</bean>
-	<bean id="conceptService" class="org.springframework.transaction.interceptor.TransactionProxyFactoryBean">
+	<bean id="conceptService" class="org.springframework.transaction.interceptor.TransactionProxyFactoryBean" primary="true">
 		<property name="transactionManager" ref="transactionManager"/>
 		<property name="target" ref="conceptServiceTarget"/>
 		<property name="preInterceptors" ref="serviceInterceptors"/>
 		<property name="transactionAttributeSource" ref="transactionAttributeSource"/>
 	</bean>
-	<bean id="userService" class="org.springframework.transaction.interceptor.TransactionProxyFactoryBean">
+	<bean id="userService" class="org.springframework.transaction.interceptor.TransactionProxyFactoryBean" primary="true">
 		<property name="transactionManager" ref="transactionManager"/>
 		<property name="target" ref="userServiceTarget"/>
 		<property name="preInterceptors" ref="serviceInterceptors"/>
 		<property name="transactionAttributeSource" ref="transactionAttributeSource"/>
 	</bean>
-	<bean id="obsService" class="org.springframework.transaction.interceptor.TransactionProxyFactoryBean">
+	<bean id="obsService" class="org.springframework.transaction.interceptor.TransactionProxyFactoryBean" primary="true">
 		<property name="transactionManager" ref="transactionManager"/>
 		<property name="target" ref="obsServiceTarget"/>
 		<property name="preInterceptors" ref="serviceInterceptors"/>
 		<property name="transactionAttributeSource" ref="transactionAttributeSource"/>
 	</bean>
-	<bean id="encounterService" class="org.springframework.transaction.interceptor.TransactionProxyFactoryBean">
+	<bean id="encounterService" class="org.springframework.transaction.interceptor.TransactionProxyFactoryBean" primary="true">
 		<property name="transactionManager" ref="transactionManager"/>
 		<property name="target" ref="encounterServiceTarget"/>
 		<property name="preInterceptors" ref="serviceInterceptors"/>
 		<property name="transactionAttributeSource" ref="transactionAttributeSource"/>
 	</bean>
-	<bean id="locationService" class="org.springframework.transaction.interceptor.TransactionProxyFactoryBean">
+	<bean id="locationService" class="org.springframework.transaction.interceptor.TransactionProxyFactoryBean" primary="true">
 		<property name="transactionManager" ref="transactionManager"/>
 		<property name="target" ref="locationServiceTarget"/>
 		<property name="preInterceptors" ref="serviceInterceptors"/>
 		<property name="transactionAttributeSource" ref="transactionAttributeSource"/>
 	</bean>
-	<bean id="orderService" class="org.springframework.transaction.interceptor.TransactionProxyFactoryBean">
+	<bean id="orderService" class="org.springframework.transaction.interceptor.TransactionProxyFactoryBean" primary="true">
 		<property name="transactionManager" ref="transactionManager"/>
 		<property name="target" ref="orderServiceTarget"/>
 		<property name="preInterceptors" ref="serviceInterceptors"/>
 		<property name="transactionAttributeSource" ref="transactionAttributeSource"/>
 	</bean>
-	<bean id="conditionService" class="org.springframework.transaction.interceptor.TransactionProxyFactoryBean">
+	<bean id="conditionService" class="org.springframework.transaction.interceptor.TransactionProxyFactoryBean" primary="true">
 		<property name="transactionManager" ref="transactionManager"/>
 		<property name="target" ref="conditionServiceTarget"/>
 		<property name="preInterceptors" ref="serviceInterceptors"/>
 		<property name="transactionAttributeSource" ref="transactionAttributeSource"/>
 	</bean>
-	<bean id="diagnosisService" class="org.springframework.transaction.interceptor.TransactionProxyFactoryBean">
+	<bean id="diagnosisService" class="org.springframework.transaction.interceptor.TransactionProxyFactoryBean" primary="true">
 		<property name="transactionManager" ref="transactionManager"/>
 		<property name="target" ref="diagnosisServiceTarget"/>
 		<property name="preInterceptors" ref="serviceInterceptors"/>
 		<property name="transactionAttributeSource" ref="transactionAttributeSource"/>
 	</bean>
-	<bean id="medicationDispenseService" class="org.springframework.transaction.interceptor.TransactionProxyFactoryBean">
+	<bean id="medicationDispenseService" class="org.springframework.transaction.interceptor.TransactionProxyFactoryBean" primary="true">
 		<property name="transactionManager" ref="transactionManager"/>
 		<property name="target" ref="medicationDispenseServiceTarget"/>
 		<property name="preInterceptors" ref="serviceInterceptors"/>
 		<property name="transactionAttributeSource" ref="transactionAttributeSource"/>
 	</bean>
-	<bean id="orderSetService" class="org.springframework.transaction.interceptor.TransactionProxyFactoryBean">
+	<bean id="orderSetService" class="org.springframework.transaction.interceptor.TransactionProxyFactoryBean" primary="true">
 		<property name="transactionManager" ref="transactionManager"/>
 		<property name="target" ref="orderSetServiceTarget"/>
 		<property name="preInterceptors" ref="serviceInterceptors"/>
 		<property name="transactionAttributeSource" ref="transactionAttributeSource"/>
 	</bean>
-	<bean id="formService" class="org.springframework.transaction.interceptor.TransactionProxyFactoryBean">
+	<bean id="formService" class="org.springframework.transaction.interceptor.TransactionProxyFactoryBean" primary="true">
 		<property name="transactionManager" ref="transactionManager"/>
 		<property name="target" ref="formServiceTarget"/>
 		<property name="preInterceptors" ref="serviceInterceptors"/>
@@ -452,68 +457,68 @@
 		<property name="preInterceptors" ref="serviceInterceptors"/>
 		<property name="transactionAttributeSource" ref="transactionAttributeSource"/>
 	</bean>
-	<bean id="datatypeService" class="org.springframework.transaction.interceptor.TransactionProxyFactoryBean">
+	<bean id="datatypeService" class="org.springframework.transaction.interceptor.TransactionProxyFactoryBean" primary="true">
 		<property name="transactionManager" ref="transactionManager"/>
 		<property name="target" ref="datatypeServiceTarget"/>
 		<property name="preInterceptors" ref="serviceInterceptors"/>
 		<!-- This service is not transactional, at least not yet, so maybe we can remove this -->
 		<property name="transactionAttributeSource" ref="transactionAttributeSource"/>
 	</bean>
-	<bean id="programWorkflowService" class="org.springframework.transaction.interceptor.TransactionProxyFactoryBean">
+	<bean id="programWorkflowService" class="org.springframework.transaction.interceptor.TransactionProxyFactoryBean" primary="true">
 		<property name="transactionManager" ref="transactionManager"/>
 		<property name="target" ref="programWorkflowServiceTarget"/>
 		<property name="preInterceptors" ref="serviceInterceptors"/>
 		<property name="transactionAttributeSource" ref="transactionAttributeSource"/>
 	</bean>
-	<bean id="messageService" class="org.springframework.transaction.interceptor.TransactionProxyFactoryBean">
+	<bean id="messageService" class="org.springframework.transaction.interceptor.TransactionProxyFactoryBean" primary="true">
 		<property name="transactionManager" ref="transactionManager"/>
 		<property name="target" ref="messageServiceTarget"/>
 		<property name="preInterceptors" ref="serviceInterceptors"/>
 		<property name="transactionAttributeSource" ref="transactionAttributeSource"/>
 	</bean>
-	<bean id="cohortService" class="org.springframework.transaction.interceptor.TransactionProxyFactoryBean">
+	<bean id="cohortService" class="org.springframework.transaction.interceptor.TransactionProxyFactoryBean" primary="true">
 		<property name="transactionManager" ref="transactionManager"/>
 		<property name="target" ref="cohortServiceTarget"/>
 		<property name="preInterceptors" ref="serviceInterceptors"/>
 		<property name="transactionAttributeSource" ref="transactionAttributeSource"/>
 	</bean>
-	<bean id="alertService" class="org.springframework.transaction.interceptor.TransactionProxyFactoryBean">
+	<bean id="alertService" class="org.springframework.transaction.interceptor.TransactionProxyFactoryBean" primary="true">
 		<property name="transactionManager" ref="transactionManager"/>
 		<property name="target" ref="alertServiceTarget"/>
 		<property name="preInterceptors" ref="serviceInterceptors"/>
 		<property name="transactionAttributeSource" ref="transactionAttributeSource"/>
 	</bean>
-	<bean id="serializationService" class="org.springframework.transaction.interceptor.TransactionProxyFactoryBean">
+	<bean id="serializationService" class="org.springframework.transaction.interceptor.TransactionProxyFactoryBean" primary="true">
 		<property name="transactionManager" ref="transactionManager"/>
 		<property name="target" ref="serializationServiceTarget"/>
 		<property name="preInterceptors" ref="serviceInterceptors"/>
 		<property name="transactionAttributeSource" ref="transactionAttributeSource" />
 	</bean>
-	<bean id="hL7Service" class="org.springframework.transaction.interceptor.TransactionProxyFactoryBean">
+	<bean id="hL7Service" class="org.springframework.transaction.interceptor.TransactionProxyFactoryBean" primary="true">
 		<property name="transactionManager" ref="transactionManager"/>
 		<property name="target" ref="hL7ServiceTarget"/>
 		<property name="preInterceptors" ref="serviceInterceptors"/>
 		<property name="transactionAttributeSource" ref="transactionAttributeSource"/>
 	</bean>
-	<bean id="messageSourceService" class="org.springframework.transaction.interceptor.TransactionProxyFactoryBean">
+	<bean id="messageSourceService" class="org.springframework.transaction.interceptor.TransactionProxyFactoryBean" primary="true">
 		<property name="transactionManager" ref="transactionManager"/>
 		<property name="target" ref="messageSourceServiceTarget"/>
 		<property name="preInterceptors" ref="serviceInterceptors"/>
 		<property name="transactionAttributeSource" ref="transactionAttributeSource"/>
 	</bean>
-	<bean id="visitService" class="org.springframework.transaction.interceptor.TransactionProxyFactoryBean">
+	<bean id="visitService" class="org.springframework.transaction.interceptor.TransactionProxyFactoryBean" primary="true">
 		<property name="transactionManager" ref="transactionManager"/>
 		<property name="target" ref="visitServiceTarget"/>
 		<property name="preInterceptors" ref="serviceInterceptors"/>
 		<property name="transactionAttributeSource" ref="transactionAttributeSource"/>
 	</bean>
-	<bean id="providerService" class="org.springframework.transaction.interceptor.TransactionProxyFactoryBean">
+	<bean id="providerService" class="org.springframework.transaction.interceptor.TransactionProxyFactoryBean" primary="true">
 		<property name="transactionManager" ref="transactionManager"/>
 		<property name="target" ref="providerServiceTarget"/>
 		<property name="preInterceptors" ref="serviceInterceptors"/>
 		<property name="transactionAttributeSource" ref="transactionAttributeSource"/>
 	</bean>
-	<bean id="schedulerService" class="org.springframework.transaction.interceptor.TransactionProxyFactoryBean">
+	<bean id="schedulerService" class="org.springframework.transaction.interceptor.TransactionProxyFactoryBean" primary="true">
 		<property name="transactionManager" ref="transactionManager"/>
 		<property name="target" ref="schedulerServiceTarget"/>
 		<property name="preInterceptors" ref="serviceInterceptors"/>
