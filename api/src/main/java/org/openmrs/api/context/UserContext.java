@@ -31,6 +31,7 @@ import org.openmrs.UserSessionListener.Event;
 import org.openmrs.UserSessionListener.Status;
 import org.openmrs.api.APIAuthenticationException;
 import org.openmrs.api.LocationService;
+import org.openmrs.api.cache.RegisteredComponentsCache;
 import org.openmrs.api.cache.RolePrivilegeCache;
 import org.openmrs.api.cache.RolePrivileges;
 import org.openmrs.util.LocaleUtility;
@@ -64,6 +65,12 @@ public class UserContext implements Serializable {
 	 * rather than once per session.
 	 */
 	private static final AtomicBoolean rolePrivilegeCacheUnavailableWarned = new AtomicBoolean(false);
+
+	private static final RegisteredComponentsCache<PrivilegeListener> privilegeListeners = new RegisteredComponentsCache<>(
+	        PrivilegeListener.class);
+
+	private static final RegisteredComponentsCache<UserSessionListener> userSessionListeners = new RegisteredComponentsCache<>(
+	        UserSessionListener.class);
 
 	/**
 	 * The authenticated user, with the id and roles read from the database when they were loaded.
@@ -812,7 +819,7 @@ public class UserContext implements Serializable {
 	 * @since 1.8.4, 1.9.1, 1.10
 	 */
 	private void notifyPrivilegeListeners(User user, String privilege, boolean hasPrivilege) {
-		for (PrivilegeListener privilegeListener : Context.getRegisteredComponents(PrivilegeListener.class)) {
+		for (PrivilegeListener privilegeListener : privilegeListeners.get()) {
 			try {
 				privilegeListener.privilegeChecked(user, privilege, hasPrivilege);
 			}
@@ -823,7 +830,7 @@ public class UserContext implements Serializable {
 	}
 	
 	private void notifyUserSessionListener(User user, Event event, Status status) {
-		for (UserSessionListener userSessionListener : Context.getRegisteredComponents(UserSessionListener.class)) {
+		for (UserSessionListener userSessionListener : userSessionListeners.get()) {
 			userSessionListener.loggedInOrOut(user, event, status);
 		}
 	}
