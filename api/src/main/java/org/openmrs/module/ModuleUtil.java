@@ -585,7 +585,7 @@ public class ModuleUtil {
 	 * <p>
 	 * A file that already exists is left alone. Any other file is written to a temporary file next to its
 	 * destination first, and only moved into place when complete, so the destination never exists while it is only
-	 * partly written. When several threads expand the same file, the first one to move it into place wins.
+	 * partly written.
 	 *
 	 * @param fileToExpand file pointing at a .jar
 	 * @param tmpModuleDir directory in which to place the files
