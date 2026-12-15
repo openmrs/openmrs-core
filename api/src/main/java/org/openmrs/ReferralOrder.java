@@ -73,4 +73,14 @@ public class ReferralOrder extends ServiceOrder {
 		super.cloneForRevisionHelper(newOrder);
 		return newOrder;
 	}
+
+	@Override
+	public String getDefaultOrderTypeUuid() {
+		return OrderType.REFERRAL_ORDER_TYPE_UUID;
+	}
+
+	@Override
+	public Class<? extends Order> getDefaultOrderTypeClass() {
+		return ReferralOrder.class;
+	}
 }

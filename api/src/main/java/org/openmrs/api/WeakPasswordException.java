@@ -10,13 +10,14 @@
 package org.openmrs.api;
 
 import org.openmrs.User;
-import org.openmrs.util.OpenmrsUtil;
+import org.openmrs.util.PasswordUtil;
 
 /**
  * Password exception when the password is a simple word or matches the {@link User}'s username or
  * system id.
  * <p>
- * For details on what is checked, see {@link OpenmrsUtil#validatePassword(String, String, String)}.
+ * For details on what is checked, see
+ * {@link PasswordUtil#validatePassword(String, String, String)}.
  *
  * @since 1.5
  */

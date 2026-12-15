@@ -149,10 +149,7 @@ public class ObsValidator implements Validator {
 
 		}
 		// if this is NOT an obs group, make sure that it has at least one value set (not counting obsGroupId)
-		else if (obs.getValueBoolean() == null && obs.getValueCoded() == null && obs.getValueCodedName() == null
-		        && obs.getValueComplex() == null && obs.getValueDatetime() == null && obs.getValueDrug() == null
-		        && obs.getValueModifier() == null && obs.getValueNumeric() == null && obs.getValueText() == null
-		        && obs.getComplexData() == null) {
+		else if (hasNoValue(obs)) {
 			errors.reject("error.noValue");
 		}
 
@@ -251,6 +248,13 @@ public class ObsValidator implements Validator {
 				errors.rejectValue("valueDrug", "Obs.error.invalidDrug");
 			}
 		}
+	}
+
+	private boolean hasNoValue(Obs obs) {
+		return obs.getValueBoolean() == null && obs.getValueCoded() == null && obs.getValueCodedName() == null
+		        && obs.getValueComplex() == null && obs.getValueDatetime() == null && obs.getValueDrug() == null
+		        && obs.getValueModifier() == null && obs.getValueNumeric() == null && obs.getValueText() == null
+		        && obs.getComplexData() == null;
 	}
 
 	/**

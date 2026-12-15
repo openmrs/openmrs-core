@@ -874,6 +874,65 @@ public class Person extends BaseChangeableOpenmrsData {
 	}
 
 	/**
+	 * Ensures that exactly one non-voided {@link PersonName} of this person is marked as preferred. The
+	 * name returned by {@link #getPersonName()} is kept as preferred if it is already marked preferred
+	 * and is not voided; otherwise the first non-voided name in {@link #getNames()} is marked as
+	 * preferred. All other names are marked as not preferred.
+	 *
+	 * @since 3.0.0
+	 */
+	public void setPreferredName() {
+		PersonName preferredName = null;
+		PersonName possiblePreferredName = getPersonName();
+
+		if (possiblePreferredName != null && possiblePreferredName.getPreferred() && !possiblePreferredName.getVoided()) {
+			preferredName = possiblePreferredName;
+		}
+
+		for (PersonName name : getNames()) {
+			if (preferredName == null && !name.getVoided()) {
+				name.setPreferred(true);
+				preferredName = name;
+				continue;
+			}
+
+			if (!name.equals(preferredName)) {
+				name.setPreferred(false);
+			}
+		}
+	}
+
+	/**
+	 * Ensures that exactly one non-voided {@link PersonAddress} of this person is marked as preferred.
+	 * The address returned by {@link #getPersonAddress()} is kept as preferred if it is already marked
+	 * preferred and is not voided; otherwise the first non-voided address in {@link #getAddresses()} is
+	 * marked as preferred. All other addresses are marked as not preferred.
+	 *
+	 * @since 3.0.0
+	 */
+	public void setPreferredAddress() {
+		PersonAddress preferredAddress = null;
+		PersonAddress possiblePreferredAddress = getPersonAddress();
+
+		if (possiblePreferredAddress != null && possiblePreferredAddress.getPreferred()
+		        && !possiblePreferredAddress.getVoided()) {
+			preferredAddress = possiblePreferredAddress;
+		}
+
+		for (PersonAddress address : getAddresses()) {
+			if (preferredAddress == null && !address.getVoided()) {
+				address.setPreferred(true);
+				preferredAddress = address;
+				continue;
+			}
+
+			if (!address.equals(preferredAddress)) {
+				address.setPreferred(false);
+			}
+		}
+	}
+
+	/**
 	 * Convenience method to get the {@link PersonAddress} object that is marked as "preferred". <br>
 	 * <br>
 	 * If two addresses are marked as preferred (or no addresses), the database ordering comes into

@@ -65,6 +65,7 @@ import org.openmrs.util.InputRequiredException;
 import org.openmrs.util.OpenmrsConstants;
 import org.openmrs.util.OpenmrsThreadPoolHolder;
 import org.openmrs.util.OpenmrsUtil;
+import org.openmrs.util.PasswordUtil;
 import org.openmrs.util.PrivilegeConstants;
 import org.openmrs.util.Security;
 import org.openmrs.web.Listener;
@@ -719,7 +720,7 @@ public class InitializationFilter extends StartupFilter {
 			}
 
 			try {
-				OpenmrsUtil.validatePassword("admin", wizardModel.adminUserPassword, "admin");
+				PasswordUtil.validatePassword("admin", wizardModel.adminUserPassword, "admin");
 			} catch (PasswordException p) {
 				errors.put(ErrorMessageConstants.ERROR_DB_ADM_PSDW_WEAK, null);
 				renderTemplate(ADMIN_USER_SETUP, referenceMap, httpResponse);

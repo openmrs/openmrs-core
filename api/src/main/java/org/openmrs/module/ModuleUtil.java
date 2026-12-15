@@ -745,13 +745,16 @@ public class ModuleUtil {
 			redir = false;
 			if (c instanceof HttpURLConnection) {
 				HttpURLConnection http = (HttpURLConnection) c;
-				int stat = http.getResponseCode();
-				if (stat == 300 || stat == 301 || stat == 302 || stat == 303 || stat == 305 || stat == 307) {
+				int responseCode = http.getResponseCode();
+				boolean isHttpRedirectCode = responseCode == 300 || responseCode == 301 || responseCode == 302
+				        || responseCode == 303 || responseCode == 305 || responseCode == 307;
+
+				if (isHttpRedirectCode) {
 					URL base = http.getURL();
-					String loc = http.getHeaderField("Location");
+					String redirectLocation = http.getHeaderField("Location");
 					URL target = null;
-					if (loc != null) {
-						target = new URL(base, loc);
+					if (redirectLocation != null) {
+						target = new URL(base, redirectLocation);
 					}
 					http.disconnect();
 					// Redirection should be allowed only for HTTP and HTTPS
