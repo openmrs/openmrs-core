@@ -2108,6 +2108,41 @@ public class ObsServiceTest extends BaseContextSensitiveTest {
 	 * @see ObsService#saveObs(Obs,String)
 	 */
 	@Test
+	public void saveObs_shouldNotVoidAnUnchangedNumericObsThatHasNoInterpretation() {
+		ObsService obsService = Context.getObsService();
+		Obs obs = new Obs();
+		obs.setConcept(Context.getConceptService().getConcept(5089));
+		obs.setPerson(new Patient(7));
+		obs.setEncounter(new Encounter(3));
+		obs.setObsDatetime(new Date());
+		obs.setLocation(new Location(1));
+		obs.setValueNumeric(50d);
+		obsService.saveObs(obs, null);
+		Integer obsId = obs.getObsId();
+		assertNotNull(obs.getReferenceRange());
+		assertEquals(Obs.Interpretation.NORMAL, obs.getInterpretation());
+
+		// an obs saved before interpretations were set on save has none
+		Context.flushSession();
+		Context.getAdministrationService().executeSQL("update obs set interpretation = null where obs_id = " + obsId, false);
+		Context.clearSession();
+
+		obs = obsService.getObs(obsId);
+		assertNull(obs.getInterpretation());
+		Obs savedObs = obsService.saveObs(obs, "re-saved without changes");
+		Context.flushSession();
+		Context.clearSession();
+
+		assertEquals(obsId, savedObs.getObsId());
+		Obs reloadedObs = obsService.getObs(obsId);
+		assertFalse(reloadedObs.getVoided());
+		assertNull(reloadedObs.getInterpretation());
+	}
+
+	/**
+	 * @see ObsService#saveObs(Obs,String)
+	 */
+	@Test
 	public void saveObs_shouldReturnADifferentObjectWhenUpdatingAnObs() {
 		ObsService obsService = Context.getObsService();
 
