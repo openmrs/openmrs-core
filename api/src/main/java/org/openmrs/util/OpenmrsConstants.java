@@ -18,6 +18,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Properties;
 
 import org.apache.commons.io.IOUtils;
@@ -81,6 +82,31 @@ public final class OpenmrsConstants {
 	        : (getBuildVersionShort() != null ? getBuildVersionShort() : getVersion());
 
 	/**
+	 * This holds the short version of this build of openmrs, including the commit it was built from,
+	 * e.g. 2.9.0-5c0f16. Unlike {@link #OPENMRS_VERSION_SHORT}, which a packaged war reads from the
+	 * numeric-only Specification-Version of its manifest, it tells apart builds of the same SNAPSHOT
+	 * version made from different commits. It does not tell apart builds made without git, which all
+	 * end in -0, nor builds of one commit with uncommitted changes. It is saved as the core.version
+	 * global property.
+	 *
+	 * @since 2.9.0, 3.0.0
+	 */
+	public static final String OPENMRS_VERSION_BUILD = getBuildVersionShort() != null ? getBuildVersionShort()
+	        : OPENMRS_VERSION_SHORT;
+
+	/**
+	 * Tells whether the core version saved at the last startup names a different build than this one,
+	 * in which case startup has to look for database updates and run the setup on version change.
+	 *
+	 * @param storedCoreVersion the core.version global property, or null if none is saved
+	 * @return true if storedCoreVersion is not {@link #OPENMRS_VERSION_BUILD}
+	 * @since 2.9.0, 3.0.0
+	 */
+	public static boolean isCoreVersionChanged(String storedCoreVersion) {
+		return !Objects.equals(storedCoreVersion, OPENMRS_VERSION_BUILD);
+	}
+
+	/**
 	 * @return build version with alpha characters (eg:1.10.0 SNAPSHOT Build 24858) defined in
 	 *         MANIFEST.MF(specification-Vendor)
 	 * @see #OPENMRS_VERSION_SHORT
@@ -91,8 +117,8 @@ public final class OpenmrsConstants {
 	}
 
 	/**
-	 * @return build version without alpha characters (eg: 1.10.0.24858) defined in MANIFEST.MF
-	 *         (specification-Version)
+	 * @return the short version followed by the commit of the build (eg: 2.9.0-5c0f16) defined in
+	 *         openmrs.properties
 	 * @see #OPENMRS_VERSION_SHORT
 	 * @see #OPENMRS_VERSION
 	 */
@@ -174,6 +200,15 @@ public final class OpenmrsConstants {
 	 * automatically updated on startup
 	 */
 	public static final String AUTO_UPDATE_DATABASE_RUNTIME_PROPERTY = "auto_update_database";
+
+	/**
+	 * The session timeout, in minutes, for new web sessions. Read with {@link ConfigUtil}, so it can be
+	 * set as a system, runtime, or global property. When not set, the servlet container's default
+	 * session timeout applies. Read at startup; changes require a restart.
+	 *
+	 * @since 2.8.11
+	 */
+	public static final String SESSION_TIMEOUT_PROPERTY = "session.timeout";
 
 	/**
 	 * These words are ignored in concept and patient searches
@@ -1086,14 +1121,42 @@ public final class OpenmrsConstants {
 	/**
 	 * Name of the user_property that stores the number of unsuccessful login attempts this user has
 	 * made
+	 *
+	 * @deprecated as of 3.0.0 and 2.9.0, login attempts are kept in the user security state under
+	 *             {@link #USER_SECURITY_STATE_LOGIN_ATTEMPTS}; setting this user property has no
+	 *             effect, use {@link org.openmrs.api.UserService#unlockUser} to reset the count
 	 */
+	@Deprecated
 	public static final String USER_PROPERTY_LOGIN_ATTEMPTS = "loginAttempts";
 
 	/**
 	 * Name of the user_property that stores the time the user was locked out due to too many login
 	 * attempts
+	 *
+	 * @deprecated as of 3.0.0 and 2.9.0, the lockout timestamp is kept in the user security state under
+	 *             {@link #USER_SECURITY_STATE_LOCKOUT_TIMESTAMP}; setting this user property has no
+	 *             effect, use {@link org.openmrs.api.UserService#unlockUser} to unlock a user
 	 */
+	@Deprecated
 	public static final String USER_PROPERTY_LOCKOUT_TIMESTAMP = "lockoutTimestamp";
+
+	/**
+	 * Key of the {@link org.openmrs.api.UserService#getSecurityState security state} entry that counts
+	 * a user's consecutive unsuccessful login attempts; cleared on a successful login, when a lockout
+	 * expires and when the password is changed
+	 *
+	 * @since 3.0.0, 2.9.0
+	 */
+	public static final String USER_SECURITY_STATE_LOGIN_ATTEMPTS = "core.loginAttempts";
+
+	/**
+	 * Key of the {@link org.openmrs.api.UserService#getSecurityState security state} entry that stores
+	 * the time, in milliseconds since the epoch, from which a user's current lockout runs; every login
+	 * attempt during the lockout resets it to the present
+	 *
+	 * @since 3.0.0, 2.9.0
+	 */
+	public static final String USER_SECURITY_STATE_LOCKOUT_TIMESTAMP = "core.lockoutTimestamp";
 
 	/**
 	 * A user property name. The value should be a comma-separated ordered list of fully qualified
@@ -1246,7 +1309,13 @@ public final class OpenmrsConstants {
 	// Liquibase Constants
 	public static final String LIQUIBASE_DUPLICATE_FILE_MODE_DEFAULT = GlobalConfiguration.DuplicateFileMode.SILENT.name();
 
-	/** Value for zero login attempts */
+	/**
+	 * Value for zero login attempts
+	 *
+	 * @deprecated as of 3.0.0 and 2.9.0, login attempts are no longer kept in a user property, see
+	 *             {@link #USER_SECURITY_STATE_LOGIN_ATTEMPTS}
+	 */
+	@Deprecated
 	public static final String ZERO_LOGIN_ATTEMPTS_VALUE = "0";
 
 	private OpenmrsConstants() {

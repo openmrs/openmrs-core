@@ -1021,9 +1021,7 @@ public class AdministrationServiceImpl extends BaseOpenmrsService implements Adm
 			return true;
 		}
 
-		String stored = getStoredCoreVersion();
-		String current = OpenmrsConstants.OPENMRS_VERSION_SHORT;
-		return !Objects.equals(stored, current);
+		return OpenmrsConstants.isCoreVersionChanged(getStoredCoreVersion());
 	}
 
 	/**
@@ -1119,7 +1117,7 @@ public class AdministrationServiceImpl extends BaseOpenmrsService implements Adm
 
 	protected void storeCoreVersion() {
 		String propertyName = "core.version";
-		GlobalProperty gp = new GlobalProperty(propertyName, OpenmrsConstants.OPENMRS_VERSION_SHORT,
+		GlobalProperty gp = new GlobalProperty(propertyName, OpenmrsConstants.OPENMRS_VERSION_BUILD,
 		        "Saved core version for future restarts");
 		dao.saveGlobalProperty(gp);
 		globalPropertyCache.evict(propertyName);
