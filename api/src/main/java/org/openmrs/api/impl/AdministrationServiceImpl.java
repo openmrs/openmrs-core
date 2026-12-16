@@ -1107,12 +1107,14 @@ public class AdministrationServiceImpl extends BaseOpenmrsService implements Adm
 		storeModuleVersion(moduleId, module.getVersion());
 	}
 
+	// startup reads the stored versions before Liquibase runs, when global_property may not have every column
+	// the GlobalProperty mapping expects, such as the privilege columns added in 2.7.x
 	protected String getStoredCoreVersion() {
-		return dao.getGlobalProperty("core.version");
+		return dao.getGlobalPropertyValue("core.version");
 	}
 
 	protected String getStoredModuleVersion(String moduleId) {
-		return dao.getGlobalProperty("module." + moduleId + ".version");
+		return dao.getGlobalPropertyValue("module." + moduleId + ".version");
 	}
 
 	protected void storeCoreVersion() {
