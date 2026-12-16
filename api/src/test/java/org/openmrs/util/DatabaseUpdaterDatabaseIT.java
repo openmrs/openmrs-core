@@ -37,12 +37,12 @@ public class DatabaseUpdaterDatabaseIT extends DatabaseIT {
 	private static final int CHANGE_SET_COUNT_FOR_2_1_X = 870;
 
 	@BeforeEach
-	public void setup() throws ClassNotFoundException {
+	public void setUpDatabaseUpdater() throws ClassNotFoundException {
 		DatabaseUpdater.setLiquibaseProvider(this);
 	}
 
 	@AfterEach
-	public void tearDown() {
+	public void tearDownDatabaseUpdater() {
 		DatabaseUpdater.unsetLiquibaseProvider();
 	}
 
