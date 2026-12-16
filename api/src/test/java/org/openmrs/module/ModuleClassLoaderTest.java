@@ -10,20 +10,27 @@
 package org.openmrs.module;
 
 import java.io.File;
+import java.io.FileOutputStream;
 import java.lang.reflect.Field;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URL;
 import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Collections;
+import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Properties;
+import java.util.jar.JarEntry;
+import java.util.jar.JarOutputStream;
 
 import org.apache.commons.io.FileUtils;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openmrs.api.context.Context;
@@ -32,6 +39,7 @@ import org.openmrs.util.OpenmrsClassLoader;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.is;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -386,6 +394,54 @@ public class ModuleClassLoaderTest extends BaseContextSensitiveTest {
 		assertThat(result, is(false));
 
 		ModuleFactory.getStartedModulesMap().clear();
+	}
+
+	/**
+	 * @see ModuleClassLoader#findResources(String)
+	 */
+	@Test
+	public void findResources_shouldReturnJarUrlsWithoutExpandingResourcesToLibCache(@TempDir Path tempDir)
+	        throws Exception {
+		Path tempJar = tempDir.resolve("findresourcetest.jar");
+		String resourceName = "org/openmrs/module/findresourcetest/openmrs-resource.txt";
+		try (JarOutputStream jarOut = new JarOutputStream(new FileOutputStream(tempJar.toFile()))) {
+			jarOut.putNextEntry(new JarEntry(resourceName));
+			jarOut.write("test-content".getBytes(StandardCharsets.UTF_8));
+			jarOut.closeEntry();
+		}
+
+		Module module = new Module("findresourcetest", "findresourcetest", "org.openmrs.module.findresourcetest", "author",
+		        "description", "1.0", "1.0");
+		module.setFile(tempJar.toFile());
+		module.setRequiredModules(Collections.emptyList());
+		module.setAwareOfModulesMap(Collections.emptyMap());
+		File tempLibCache = Files.createDirectory(tempDir.resolve("libcache")).toFile();
+
+		Field libCacheFolderField = OpenmrsClassLoader.class.getDeclaredField("libCacheFolder");
+		libCacheFolderField.setAccessible(true);
+		File savedLibCacheFolder = (File) libCacheFolderField.get(null);
+		libCacheFolderField.set(null, tempLibCache);
+
+		Field libCacheFoldersField = ModuleClassLoader.class.getDeclaredField("libCacheFolders");
+		libCacheFoldersField.setAccessible(true);
+		@SuppressWarnings("unchecked")
+		Map<String, File> libCacheFolders = (Map<String, File>) libCacheFoldersField.get(null);
+
+		try (ModuleClassLoader classLoader = new ModuleClassLoader(module,
+		        Collections.singletonList(tempJar.toUri().toURL()), ModuleClassLoader.class.getClassLoader())) {
+			Enumeration<URL> urls = classLoader.findResources(resourceName);
+
+			assertTrue(urls.hasMoreElements());
+			URL resourceUrl = urls.nextElement();
+			assertEquals("jar", resourceUrl.getProtocol());
+			assertFalse(urls.hasMoreElements());
+
+			File moduleCacheDir = new File(tempLibCache, module.getModuleId());
+			assertFalse(new File(moduleCacheDir, resourceName).exists());
+		} finally {
+			libCacheFolders.remove(module.getModuleId());
+			libCacheFolderField.set(null, savedLibCacheFolder);
+		}
 	}
 
 	@Test
