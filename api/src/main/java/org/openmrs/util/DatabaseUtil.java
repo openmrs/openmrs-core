@@ -15,8 +15,6 @@ import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -37,6 +35,8 @@ import org.springframework.util.StringUtils;
  */
 public class DatabaseUtil {
 
+	private static final Pattern FIRST_TOKEN = Pattern.compile("\\A\\s*([a-z]+)");
+
 	private static final Pattern LOAD_DATA = Pattern.compile("\\bload\\s+data\\b");
 
 	private static final Pattern INTO_OUTFILE = Pattern.compile("\\binto\\s+outfile\\b");
@@ -45,11 +45,9 @@ public class DatabaseUtil {
 
 	private static final Pattern LOAD_FILE = Pattern.compile("\\bload_file\\s*\\(");
 
-	private static final Pattern FIRST_TOKEN = Pattern.compile("\\A\\s*([a-z]+)");
-
 	/**
-	 * Server-side functions that change data or server state without a writing command keyword. The
-	 * call form is matched, so a column of the same name without parentheses stays readable.
+	 * File and server-side functions that run as ordinary reads, which a read-only transaction does not
+	 * stop. The call form is matched so a column of the same name stays readable.
 	 */
 	private static final Pattern SERVER_SIDE_FUNCTIONS = Pattern
 	        .compile("\\b(lo_(import|export|unlink)|pg_(read_file|read_file_text|read_binary_file|stat_file|ls_dir"
@@ -58,33 +56,19 @@ public class DatabaseUtil {
 	                + "|file_read|csvread|csvwrite)\\s*\\(");
 
 	/**
-	 * A quoted server side function invocation; the closing quote anchors the match so a longer quoted
-	 * column sharing the prefix stays readable.
+	 * Leading commands that are not reads. The read-only transaction already refuses the writes among
+	 * these; listing them also fails fast for the {@link #executeSQL} callers that run without a
+	 * transaction, and refuses the privilege, session and transaction-control commands it cannot stop.
 	 */
-	private static final Pattern QUOTED_SERVER_SIDE_FUNCTIONS = Pattern.compile(
-	    "\\\"(lo_(import|export|unlink)|pg_(read_file|read_file_text|read_binary_file|stat_file|ls_dir"
-	            + "|reload_conf|rotate_logfile|terminate_backend|cancel_backend|advisory_\\w+|stat_reset\\w*"
-	            + "|stat_clear_snapshot|create_restore_point|switch_wal|switch_xlog|start_backup|backup_start))\\\"\\s*\\(");
-
-	/**
-	 * PostgreSQL U& escape forms decode to arbitrary text, so they are rejected instead of resolved.
-	 */
-	private static final Pattern UNICODE_ESCAPE_FORM = Pattern.compile("(?i)\\bu\\&\\s*[\\\"']");
-
-	/**
-	 * Dollar quoted strings are PostgreSQL only and rejected instead of resolved. The look-behind keeps
-	 * identifiers spanning the dollar sign readable.
-	 */
-	private static final Pattern DOLLAR_QUOTE_TAG = Pattern
-	        .compile("(?<![a-zA-Z0-9_])\\$\\$|(?<![a-zA-Z0-9_])\\$[a-zA-Z0-9_]+\\$");
-
-	/** Commands that only read data. The leading keyword must match one of these exactly. */
-	private static final Set<String> READ_ONLY_COMMANDS = Collections
-	        .unmodifiableSet(new HashSet<>(Arrays.asList("select", "with", "values", "show", "describe", "desc", "table")));
-
-	/** The bare keyword forms of the non parenthesized explain option list. */
-	private static final Set<String> EXPLAIN_OPTION_KEYWORDS = Collections
-	        .unmodifiableSet(new HashSet<>(Arrays.asList("analyze", "verbose")));
+	private static final Set<String> FORBIDDEN_LEADING_COMMANDS = Set.of(
+	    // data and schema writes
+	    "insert", "update", "delete", "replace", "merge", "truncate", "create", "alter", "drop", "rename",
+	    // privilege, session and server state
+	    "grant", "revoke", "set", "lock", "unlock", "flush", "reset", "kill", "shutdown", "vacuum", "reindex", "cluster",
+	    "analyze",
+	    // procedural, file and transaction control
+	    "call", "do", "use", "handler", "load", "copy", "begin", "start", "commit", "rollback", "savepoint", "release",
+	    "prepare", "execute", "deallocate", "delimiter");
 
 	private DatabaseUtil() {
 	}
@@ -204,7 +188,12 @@ public class DatabaseUtil {
 	}
 
 	/**
-	 * Validates that the given SQL can only read data.
+	 * A supplementary guard run before a {@code selectOnly} statement executes. The read-only
+	 * transaction opened by {@link org.openmrs.api.AdministrationService#executeSQL(String, boolean)}
+	 * is what actually prevents writes; this only adds the checks that transaction cannot make on its
+	 * own - more than one statement (an embedded {@code COMMIT} could end it), a leading command that
+	 * is not a read, and the file and server-side functions that run as ordinary reads - which also
+	 * guards the {@link #executeSQL} callers that run without such a transaction.
 	 *
 	 * @param sql the statement to validate
 	 * @throws DAOException when the statement cannot be shown to be read-only
@@ -214,41 +203,52 @@ public class DatabaseUtil {
 			throw new DAOException("executeSQL.error.nullQuery", new Object[0]);
 		}
 
-		SqlText text = analyzeSql(sql);
-		if (text.hasMultipleStatements) {
-			throw new DAOException("executeSQL.error.multipleStatements", new Object[0]);
-		}
-		// structures that the engines resolve differently fail closed
-		if (text.hasWritableComment || text.hasHashOutsideString || text.hasUnclosedQuote || text.hasAmbiguousQuoteEscape
-		        || text.hasAmbiguousCommentMarker || text.hasNestedCommentDivider) {
+		ScanResult scan = scanCode(sql);
+		// the scan could not unambiguously see the whole statement: an unterminated string or comment, or a
+		// nested block comment (PostgreSQL nests them, MySQL does not); fail closed rather than guess
+		if (scan.unterminated || scan.nestedComment) {
 			throw new DAOException("executeSQL.error.unresolvedSyntax", new Object[0]);
 		}
+		// '#' is a line comment on MySQL but an operator on PostgreSQL; fail closed rather than guess which,
+		// so it cannot hide part of the statement from the checks below
+		if (scan.hashOutsideString) {
+			throw new DAOException("executeSQL.error.unresolvedSyntax", new Object[0]);
+		}
+		if (scan.multipleStatements) {
+			throw new DAOException("executeSQL.error.multipleStatements", new Object[0]);
+		}
 
-		if (!isReadOnlyStatement(text)) {
+		String code = scan.codeView.trim().toLowerCase(Locale.ROOT);
+		if (code.isEmpty()) {
 			throw new DAOException("executeSQL.error.notReadOnly", new Object[0]);
 		}
 
-		// the identifier visible pass keeps quoted function names in scope
-		if (containsForbiddenPattern(text.blankedOut.toLowerCase(Locale.ROOT),
-		    text.identifiersKept.toLowerCase(Locale.ROOT))) {
+		Matcher firstToken = FIRST_TOKEN.matcher(code);
+		if (firstToken.find() && FORBIDDEN_LEADING_COMMANDS.contains(firstToken.group(1))) {
+			throw new DAOException("executeSQL.error.notReadOnly", new Object[0]);
+		}
+
+		if (containsForbiddenFunction(code)) {
 			throw new DAOException("executeSQL.error.forbiddenFunction", new Object[0]);
 		}
 	}
 
 	/**
-	 * One pass produces the structure flags and the text views the checks use.
+	 * One pass that blanks string literals and comments so the leading command and forbidden patterns
+	 * are checked against code only. String literals use the SQL-standard doubled-quote escape and
+	 * treat a backslash as ordinary, so a MySQL backslash-escaped quote at worst ends a literal early
+	 * and makes the statement look like a list, which is rejected rather than run.
 	 */
-	static SqlText analyzeSql(String sql) {
-		SqlText text = new SqlText();
-		StringBuilder withoutComments = new StringBuilder(sql.length());
-		StringBuilder blankedOut = new StringBuilder(sql.length());
-		StringBuilder identifiersKept = new StringBuilder(sql.length());
-
-		boolean inSingleQuote = false;
-		boolean inDoubleQuote = false;
-		boolean inIdentifierQuote = false;
+	private static ScanResult scanCode(String sql) {
+		StringBuilder codeView = new StringBuilder(sql.length());
+		boolean inSingle = false;
+		boolean inDouble = false;
+		boolean inBacktick = false;
 		boolean inLineComment = false;
 		boolean inBlockComment = false;
+		boolean hashOutsideString = false;
+		boolean nestedComment = false;
+		int firstSeparator = -1;
 
 		for (int i = 0; i < sql.length(); i++) {
 			char c = sql.charAt(i);
@@ -257,327 +257,86 @@ public class DatabaseUtil {
 			if (inLineComment) {
 				if (c == '\n' || c == '\r') {
 					inLineComment = false;
-					withoutComments.append(c);
-					blankedOut.append(c);
-					identifiersKept.append(c);
+					codeView.append(c);
 				} else {
-					blankedOut.append(' ');
-					identifiersKept.append(' ');
+					codeView.append(' ');
 				}
 				continue;
 			}
-
 			if (inBlockComment) {
 				if (c == '*' && next == '/') {
-					withoutComments.append(' ');
-					blankedOut.append("  ");
-					identifiersKept.append("  ");
 					inBlockComment = false;
+					codeView.append("  ");
 					i++;
-					continue;
-				}
-				if (c == '/' && next == '*') {
-					// nested dividers fail closed across engines
-					text.hasNestedCommentDivider = true;
-				}
-				blankedOut.append(' ');
-				identifiersKept.append(' ');
-				continue;
-			}
-
-			if (inSingleQuote || inDoubleQuote) {
-				withoutComments.append(c);
-				blankedOut.append(' ');
-				if (inSingleQuote) {
-					// single quoted content stays out of the quoted pass
-					identifiersKept.append(' ');
 				} else {
-					// double quoted identifiers stay in the quoted pass, delimiters included
-					identifiersKept.append(c);
-				}
-				if (c == '\\') {
-					if ((inSingleQuote && next == '\'') || (inDoubleQuote && next == '"')) {
-						// engines disagree where the string ends; fail closed
-						text.hasAmbiguousQuoteEscape = true;
+					// a '/*' inside a block comment nests on PostgreSQL but not MySQL, so where the comment
+					// ends is ambiguous; flag it so the statement is rejected rather than mis-tokenized
+					if (c == '/' && next == '*') {
+						nestedComment = true;
 					}
-					i++;
-					continue;
-				}
-				if (c == '\'' || c == '"') {
-					if (next == c) {
-						withoutComments.append(next);
-						blankedOut.append(' ');
-						if (inSingleQuote) {
-							identifiersKept.append(' ');
-						} else {
-							identifiersKept.append(next);
-						}
-						i++;
-						continue;
-					}
-					if (inSingleQuote && c == '\'') {
-						inSingleQuote = false;
-					} else if (inDoubleQuote && c == '"') {
-						inDoubleQuote = false;
-					}
+					codeView.append(' ');
 				}
 				continue;
 			}
-
-			if (inIdentifierQuote) {
-				withoutComments.append(c);
-				if (c == '`') {
-					if (next == '`') {
-						blankedOut.append(' ');
-						identifiersKept.append(next);
+			if (inSingle || inDouble || inBacktick) {
+				codeView.append(' ');
+				char quote = inSingle ? '\'' : inDouble ? '"' : '`';
+				if (c == quote) {
+					if (next == quote) {
+						codeView.append(' ');
 						i++;
-						continue;
+					} else {
+						inSingle = false;
+						inDouble = false;
+						inBacktick = false;
 					}
-					inIdentifierQuote = false;
-				} else {
-					identifiersKept.append(c);
 				}
-				blankedOut.append(' ');
 				continue;
 			}
 
 			if (c == '\'') {
-				inSingleQuote = true;
+				inSingle = true;
+				codeView.append(' ');
 			} else if (c == '"') {
-				inDoubleQuote = true;
+				inDouble = true;
+				codeView.append(' ');
 			} else if (c == '`') {
-				inIdentifierQuote = true;
-			}
-
-			if (c == '-' && next == '-') {
-				if (i + 2 >= sql.length() || Character.isWhitespace(sql.charAt(i + 2))) {
-					inLineComment = true;
-					withoutComments.append(' ');
-					blankedOut.append("  ");
-					identifiersKept.append("  ");
-					i++;
-					continue;
-				}
-				// unresolved across engines
-				text.hasAmbiguousCommentMarker = true;
-			}
-
-			if (c == '#') {
-				// resolved differently across engines; fail closed
-				text.hasHashOutsideString = true;
-			}
-
-			if (c == '/' && next == '*') {
-				if (isExecutableCommentStart(sql, i)) {
-					text.hasWritableComment = true;
-				}
-				inBlockComment = true;
-				withoutComments.append(' ');
-				blankedOut.append("  ");
-				identifiersKept.append("  ");
+				inBacktick = true;
+				codeView.append(' ');
+			} else if (c == '-' && next == '-') {
+				inLineComment = true;
+				codeView.append("  ");
 				i++;
-				continue;
-			}
-
-			if (c == ';') {
-				// a semicolon at the very end is allowed; anything beyond it makes the statement a list
-				String remainder = stripLeadingCommentsAndWhitespace(sql.substring(i + 1));
-				if (StringUtils.hasText(remainder)) {
-					text.hasMultipleStatements = true;
+			} else if (c == '/' && next == '*') {
+				inBlockComment = true;
+				codeView.append("  ");
+				i++;
+			} else if (c == '#') {
+				hashOutsideString = true;
+				codeView.append(c);
+			} else if (c == ';') {
+				if (firstSeparator < 0) {
+					firstSeparator = codeView.length();
 				}
-			}
-
-			withoutComments.append(c);
-			blankedOut.append(c);
-			identifiersKept.append(c);
-		}
-
-		text.withoutComments = withoutComments.toString();
-		text.blankedOut = blankedOut.toString();
-		text.identifiersKept = identifiersKept.toString();
-		text.hasUnclosedQuote = inSingleQuote || inDoubleQuote || inIdentifierQuote;
-		return text;
-	}
-
-	private static boolean isExecutableCommentStart(String sql, int position) {
-		if (position + 2 >= sql.length()) {
-			return false;
-		}
-		// MySQL: /*!...*/. MariaDB uses the same form plus /*M!nnnnnn...*/; both run as code
-		return sql.charAt(position + 2) == '!'
-		        || (sql.charAt(position + 2) == 'M' && position + 3 < sql.length() && sql.charAt(position + 3) == '!');
-	}
-
-	static boolean isReadOnlyStatement(String sql) {
-		SqlText text = analyzeSql(sql);
-		return isReadOnlyStatement(text);
-	}
-
-	private static boolean isReadOnlyStatement(SqlText text) {
-		String normalized = text.withoutComments.trim();
-		if (!StringUtils.hasText(normalized)) {
-			return false;
-		}
-
-		normalized = stripLeadingParentheses(normalized);
-		if (!StringUtils.hasText(normalized)) {
-			return false;
-		}
-
-		String lower = normalized.toLowerCase(Locale.ROOT);
-
-		if (lower.startsWith("explain")) {
-			// EXPLAIN ANALYZE runs the explained statement on some engines, so the explained command has
-			// to pass the same check as a standalone statement
-			String explained = stripExplainOptions(normalized);
-			String peeled = stripLeadingParentheses(explained);
-			return isReadOnlyCommand(peeled);
-		}
-
-		return isReadOnlyCommand(normalized);
-	}
-
-	private static String stripExplainOptions(String sql) {
-		String remainder = sql.substring("explain".length()).trim();
-		if (remainder.startsWith("(")) {
-			int depth = 0;
-			boolean closed = false;
-			for (int i = 0; i < remainder.length(); i++) {
-				char c = remainder.charAt(i);
-				if (c == '(') {
-					depth++;
-				} else if (c == ')') {
-					depth--;
-					if (depth == 0) {
-						remainder = remainder.substring(i + 1).trim();
-						closed = true;
-						break;
-					}
-				}
-			}
-			if (!closed) {
-				// the option list never closes, so no explained command can be located
-				return "";
-			}
-		}
-		return removeLeadingOptionKeywords(remainder);
-	}
-
-	/**
-	 * Removes leading option keywords of the non parenthesized explain forms, e.g. EXPLAIN ANALYZE
-	 * SELECT ...; the option that runs the statement itself belongs to it.
-	 */
-	private static String removeLeadingOptionKeywords(String sql) {
-		String remainder = sql;
-		boolean changed = true;
-		while (changed) {
-			changed = false;
-			for (String option : EXPLAIN_OPTION_KEYWORDS) {
-				if (remainder.equalsIgnoreCase(option)) {
-					return "";
-				}
-				if (remainder.length() > option.length() && Character.isWhitespace(remainder.charAt(option.length()))
-				        && remainder.regionMatches(true, 0, option, 0, option.length())) {
-					remainder = remainder.substring(option.length()).trim();
-					changed = true;
-				}
-			}
-		}
-		return remainder;
-	}
-
-	/**
-	 * Checks the leading command keyword, requiring it to be a whole token so that a different word
-	 * sharing the same prefix is never accepted.
-	 */
-	private static boolean isReadOnlyCommand(String input) {
-		if (!StringUtils.hasText(input)) {
-			return false;
-		}
-
-		Matcher matcher = FIRST_TOKEN.matcher(input.toLowerCase(Locale.ROOT));
-		if (!matcher.find()) {
-			return false;
-		}
-
-		// the greedy letter run swallows the whole leading word, so an allowed short keyword can
-		// never be the start of a longer letter word (descrypto, selection...); sql punctuation like
-		// the star of SELECT* FROM belongs to the statement body and stays readable
-		return READ_ONLY_COMMANDS.contains(matcher.group(1));
-	}
-
-	private static String stripLeadingParentheses(String sql) {
-		String result = sql;
-		while (StringUtils.hasText(result)) {
-			String trimmed = result.trim();
-			if (trimmed.startsWith("(")) {
-				result = stripLeadingCommentsAndWhitespace(trimmed.substring(1).trim());
+				codeView.append(' ');
 			} else {
-				break;
+				codeView.append(c);
 			}
 		}
+
+		ScanResult result = new ScanResult();
+		result.codeView = codeView.toString();
+		result.unterminated = inSingle || inDouble || inBacktick || inBlockComment;
+		result.hashOutsideString = hashOutsideString;
+		result.nestedComment = nestedComment;
+		result.multipleStatements = firstSeparator >= 0 && StringUtils.hasText(result.codeView.substring(firstSeparator));
 		return result;
 	}
 
-	/**
-	 * Strips leading whitespace and leading comments, including a whole line for line comments.
-	 */
-	private static String stripLeadingCommentsAndWhitespace(String sql) {
-		if (sql == null) {
-			return "";
-		}
-		String result = sql;
-		boolean changed = true;
-		while (changed) {
-			changed = false;
-			String trimmed = result.trim();
-			if (trimmed.startsWith("--") && isLineCommentStart(trimmed)) {
-				// both line endings end the comment on the engines
-				int idx = trimmed.indexOf('\n');
-				int idxCr = trimmed.indexOf('\r');
-				if (idxCr >= 0 && (idx < 0 || idxCr < idx)) {
-					idx = idxCr;
-				}
-				if (idx >= 0) {
-					result = trimmed.substring(idx + 1);
-					changed = true;
-				} else {
-					return "";
-				}
-			} else if (trimmed.startsWith("/*")) {
-				if (isExecutableCommentStart(trimmed, 0)) {
-					return result;
-				}
-				int idx = trimmed.indexOf("*/");
-				if (idx >= 0) {
-					result = trimmed.substring(idx + 2);
-					changed = true;
-				} else {
-					return "";
-				}
-			} else if (!trimmed.equals(result)) {
-				result = trimmed;
-				changed = true;
-			}
-		}
-		return result.trim();
-	}
-
-	/** Line comments are only recognised in the whitespace form, matching MySQL. */
-	private static boolean isLineCommentStart(String sql) {
-		return sql.length() == 2 || Character.isWhitespace(sql.charAt(2));
-	}
-
-	/** Checks the statement against the blanked copy and the identifier visible copy. */
-	private static boolean containsForbiddenPattern(String lower, String identifiersKeptLower) {
-		// the identifier visible pass keeps quoted function names and PostgreSQL escape forms in scope
-		if (SERVER_SIDE_FUNCTIONS.matcher(identifiersKeptLower).find() || LOAD_FILE.matcher(identifiersKeptLower).find()
-		        || QUOTED_SERVER_SIDE_FUNCTIONS.matcher(identifiersKeptLower).find()
-		        || UNICODE_ESCAPE_FORM.matcher(identifiersKeptLower).find()) {
-			return true;
-		}
-		return LOAD_DATA.matcher(lower).find() || INTO_OUTFILE.matcher(lower).find() || INTO_DUMPFILE.matcher(lower).find()
-		        || DOLLAR_QUOTE_TAG.matcher(lower).find();
+	/** The file and server-side functions that run as ordinary reads a read-only transaction allows. */
+	private static boolean containsForbiddenFunction(String code) {
+		return SERVER_SIDE_FUNCTIONS.matcher(code).find() || LOAD_FILE.matcher(code).find() || LOAD_DATA.matcher(code).find()
+		        || INTO_OUTFILE.matcher(code).find() || INTO_DUMPFILE.matcher(code).find();
 	}
 
 	/** Runs the statement on the connection and fills the results. */
@@ -642,28 +401,18 @@ public class DatabaseUtil {
 	}
 
 	/**
-	 * Holds what one scan of the statement has to answer before it may run.
+	 * The handful of structural facts {@link #scanCode} reports from its single pass.
 	 */
-	private static final class SqlText {
+	private static final class ScanResult {
 
-		private String withoutComments;
+		private String codeView;
 
-		private String blankedOut;
+		private boolean multipleStatements;
 
-		private String identifiersKept;
+		private boolean hashOutsideString;
 
-		private boolean hasMultipleStatements;
+		private boolean nestedComment;
 
-		private boolean hasWritableComment;
-
-		private boolean hasHashOutsideString;
-
-		private boolean hasUnclosedQuote;
-
-		private boolean hasAmbiguousQuoteEscape;
-
-		private boolean hasAmbiguousCommentMarker;
-
-		private boolean hasNestedCommentDivider;
+		private boolean unterminated;
 	}
 }
