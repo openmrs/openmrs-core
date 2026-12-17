@@ -53,7 +53,6 @@ import org.openmrs.api.db.UserSecurityStateDAO;
 import org.openmrs.messagesource.MessageSourceService;
 import org.openmrs.notification.MessageException;
 import org.openmrs.patient.impl.LuhnIdentifierValidator;
-import org.openmrs.util.AccountLockoutUtil;
 import org.openmrs.util.LocaleUtility;
 import org.openmrs.util.OpenmrsConstants;
 import org.openmrs.util.OpenmrsUtil;
@@ -999,7 +998,6 @@ public class UserServiceImpl extends BaseOpenmrsService implements UserService {
 	public boolean isLockedOut(User user) {
 		return dao.isLockedOut(user);
 	}
-
 
 	/**
 	 * @see org.openmrs.api.UserService#getSecurityState(User, String)

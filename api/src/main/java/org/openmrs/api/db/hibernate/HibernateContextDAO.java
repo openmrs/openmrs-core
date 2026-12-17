@@ -49,7 +49,6 @@ import org.openmrs.api.db.StoredRole;
 import org.openmrs.api.db.UserDAO;
 import org.openmrs.api.db.UserSecurityStateDAO;
 import org.openmrs.api.db.hibernate.search.session.SearchSessionFactory;
-import org.openmrs.util.AccountLockoutUtil;
 import org.openmrs.util.OpenmrsConstants;
 import org.openmrs.util.OpenmrsUtil;
 import org.openmrs.util.PrivilegeConstants;
@@ -168,19 +167,15 @@ public class HibernateContextDAO implements ContextDAO {
 
 			String lockoutTimeString = userSecurityStateDao.getValue(userId,
 			    OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP);
-			long lockoutTime = -1;
-			if (StringUtils.isNotBlank(lockoutTimeString) && !"0".equals(lockoutTimeString)) {
-				try {
-					lockoutTime = Long.parseLong(lockoutTimeString);
-				} catch (NumberFormatException e) {
-					log.warn("Removing the {} user security state of user {} because it does not hold a number: {}",
-					    OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP, userId, lockoutTimeString);
-					userSecurityStateDao.delete(userId, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP);
-				}
+			Long lockoutStart = AccountLockoutUtil.getLockoutStartMs(lockoutTimeString);
+			if (lockoutStart == null && StringUtils.isNotBlank(lockoutTimeString) && !"0".equals(lockoutTimeString)) {
+				log.warn("Removing the {} user security state of user {} because it does not hold a number: {}",
+				    OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP, userId, lockoutTimeString);
+				userSecurityStateDao.delete(userId, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP);
 			}
 
 			// if they've been locked out, don't continue with the authentication
-			if (lockoutTime > 0) {
+			if (lockoutStart != null) {
 				if (!userDao.isLockedOut(candidateUser)) {
 					// keep the lockout count so that the next lockout doubles the duration
 					userSecurityStateDao.delete(userId, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS);

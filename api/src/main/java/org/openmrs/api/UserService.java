@@ -682,7 +682,6 @@ public interface UserService extends OpenmrsService {
 	@Authorized( { PrivilegeConstants.GET_USERS })
 	boolean isLockedOut(User user);
 
-
 	/**
 	 * @param user the user whose entry to read
 	 * @param property the namespaced key of the entry

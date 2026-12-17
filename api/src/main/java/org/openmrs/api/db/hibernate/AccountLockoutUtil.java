@@ -7,12 +7,14 @@
  * Copyright (C) OpenMRS Inc. OpenMRS is a registered trademark and the OpenMRS
  * graphic logo is a trademark of OpenMRS Inc.
  */
-package org.openmrs.util;
+package org.openmrs.api.db.hibernate;
 
 import java.util.concurrent.TimeUnit;
 
 import org.apache.commons.lang3.StringUtils;
 import org.openmrs.api.context.Context;
+import org.openmrs.util.OpenmrsConstants;
+import org.openmrs.util.PrivilegeConstants;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -22,7 +24,7 @@ import org.slf4j.LoggerFactory;
  * lockout doubles that duration up to
  * {@link OpenmrsConstants#GP_MAX_ACCOUNT_LOCKOUT_DURATION}.
  */
-public final class AccountLockoutUtil {
+final class AccountLockoutUtil {
 	
 	private static final Logger log = LoggerFactory.getLogger(AccountLockoutUtil.class);
 	
@@ -33,18 +35,6 @@ public final class AccountLockoutUtil {
 	private AccountLockoutUtil() {
 	}
 	
-	/**
-	 * Calculates the duration of a lockout. The first lockout lasts
-	 * {@code initialDurationMs}, and every consecutive lockout doubles that duration until
-	 * {@code maximumDurationMs} is reached. The maximum only caps how far the duration grows; it
-	 * does not shorten an initial duration configured above it. The loop stops once the maximum is
-	 * reached so that a corrupt or unusually large lockout count cannot overflow the calculation.
-	 *
-	 * @param lockoutCount the number of consecutive lockouts, where the first lockout is 1
-	 * @param initialDurationMs the duration of the first lockout in milliseconds
-	 * @param maximumDurationMs the maximum duration that a lockout can grow to in milliseconds
-	 * @return the lockout duration in milliseconds
-	 */
 	static long calculateLockoutDurationMs(long lockoutCount, long initialDurationMs, long maximumDurationMs) {
 		if (initialDurationMs <= 0) {
 			return 0L;
@@ -59,13 +49,7 @@ public final class AccountLockoutUtil {
 		return durationMs;
 	}
 	
-	/**
-	 * Gets the configured lockout duration for the given number of consecutive lockouts.
-	 *
-	 * @param lockoutCount the number of consecutive lockouts, where the first lockout is 1
-	 * @return the lockout duration in milliseconds
-	 */
-	public static long getLockoutDurationMs(long lockoutCount) {
+	static long getLockoutDurationMs(long lockoutCount) {
 		long initialDurationMs = DEFAULT_INITIAL_LOCKOUT_DURATION_MS;
 		long maximumDurationMs = DEFAULT_MAX_LOCKOUT_DURATION_MS;
 		
@@ -102,30 +86,12 @@ public final class AccountLockoutUtil {
 		return defaultDurationMs;
 	}
 	
-	/**
-	 * Gets the time at which a lockout that started at {@code lockoutStartMs} ends for the given
-	 * number of consecutive lockouts. The result saturates at {@link Long#MAX_VALUE} so that a
-	 * corrupt timestamp or count cannot overflow into a negative time.
-	 *
-	 * @param lockoutStartMs the time the lockout started in milliseconds since the epoch
-	 * @param lockoutCount the number of consecutive lockouts, where the first lockout is 1
-	 * @return the time the lockout ends in milliseconds since the epoch
-	 */
-	public static long getLockoutEndTimeMs(long lockoutStartMs, long lockoutCount) {
+	static long getLockoutEndTimeMs(long lockoutStartMs, long lockoutCount) {
 		long lockoutDuration = getLockoutDurationMs(lockoutCount);
-		if (lockoutStartMs < 0) {
-			return lockoutDuration;
-		}
 		return lockoutStartMs > Long.MAX_VALUE - lockoutDuration ? Long.MAX_VALUE : lockoutStartMs + lockoutDuration;
 	}
 	
-	/**
-	 * Gets the stored lockout start time in milliseconds since the epoch.
-	 *
-	 * @param lockoutTimestampString the stored value, may be null or blank
-	 * @return the lockout start time, or null when no lockout start is recorded
-	 */
-	public static Long getLockoutStartMs(String lockoutTimestampString) {
+	static Long getLockoutStartMs(String lockoutTimestampString) {
 		if (StringUtils.isBlank(lockoutTimestampString) || "0".equals(lockoutTimestampString)) {
 			return null;
 		}
@@ -139,13 +105,7 @@ public final class AccountLockoutUtil {
 		}
 	}
 	
-	/**
-	 * Gets the number of consecutive lockouts stored in the given property or security state value.
-	 *
-	 * @param lockoutCountString the stored value, may be null or blank
-	 * @return the number of consecutive lockouts, defaulting to zero if none is defined
-	 */
-	public static long getLockoutCount(String lockoutCountString) {
+	static long getLockoutCount(String lockoutCountString) {
 		if (StringUtils.isBlank(lockoutCountString)) {
 			return 0L;
 		}

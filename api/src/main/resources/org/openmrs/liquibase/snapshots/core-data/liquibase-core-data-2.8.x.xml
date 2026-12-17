@@ -3797,8 +3797,8 @@
     </insert>  
     <insert tableName="global_property"> 
       <column name="property" value="security.unlockAccountWaitingTime"/>  
-      <column name="property_value" value="5"/>  
-      <column name="description" value="Waiting time for account to get automatically unlocked after getting locked due to multiple invalid login tries"/>  
+      <column name="property_value" value="10"/>  
+      <column name="description" value="Initial time in minutes an account is locked after too many failed login attempts. The duration doubles for each consecutive lockout."/>  
       <column name="uuid" value="446b17de-8413-4e64-8b07-d3e981f02dd8"/>  
       <column name="datatype"/>  
       <column name="datatype_config"/>  

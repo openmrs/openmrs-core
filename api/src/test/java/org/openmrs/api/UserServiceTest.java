@@ -39,7 +39,6 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -2231,7 +2230,6 @@ public class UserServiceTest extends BaseContextSensitiveTest {
 		assertThat(Context.getUserService().getLastLoginTime(createdUser), not(emptyString()));
 	}
 
-
 	@Test
 	public void unlockUser_shouldClearLockoutAndResetHistory() {
 		User user = setLockoutState(System.currentTimeMillis(), "3");
@@ -2247,19 +2245,10 @@ public class UserServiceTest extends BaseContextSensitiveTest {
 
 	private User setLockoutState(Long lockoutStart, String lockoutCount) {
 		User user = userService.getUserByUsername(ADMIN_USERNAME);
-		if (lockoutStart == null) {
-			userService.deleteSecurityState(user, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP);
-			userService.deleteSecurityState(user, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS);
-		} else {
-			userService.saveSecurityState(user, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP,
-			    String.valueOf(lockoutStart));
-			userService.saveSecurityState(user, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS, "7");
-		}
-		if (lockoutCount == null) {
-			userService.deleteSecurityState(user, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_COUNT);
-		} else {
-			userService.saveSecurityState(user, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_COUNT, lockoutCount);
-		}
+		userService.saveSecurityState(user, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP,
+		    String.valueOf(lockoutStart));
+		userService.saveSecurityState(user, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS, "7");
+		userService.saveSecurityState(user, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_COUNT, lockoutCount);
 		return user;
 	}
 
