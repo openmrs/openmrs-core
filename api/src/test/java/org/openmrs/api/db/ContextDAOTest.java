@@ -12,17 +12,30 @@ package org.openmrs.api.db;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.empty;
+import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.startsWith;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import javax.annotation.Resource;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.Properties;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
 
+import org.apache.commons.lang3.StringUtils;
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.Logger;
+import org.apache.logging.log4j.core.layout.PatternLayout;
 import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -33,9 +46,15 @@ import org.openmrs.api.UserService;
 import org.openmrs.api.context.Context;
 import org.openmrs.api.context.ContextAuthenticationException;
 import org.openmrs.api.db.hibernate.HibernateContextDAO;
+import org.openmrs.logging.MemoryAppender;
+import org.openmrs.spring.OpenmrsDelegatingPasswordEncoder;
 import org.openmrs.test.jupiter.BaseContextSensitiveTest;
 import org.openmrs.util.PrivilegeConstants;
+import org.openmrs.util.Security;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.support.DefaultListableBeanFactory;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -49,11 +68,17 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * </ul>
  */
 public class ContextDAOTest extends BaseContextSensitiveTest {
+
+	private static final String LEGACY_TEST_SALT = "c788c6ad82a157b712392ca695dfcf2eed193d7f";
+
+	private static final String LEGACY_TEST_HASH = "f1feccee0f5b7fa1ff89628d020618677606906ee67c398d285b7b4fcf913989d71ccdeb4e542c70d1474bfb45a2440f2dba543a70dcade5123098b3b94142c5";
 	
 	private ContextDAO dao = null;
 
 	@Autowired
 	private SessionFactory sessionFactory;
+
+	private final AtomicInteger standInEncodes = new AtomicInteger();
 	
 	@Resource(name = "testUserSessionListener")
 	TestUserSessionListener testUserSessionListener;
@@ -430,5 +455,110 @@ public class ContextDAOTest extends BaseContextSensitiveTest {
 		dao.closeSession();
 
 		assertSame(boundSession, TransactionSynchronizationManager.getResource(sessionFactory));
+	}
+
+	@Test
+	public void authenticate_shouldUpgradeALegacyPasswordHashToTheConfiguredEncoder() throws Exception {
+		withStandInEncoder(rawPassword -> "stand-in:" + new StringBuilder(rawPassword).reverse(), hashBefore -> {
+			assertTrue(Security.needsUpgrade(hashBefore), "precondition: the stored hash must need an upgrade");
+
+			assertNotNull(dao.authenticate("admin", "test"));
+			String hashAfter = readStoredPassword();
+			assertNotEquals(hashBefore, hashAfter);
+			assertFalse(Security.needsUpgrade(hashAfter));
+
+			assertNotNull(dao.authenticate("admin", "test"));
+			assertEquals(hashAfter, readStoredPassword());
+			assertEquals(1, standInEncodes.get(), "the second login must not re-encode");
+		});
+	}
+
+	@Test
+	public void authenticate_shouldStillLogInWhenTheUpgradeFails() throws Exception {
+		MemoryAppender memoryAppender = MemoryAppender.newBuilder().setName("ContextDAOTest-upgradeFails")
+				.setLayout(PatternLayout.newBuilder().withPattern("%p %m").build()).build();
+		memoryAppender.start();
+		Logger logger = (Logger) LogManager.getLogger(HibernateContextDAO.class);
+		Level originalLevel = logger.getLevel();
+		boolean originalAdditive = logger.isAdditive();
+		logger.setAdditive(false);
+		logger.setLevel(Level.WARN);
+		logger.addAppender(memoryAppender);
+		try {
+			withStandInEncoder(rawPassword -> StringUtils.repeat('x', 300), hashBefore -> {
+				assertNotNull(dao.authenticate("admin", "test"));
+				assertEquals(1, standInEncodes.get(), "the upgrade must have been attempted");
+				assertEquals(hashBefore, readStoredPassword());
+			});
+
+			assertThat(memoryAppender.getLogLines(), hasItem(startsWith("ERROR Failed to upgrade password hash")));
+		}
+		finally {
+			logger.removeAppender(memoryAppender);
+			logger.setLevel(originalLevel);
+			logger.setAdditive(originalAdditive);
+			((Logger) LogManager.getRootLogger()).getContext().updateLoggers();
+			memoryAppender.stop();
+		}
+	}
+
+	@Test
+	public void authenticate_shouldNotOverwriteAHashThatChangedDuringTheLogin() throws Exception {
+		withStandInEncoder(rawPassword -> {
+			sessionFactory.getCurrentSession()
+					.createNativeQuery("update users set password = 'changed meanwhile' where user_id = 1")
+					.executeUpdate();
+			return "stand-in:" + rawPassword;
+		}, hashBefore -> {
+			assertNotNull(dao.authenticate("admin", "test"));
+			assertEquals("changed meanwhile", readStoredPassword());
+		});
+	}
+
+	private interface StandInTest {
+
+		void run(String hashBefore) throws Exception;
+	}
+
+	private void withStandInEncoder(Function<CharSequence, String> standInEncode, StandInTest body) throws Exception {
+		DefaultListableBeanFactory factory = (DefaultListableBeanFactory) ((ConfigurableApplicationContext) applicationContext)
+				.getBeanFactory();
+		PasswordEncoder originalEncoder = applicationContext.getBean("openmrsPasswordEncoder", PasswordEncoder.class);
+		PasswordEncoder legacyEncoder = applicationContext.getBean("openmrsLegacyPasswordEncoder", PasswordEncoder.class);
+		PasswordEncoder standIn = new PasswordEncoder() {
+
+			@Override
+			public String encode(CharSequence rawPassword) {
+				standInEncodes.incrementAndGet();
+				return standInEncode.apply(rawPassword);
+			}
+
+			@Override
+			public boolean matches(CharSequence rawPassword, String encodedPassword) {
+				return standInEncode.apply(rawPassword).equals(encodedPassword);
+			}
+		};
+
+		standInEncodes.set(0);
+		sessionFactory.getCurrentSession().createNativeQuery(
+				"update users set password = :password, salt = :salt where user_id = 1")
+				.setParameter("password", LEGACY_TEST_HASH).setParameter("salt", LEGACY_TEST_SALT).executeUpdate();
+		sessionFactory.getCurrentSession().flush();
+		String hashBefore = readStoredPassword();
+		factory.destroySingleton("openmrsPasswordEncoder");
+		factory.registerSingleton("openmrsPasswordEncoder", new OpenmrsDelegatingPasswordEncoder("modern",
+				Collections.singletonMap("modern", standIn), legacyEncoder));
+		try {
+			body.run(hashBefore);
+		}
+		finally {
+			factory.destroySingleton("openmrsPasswordEncoder");
+			factory.registerSingleton("openmrsPasswordEncoder", originalEncoder);
+		}
+	}
+
+	private String readStoredPassword() {
+		return (String) sessionFactory.getCurrentSession()
+				.createNativeQuery("select password from users where user_id = 1").uniqueResult();
 	}
 }

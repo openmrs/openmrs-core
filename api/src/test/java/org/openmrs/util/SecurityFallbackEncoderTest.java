@@ -13,12 +13,12 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 /**
  * Verifies that the fallback encoder (used when no Spring context is available, e.g. during the
- * database upgrade wizard) is a {@code DelegatingPasswordEncoder} that can read both the
- * {@code {legacy}...} values written by the bean and bare hashes from older versions.
+ * database upgrade wizard) writes Argon2 hashes and can still read bare hashes from older versions.
  * <p>
  * This test deliberately does <b>not</b> extend {@code BaseContextSensitiveTest} so it never
  * touches a Spring context — the exact path where the fallback is needed.
@@ -37,18 +37,19 @@ class SecurityFallbackEncoderTest {
 	}
 
 	@Test
-	void fallbackEncoder_matchesLegacyPrefixedValue() {
+	void fallbackEncoder_matchesTheHashItWrites() {
 		PasswordEncoder fallback = Security.getPasswordEncoder();
 		String salt = Security.getRandomToken();
 		String rawPassword = "password" + salt;
 		String encoded = fallback.encode(rawPassword);
 
-		assertFalse(encoded.startsWith("{legacy}"));
+		assertTrue(encoded.startsWith("{argon2}"));
 		assertTrue(fallback.matches(rawPassword, encoded));
+		assertFalse(fallback.matches("wrong" + salt, encoded));
 	}
 
 	@Test
-	void fallbackEncoder_matchesLegacyPrefixedValueWrittenByBean() {
+	void fallbackEncoder_matchesArgon2ValueWrittenByBean() {
 		PasswordEncoder bean = Security.getPasswordEncoder();
 		String salt = Security.getRandomToken();
 		String rawPassword = "password" + salt;
@@ -56,5 +57,14 @@ class SecurityFallbackEncoderTest {
 
 		assertTrue(Security.checkPassword(encoded, rawPassword));
 		assertFalse(Security.checkPassword(encoded,"wrong" + salt));
+	}
+
+	@Test
+	void checkPassword_verifiesArgon2PrefixedValue() {
+		String rawPassword = "password" + Security.getRandomToken();
+		String stored = "{argon2}" + Argon2PasswordEncoder.defaultsForSpringSecurity_v5_8().encode(rawPassword);
+
+		assertTrue(Security.checkPassword(stored, rawPassword));
+		assertFalse(Security.checkPassword(stored, "wrong"));
 	}
 }
