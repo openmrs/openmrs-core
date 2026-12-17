@@ -116,13 +116,13 @@ public class ProgramWorkflowServiceTest extends BaseContextSensitiveTest {
 		Date dateChanged = patientProgram.getDateChanged();
 		User changedBy = patientProgram.getChangedBy();
 		if (null != dateCompleted) {
-			//System.out.println("Date Completed: " + dateCompleted);
+			// System.out.println("Date Completed: " + dateCompleted);
 		}
 		if (null != dateChanged) {
-			//System.out.println("Date Changed: " + dateChanged);
+			// System.out.println("Date Changed: " + dateChanged);
 		}
 		if (null != changedBy) {
-			//System.out.println("Changed By: " + changedBy.toString());
+			// System.out.println("Changed By: " + changedBy.toString());
 		}
 
 		patientProgram.setDateCompleted(today);
@@ -139,13 +139,13 @@ public class ProgramWorkflowServiceTest extends BaseContextSensitiveTest {
 		User changedBy2 = patientProgram.getChangedBy();
 
 		if (null != dateCompleted2) {
-			//System.out.println("Date Completed: " + dateCompleted2);
+			// System.out.println("Date Completed: " + dateCompleted2);
 		}
 		if (null != dateChanged2) {
-			//System.out.println("Date Changed: " + dateChanged2);
+			// System.out.println("Date Changed: " + dateChanged2);
 		}
 		if (null != changedBy2) {
-			//System.out.println("Changed By: " + changedBy2.toString());
+			// System.out.println("Changed By: " + changedBy2.toString());
 		}
 
 		assertNotNull(ptProg.getDateCompleted());
@@ -320,7 +320,7 @@ public class ProgramWorkflowServiceTest extends BaseContextSensitiveTest {
 		state2_w2.setTerminal(true);
 		workflow2.addState(state2_w2);
 
-		//workflow3
+		// workflow3
 		ProgramWorkflowState state1_w3 = new ProgramWorkflowState();
 		state1_w3.setConcept(cs.getConcept(5));
 		state1_w3.setInitial(true);
@@ -758,10 +758,11 @@ public class ProgramWorkflowServiceTest extends BaseContextSensitiveTest {
 		pp = pws.savePatientProgram(pp);
 
 		Concept diedConcept = cs.getConcept(16);
-		//sanity check to ensure the patient died is a possible state in one of the work flows
+		// sanity check to ensure the patient died is a possible state in one of the
+		// work flows
 		assertNotNull(pp.getProgram().getWorkflow(1).getState(diedConcept));
 
-		Thread.sleep(10);//delay so that we have a time difference
+		Thread.sleep(10);// delay so that we have a time difference
 
 		pp = pws.getPatientProgram(patientProgramId);
 		assertEquals(originalDateCompleted, pp.getDateCompleted());
@@ -858,7 +859,8 @@ public class ProgramWorkflowServiceTest extends BaseContextSensitiveTest {
 	 */
 	@Test
 	public void getPatientProgramAttributeByAttributeName_shouldFailIfUserHasNoGetPatientProgramsPrivilege() {
-		// valid arguments so the missing privilege is the only possible reason for failure
+		// valid arguments so the missing privilege is the only possible reason for
+		// failure
 		List<Integer> patients = Arrays.asList(2);
 		String attributeName = "ProgramId";
 
@@ -1202,23 +1204,27 @@ public class ProgramWorkflowServiceTest extends BaseContextSensitiveTest {
 		assertEquals(patientProgram.getStates().size(), (patientStatesSize + 1));
 	}
 
-	//	/**
-	//	 * This method should be uncommented when you want to examine the actual hibernate
-	//	 * sql calls being made.  The calls that should be limiting the number of returned
-	//	 * patients should show a "top" or "limit" in the sql -- this proves hibernate's
-	//	 * use of a native sql limit as opposed to a java-only limit.
-	//	 *
-	//	 * Note: if enabled, this test will be considerably slower
-	//     *
-	//     * @see org.openmrs.test.jupiter.BaseContextSensitiveTest#getRuntimeProperties()
-	//     */
-	//    @Override
-	//    public Properties getRuntimeProperties() {
-	//	    Properties props = super.getRuntimeProperties();
-	//	    props.setProperty("hibernate.show_sql", "true");
+	// /**
+	// * This method should be uncommented when you want to examine the actual
+	// hibernate
+	// * sql calls being made. The calls that should be limiting the number of
+	// returned
+	// * patients should show a "top" or "limit" in the sql -- this proves
+	// hibernate's
+	// * use of a native sql limit as opposed to a java-only limit.
+	// *
+	// * Note: if enabled, this test will be considerably slower
+	// *
+	// * @see
+	// org.openmrs.test.jupiter.BaseContextSensitiveTest#getRuntimeProperties()
+	// */
+	// @Override
+	// public Properties getRuntimeProperties() {
+	// Properties props = super.getRuntimeProperties();
+	// props.setProperty("hibernate.show_sql", "true");
 	//
-	//    	return props;
-	//    }
+	// return props;
+	// }
 
 	/**
 	 * Regression guard for the program-attribute lookup: the attribute name is bound as a query
@@ -1249,11 +1255,30 @@ public class ProgramWorkflowServiceTest extends BaseContextSensitiveTest {
 		assertTrue(byName.containsKey(2));
 		assertTrue(((String) byName.get(2)).contains("1234"));
 
-		// a name containing SQL quote characters is compared literally, so it resolves no attribute
+		// a name containing SQL quote characters is compared literally, so it resolves
+		// no attribute
 		// type and returns nothing, rather than being interpreted as part of the query
 		Map<Object, Object> byNameWithQuotes = pws.getPatientProgramAttributeByAttributeName(patientIds,
 		    "ProgramId' OR '1'='1");
 		assertTrue(byNameWithQuotes.isEmpty());
 	}
 
+	@Test
+	public void shouldPersistAndReloadConvertedBooleanFlagsOnProgramWorkflowState() {
+		ProgramWorkflowState state = Context.getProgramWorkflowService().getState(1);
+		Program program = state.getProgramWorkflow().getProgram();
+
+		state.setInitial(true);
+		state.setTerminal(true);
+		state.setRetired(true);
+		state.setRetireReason("testing primitive boolean persistence");
+		Context.getProgramWorkflowService().saveProgram(program);
+		Context.flushSession();
+		Context.clearSession();
+
+		ProgramWorkflowState reloaded = Context.getProgramWorkflowService().getState(1);
+		assertTrue(reloaded.isInitial());
+		assertTrue(reloaded.isTerminal());
+		assertTrue(reloaded.isRetired());
+	}
 }
