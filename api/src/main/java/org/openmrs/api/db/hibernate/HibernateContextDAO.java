@@ -219,12 +219,14 @@ public class HibernateContextDAO implements ContextDAO {
 			long backoffRemainingMillis = backoffTime - System.currentTimeMillis();
 			if (backoffRemainingMillis > 0) {
 				long maxBackoffMillis = TimeUnit.SECONDS.toMillis(getMaxFailedLoginBackoffSeconds());
-				// a stored deadline further away than the current maximum can only be left over from a
-				// larger maximum that has since been lowered, so stop honouring it rather than keep the
-				// user refused for longer than the current maximum allows
-				if (maxBackoffMillis > 0 && backoffRemainingMillis > maxBackoffMillis) {
-					userSecurityStateDao.delete(userId, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_BACKOFF_TIMESTAMP);
-				} else if (maxBackoffMillis > 0) {
+				if (maxBackoffMillis > 0) {
+					// a deadline further away than the current maximum, left over from a larger maximum or
+					// stored by a server whose clock is ahead of this one, is cut back to the current maximum
+					if (backoffRemainingMillis > maxBackoffMillis) {
+						userSecurityStateDao.setValue(userId,
+						    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_BACKOFF_TIMESTAMP,
+						    String.valueOf(System.currentTimeMillis() + maxBackoffMillis));
+					}
 					log.info("Rejected login attempt for {} because the failed-login back-off has not elapsed yet", login);
 					throw new ContextAuthenticationException(errorMsg);
 				}

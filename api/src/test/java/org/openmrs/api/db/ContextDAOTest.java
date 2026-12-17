@@ -489,20 +489,22 @@ public class ContextDAOTest extends BaseContextSensitiveTest {
 	}
 	
 	@Test
-	public void authenticate_shouldStopHonouringTheBackoffOnceTheMaximumIsLoweredBelowIt() {
+	public void authenticate_shouldCutTheBackoffBackToALoweredMaximum() {
 		User admin = getAdmin();
 		Context.getUserService().saveSecurityState(admin, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS, "12");
 		Context.getUserService().saveSecurityState(admin,
 		    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_BACKOFF_TIMESTAMP,
-		    String.valueOf(System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(10)));
-		// the stored deadline is longer than the lowered maximum allows, so it must not keep refusing
-		// the right password
-		setMaxFailedLoginBackoffSeconds(1);
+		    String.valueOf(System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(2)));
+		setMaxFailedLoginBackoffSeconds(60);
 		
-		assertEquals("admin", dao.authenticate("admin", "test").getUsername());
-		assertNull(Context.getUserService().getSecurityState(admin,
+		long before = System.currentTimeMillis();
+		assertThrows(ContextAuthenticationException.class, () -> dao.authenticate("admin", "test"));
+		long after = System.currentTimeMillis();
+		
+		long deadline = Long.parseLong(Context.getUserService().getSecurityState(admin,
 		    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_BACKOFF_TIMESTAMP));
-		assertNull(Context.getUserService().getSecurityState(admin,
+		assertTrue(deadline >= before + 60000L && deadline <= after + 60000L);
+		assertEquals("12", Context.getUserService().getSecurityState(admin,
 		    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS));
 	}
 	
