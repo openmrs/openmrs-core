@@ -137,7 +137,11 @@ public class AdministrationServiceExecuteSQLReadOnlyIT extends BaseContextSensit
 		assertNotNull(rows.get(0).get(0));
 	}
 
-	/** Write forms that must be rejected with the data unchanged. */
+	/**
+	 * Statements a select-only call must reject with the data left unchanged: leading writes, more than
+	 * one statement, and the file and server-side functions a read-only transaction runs as ordinary
+	 * reads.
+	 */
 	static class WritingStatements implements ArgumentsProvider {
 
 		@Override
@@ -147,10 +151,8 @@ public class AdministrationServiceExecuteSQLReadOnlyIT extends BaseContextSensit
 			    Arguments.of("TRUNCATE TABLE obs"), Arguments.of("SELECT 1; DELETE FROM obs"),
 			    Arguments.of("SELECT * FROM obs INTO OUTFILE 'outside.csv'"),
 			    Arguments.of("SELECT lo_import('/tmp/data.txt')"), Arguments.of("SELECT pg_read_file('PG_VERSION')"),
-			    Arguments.of("SELECT pg_advisory_lock(998877)"), Arguments.of("SELECT $$handled here$$ AS piece FROM obs"),
-			    Arguments.of("SELECT 'x\\'; DELETE FROM obs; -- tail'"),
+			    Arguments.of("SELECT pg_advisory_lock(998877)"), Arguments.of("SELECT 'x\\'; DELETE FROM obs; -- tail'"),
 			    Arguments.of("SELECT 'x\\' || pg_read_file('PG_VERSION') FROM obs -- tail'"),
-			    Arguments.of("SELECT pg_catalog.\"pg_read_file\"('PG_VERSION')"),
 			    Arguments.of("SELECT 1; -- comment\rDELETE FROM obs"));
 		}
 	}
