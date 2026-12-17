@@ -9,7 +9,6 @@
  */
 package org.openmrs.api;
 
-import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -181,7 +180,6 @@ public interface UserService extends OpenmrsService {
 	@Authorized( { PrivilegeConstants.EDIT_USERS })
 	User saveUser(User user) throws APIException;
 	
-
 	/**
 	 * Deactivate a user account so that it can no longer log in.
 	 * 
@@ -664,9 +662,10 @@ public interface UserService extends OpenmrsService {
 
 	/**
 	 * Tells whether the given user is currently locked out of logging in after too many failed login
-	 * attempts. A lockout ends on its own once the waiting time set by the
-	 * {@link org.openmrs.util.OpenmrsConstants#GP_UNLOCK_ACCOUNT_WAITING_TIME} global property has
-	 * passed, or earlier through {@link #unlockUser(User)} or a password change.
+	 * attempts. A lockout ends on its own once its duration has passed, which
+	 * {@link org.openmrs.util.OpenmrsConstants#GP_UNLOCK_ACCOUNT_WAITING_TIME} and
+	 * {@link org.openmrs.util.OpenmrsConstants#GP_MAX_ACCOUNT_LOCKOUT_DURATION} describe, or earlier
+	 * through {@link #unlockUser(User)} or a password change.
 	 * <p>
 	 * <strong>Should</strong> return true while the lockout is active<br/>
 	 * <strong>Should</strong> return false after the lockout expires<br/>
@@ -683,25 +682,6 @@ public interface UserService extends OpenmrsService {
 	@Authorized( { PrivilegeConstants.GET_USERS })
 	boolean isLockedOut(User user);
 
-	/**
-	 * Gets the time at which the given user's active lockout ends. An expired lockout or a user who
-	 * has no recorded lockout returns null.
-	 * <p>
-	 * <strong>Should</strong> return null when the user is not locked out<br/>
-	 * <strong>Should</strong> return the end of the initial lockout<br/>
-	 * <strong>Should</strong> use the configured initial lockout duration<br/>
-	 * <strong>Should</strong> honor an initial duration above the maximum<br/>
-	 * <strong>Should</strong> double the duration for repeated lockouts<br/>
-	 * <strong>Should</strong> use the maximum lockout duration<br/>
-	 * <strong>Should</strong> return null when the lockout has expired<br/>
-	 * <strong>Should</strong> fail without the get users privilege
-	 *
-	 * @param user the user to check
-	 * @return the time the lockout ends, or null if the user does not have an active lockout
-	 * @since 3.0.0, 2.9.0
-	 */
-	@Authorized( { PrivilegeConstants.GET_USERS })
-	Date getAccountLockoutEndTime(User user);
 
 	/**
 	 * @param user the user whose entry to read

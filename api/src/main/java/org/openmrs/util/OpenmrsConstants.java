@@ -1252,7 +1252,6 @@ public final class OpenmrsConstants {
 	 */
 	@Deprecated
 	public static final String USER_PROPERTY_LOCKOUT_TIMESTAMP = "lockoutTimestamp";
-
 	
 	/**
 	 * Key of the {@link org.openmrs.api.UserService#getSecurityState security state} entry that counts
@@ -1265,8 +1264,7 @@ public final class OpenmrsConstants {
 
 	/**
 	 * Key of the {@link org.openmrs.api.UserService#getSecurityState security state} entry that stores
-	 * the time, in milliseconds since the epoch, from which a user's current lockout runs; every login
-	 * attempt during the lockout resets it to the present
+	 * the time, in milliseconds since the epoch, from which a user's current lockout runs
 	 *
 	 * @since 3.0.0, 2.9.0
 	 */
@@ -1276,6 +1274,8 @@ public final class OpenmrsConstants {
 	 * Key of the security state entry that stores the number of consecutive lockouts this user has had.
 	 * The value determines the lockout duration and is reset after a successful login, any password
 	 * change or an administrative unlock.
+	 *
+	 * @since 3.0.0, 2.9.0
 	 */
 	public static final String USER_SECURITY_STATE_LOCKOUT_COUNT = "core.lockoutCount";
 

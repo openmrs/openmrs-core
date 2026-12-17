@@ -2231,79 +2231,6 @@ public class UserServiceTest extends BaseContextSensitiveTest {
 		assertThat(Context.getUserService().getLastLoginTime(createdUser), not(emptyString()));
 	}
 
-	@Test
-	public void getAccountLockoutEndTime_shouldReturnNullWhenUserIsNotLockedOut() {
-		User user = setLockoutState(null, null);
-
-		assertNull(userService.getAccountLockoutEndTime(user));
-	}
-
-	@Test
-	public void getAccountLockoutEndTime_shouldReturnEndOfInitialLockout() {
-		long lockoutStart = System.currentTimeMillis() - TimeUnit.MINUTES.toMillis(1);
-		User user = setLockoutState(lockoutStart, "1");
-
-		Date endTime = userService.getAccountLockoutEndTime(user);
-
-		assertNotNull(endTime);
-		assertEquals(lockoutStart + TimeUnit.MINUTES.toMillis(10), endTime.getTime());
-	}
-
-	@Test
-	public void getAccountLockoutEndTime_shouldUseTheConfiguredInitialLockoutDuration() {
-		Context.getAdministrationService().setGlobalProperty(OpenmrsConstants.GP_UNLOCK_ACCOUNT_WAITING_TIME, "3");
-		long lockoutStart = System.currentTimeMillis() - TimeUnit.MINUTES.toMillis(1);
-		User user = setLockoutState(lockoutStart, "1");
-
-		Date endTime = userService.getAccountLockoutEndTime(user);
-
-		assertNotNull(endTime);
-		assertEquals(lockoutStart + TimeUnit.MINUTES.toMillis(3), endTime.getTime());
-	}
-
-	@Test
-	public void getAccountLockoutEndTime_shouldHonorAnInitialDurationAboveTheMaximum() {
-		Context.getAdministrationService().setGlobalProperty(OpenmrsConstants.GP_UNLOCK_ACCOUNT_WAITING_TIME, "2880");
-		Context.getAdministrationService().setGlobalProperty(OpenmrsConstants.GP_MAX_ACCOUNT_LOCKOUT_DURATION, "1440");
-		long lockoutStart = System.currentTimeMillis() - TimeUnit.MINUTES.toMillis(1);
-		User user = setLockoutState(lockoutStart, "1");
-
-		Date endTime = userService.getAccountLockoutEndTime(user);
-
-		assertNotNull(endTime);
-		assertEquals(lockoutStart + TimeUnit.MINUTES.toMillis(2880), endTime.getTime());
-	}
-
-	@Test
-	public void getAccountLockoutEndTime_shouldDoubleForRepeatedLockouts() {
-		long lockoutStart = System.currentTimeMillis() - TimeUnit.MINUTES.toMillis(1);
-		User user = setLockoutState(lockoutStart, "2");
-
-		Date endTime = userService.getAccountLockoutEndTime(user);
-
-		assertNotNull(endTime);
-		assertEquals(lockoutStart + TimeUnit.MINUTES.toMillis(20), endTime.getTime());
-	}
-
-	@Test
-	public void getAccountLockoutEndTime_shouldUseTheMaximumLockoutDuration() {
-		Context.getAdministrationService().setGlobalProperty(OpenmrsConstants.GP_MAX_ACCOUNT_LOCKOUT_DURATION, "15");
-		long lockoutStart = System.currentTimeMillis() - TimeUnit.MINUTES.toMillis(1);
-		User user = setLockoutState(lockoutStart, "3");
-
-		Date endTime = userService.getAccountLockoutEndTime(user);
-
-		assertNotNull(endTime);
-		assertEquals(lockoutStart + TimeUnit.MINUTES.toMillis(15), endTime.getTime());
-	}
-
-	@Test
-	public void getAccountLockoutEndTime_shouldReturnNullWhenTheLockoutHasExpired() {
-		long lockoutStart = System.currentTimeMillis() - TimeUnit.MINUTES.toMillis(21);
-		User user = setLockoutState(lockoutStart, "2");
-
-		assertNull(userService.getAccountLockoutEndTime(user));
-	}
 
 	@Test
 	public void unlockUser_shouldClearLockoutAndResetHistory() {
@@ -2315,7 +2242,7 @@ public class UserServiceTest extends BaseContextSensitiveTest {
 		assertNull(userService.getSecurityState(unlocked, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP));
 		assertNull(userService.getSecurityState(unlocked, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS));
 		assertNull(userService.getSecurityState(unlocked, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_COUNT));
-		assertNull(userService.getAccountLockoutEndTime(unlocked));
+		assertFalse(userService.isLockedOut(unlocked));
 	}
 
 	private User setLockoutState(Long lockoutStart, String lockoutCount) {

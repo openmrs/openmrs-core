@@ -315,6 +315,19 @@ public class ContextDAOTest extends BaseContextSensitiveTest {
 	}
 
 	@Test
+	public void authenticate_shouldUseConfiguredInitialLockoutDuration() {
+		setGlobalProperty(OpenmrsConstants.GP_UNLOCK_ACCOUNT_WAITING_TIME, "3");
+		long lockoutTimestamp = System.currentTimeMillis() - TimeUnit.MINUTES.toMillis(2);
+		setAdminLockoutState("7", String.valueOf(lockoutTimestamp), "1");
+
+		assertThrows(ContextAuthenticationException.class, () -> dao.authenticate("admin", "test"));
+
+		lockoutTimestamp = System.currentTimeMillis() - TimeUnit.MINUTES.toMillis(4);
+		setAdminLockoutState("7", String.valueOf(lockoutTimestamp), "1");
+		assertNotNull(dao.authenticate("admin", "test"));
+	}
+
+	@Test
 	public void authenticate_shouldNotExtendTheLockoutWhenTheAccountIsUsedWhileLocked() {
 		String lockoutTimestamp = String.valueOf(System.currentTimeMillis() - TimeUnit.MINUTES.toMillis(9));
 		setAdminLockoutState("7", lockoutTimestamp, "1");
@@ -387,7 +400,7 @@ public class ContextDAOTest extends BaseContextSensitiveTest {
 
 	@Test
 	public void authenticate_shouldResetLockoutHistoryAfterSuccessfulLogin() {
-		setAdminLockoutState("3", String.valueOf(System.currentTimeMillis() - TimeUnit.MINUTES.toMillis(21)), "2");
+		setAdminLockoutState("7", String.valueOf(System.currentTimeMillis() - TimeUnit.MINUTES.toMillis(21)), "2");
 
 		assertNotNull(dao.authenticate("admin", "test"));
 
@@ -474,8 +487,9 @@ public class ContextDAOTest extends BaseContextSensitiveTest {
 
 		assertThrows(ContextAuthenticationException.class, () -> dao.authenticate("admin", "wrong"));
 
-		assertEquals("1", Context.getUserService().getSecurityState(Context.getUserService().getUser(1),
-		    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS));
+		User admin = Context.getUserService().getUserByUsername("admin");
+		assertEquals("1",
+		    Context.getUserService().getSecurityState(admin, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS));
 	}
 
 	/**
@@ -513,8 +527,8 @@ public class ContextDAOTest extends BaseContextSensitiveTest {
 
 		assertThrows(ContextAuthenticationException.class, () -> dao.authenticate("admin", "wrong"));
 
-		assertEquals("1", Context.getUserService().getSecurityState(Context.getUserService().getUser(1),
-		    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS));
+		assertEquals("1",
+		    Context.getUserService().getSecurityState(admin, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS));
 	}
 
 	/**

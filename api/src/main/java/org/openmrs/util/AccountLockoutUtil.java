@@ -12,7 +12,6 @@ package org.openmrs.util;
 import java.util.concurrent.TimeUnit;
 
 import org.apache.commons.lang3.StringUtils;
-import org.openmrs.User;
 import org.openmrs.api.context.Context;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -114,7 +113,30 @@ public final class AccountLockoutUtil {
 	 */
 	public static long getLockoutEndTimeMs(long lockoutStartMs, long lockoutCount) {
 		long lockoutDuration = getLockoutDurationMs(lockoutCount);
-		return lockoutDuration > Long.MAX_VALUE - lockoutStartMs ? Long.MAX_VALUE : lockoutStartMs + lockoutDuration;
+		if (lockoutStartMs < 0) {
+			return lockoutDuration;
+		}
+		return lockoutStartMs > Long.MAX_VALUE - lockoutDuration ? Long.MAX_VALUE : lockoutStartMs + lockoutDuration;
+	}
+	
+	/**
+	 * Gets the stored lockout start time in milliseconds since the epoch.
+	 *
+	 * @param lockoutTimestampString the stored value, may be null or blank
+	 * @return the lockout start time, or null when no lockout start is recorded
+	 */
+	public static Long getLockoutStartMs(String lockoutTimestampString) {
+		if (StringUtils.isBlank(lockoutTimestampString) || "0".equals(lockoutTimestampString)) {
+			return null;
+		}
+		
+		try {
+			long lockoutStart = Long.parseLong(lockoutTimestampString.trim());
+			return lockoutStart > 0 ? lockoutStart : null;
+		}
+		catch (NumberFormatException e) {
+			return null;
+		}
 	}
 	
 	/**

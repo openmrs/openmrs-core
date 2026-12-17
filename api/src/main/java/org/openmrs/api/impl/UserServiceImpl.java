@@ -323,8 +323,6 @@ public class UserServiceImpl extends BaseOpenmrsService implements UserService {
 		});
 	}
 	
-
-	
 	public User voidUser(User user, String reason) throws APIException {
 		return Context.getUserService().retireUser(user, reason);
 	}
@@ -1002,38 +1000,6 @@ public class UserServiceImpl extends BaseOpenmrsService implements UserService {
 		return dao.isLockedOut(user);
 	}
 
-	/**
-	 * @see UserService#getAccountLockoutEndTime(User)
-	 */
-	@Override
-	@Transactional(readOnly = true)
-	public Date getAccountLockoutEndTime(User user) {
-		if (user == null || user.getUserId() == null) {
-			return null;
-		}
-
-		String lockoutTimestamp = userSecurityStateDao.getValue(user.getUserId(),
-		    OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP);
-		if (StringUtils.isBlank(lockoutTimestamp) || "0".equals(lockoutTimestamp)) {
-			return null;
-		}
-
-		long lockoutStart;
-		try {
-			lockoutStart = Long.parseLong(lockoutTimestamp.trim());
-		}
-		catch (NumberFormatException e) {
-			return null;
-		}
-		if (lockoutStart <= 0) {
-			return null;
-		}
-
-		long lockoutCount = AccountLockoutUtil.getLockoutCount(
-		    userSecurityStateDao.getValue(user.getUserId(), OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_COUNT));
-		long lockoutEnd = AccountLockoutUtil.getLockoutEndTimeMs(lockoutStart, lockoutCount);
-		return lockoutEnd > System.currentTimeMillis() ? new Date(lockoutEnd) : null;
-	}
 
 	/**
 	 * @see org.openmrs.api.UserService#getSecurityState(User, String)

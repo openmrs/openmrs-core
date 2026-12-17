@@ -181,10 +181,7 @@ public class HibernateContextDAO implements ContextDAO {
 
 			// if they've been locked out, don't continue with the authentication
 			if (lockoutTime > 0) {
-				long lockoutEnd = AccountLockoutUtil.getLockoutEndTimeMs(lockoutTime, getLockoutCount(userId));
-				// the lockout timestamp is left untouched while the account is locked so that it
-				// can expire automatically
-				if (System.currentTimeMillis() >= lockoutEnd) {
+				if (!userDao.isLockedOut(candidateUser)) {
 					// keep the lockout count so that the next lockout doubles the duration
 					userSecurityStateDao.delete(userId, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS);
 					userSecurityStateDao.delete(userId, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP);

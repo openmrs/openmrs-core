@@ -46,8 +46,8 @@ import org.openmrs.api.db.UserDAO;
 import org.openmrs.api.db.UserSecurityStateDAO;
 import org.openmrs.api.impl.UserServiceImpl;
 import org.openmrs.patient.impl.LuhnIdentifierValidator;
-import org.openmrs.util.OpenmrsConstants;
 import org.openmrs.util.AccountLockoutUtil;
+import org.openmrs.util.OpenmrsConstants;
 import org.openmrs.util.PrivilegeConstants;
 import org.openmrs.util.Security;
 import org.openmrs.util.UserByNameComparator;
@@ -475,18 +475,13 @@ public class HibernateUserDAO implements UserDAO {
 	 */
 	@Override
 	public boolean isLockedOut(User user) {
-		String lockoutTime = userSecurityStateDao.getValue(user.getUserId(),
-		    OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP);
-		if (lockoutTime == null) {
+		Long lockoutStart = AccountLockoutUtil.getLockoutStartMs(userSecurityStateDao.getValue(user.getUserId(),
+		    OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP));
+		if (lockoutStart == null) {
 			return false;
 		}
-		try {
-			long lockoutStart = Long.parseLong(lockoutTime);
-			long lockoutEnd = AccountLockoutUtil.getLockoutEndTimeMs(lockoutStart, getLockoutCount(user.getUserId()));
-			return System.currentTimeMillis() < lockoutEnd;
-		} catch (NumberFormatException e) {
-			return false;
-		}
+		long lockoutEnd = AccountLockoutUtil.getLockoutEndTimeMs(lockoutStart, getLockoutCount(user.getUserId()));
+		return System.currentTimeMillis() < lockoutEnd;
 	}
 
 	private void unlock(Integer userId) {
