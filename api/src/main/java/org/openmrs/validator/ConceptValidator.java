@@ -11,13 +11,16 @@ package org.openmrs.validator;
 
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
 import org.apache.commons.collections.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.text.StringEscapeUtils;
 import org.openmrs.Concept;
 import org.openmrs.ConceptAnswer;
+import org.openmrs.ConceptInterpretationRule;
 import org.openmrs.ConceptMap;
 import org.openmrs.ConceptName;
 import org.openmrs.ConceptNumeric;
@@ -26,6 +29,7 @@ import org.openmrs.annotation.Handler;
 import org.openmrs.api.APIException;
 import org.openmrs.api.DuplicateConceptNameException;
 import org.openmrs.api.context.Context;
+import org.openmrs.util.ConceptReferenceRangeUtility;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.validation.Errors;
@@ -280,6 +284,42 @@ public class ConceptValidator extends BaseCustomizableValidator implements Valid
 				}
 			}
 		}
+		Set<ConceptInterpretationRule> interpretationRules = conceptToValidate.getInterpretationRules();
+		if (CollectionUtils.isNotEmpty(interpretationRules)) {
+			int index = 0;
+			for (ConceptInterpretationRule rule : interpretationRules) {
+				if (rule == null) {
+					index++;
+					continue;
+				}
+
+				try {
+					errors.pushNestedPath("interpretationRules[" + index + "]");
+					if (StringUtils.isBlank(rule.getCriteria())) {
+						errors.rejectValue("criteria", "error.null");
+					} else {
+						List<String> disallowed = ConceptReferenceRangeUtility
+						        .findDisallowedConstructs(StringEscapeUtils.unescapeHtml4(rule.getCriteria()));
+						if (!disallowed.isEmpty()) {
+							String constructs = String.join(", ", disallowed);
+							errors.rejectValue("criteria", "ConceptReferenceRange.error.criteria.disallowed",
+							    new Object[] { constructs },
+							    "Criteria contains expressions that are not allowed: " + constructs);
+						}
+					}
+					if (rule.getInterpretation() == null) {
+						errors.rejectValue("interpretation", "error.null");
+					}
+					if (rule.getPriority() == null) {
+						errors.rejectValue("priority", "error.null");
+					}
+					index++;
+				} finally {
+					errors.popNestedPath();
+				}
+			}
+		}
+
 		ValidateUtil.validateFieldLengths(errors, obj.getClass(), "version", "retireReason");
 		super.validateAttributes(conceptToValidate, errors, Context.getConceptService().getAllConceptAttributeTypes());
 	}
