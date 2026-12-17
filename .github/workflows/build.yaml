@@ -114,7 +114,7 @@ jobs:
                 server-password: MAVEN_REPO_API_KEY
           - name: Pre-fetch dependencies
             run: >
-                  run: mvn dependency:go-offline --batch-mode --no-transfer-progress --file pom.xml
+                  mvn dependency:go-offline --batch-mode --no-transfer-progress --file pom.xml
           - name: Check project version is a SNAPSHOT
             id: snapshot
             run: |
