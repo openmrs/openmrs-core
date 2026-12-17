@@ -661,7 +661,7 @@ public class UserServiceTest extends BaseContextSensitiveTest {
 	public void isLockedOut_shouldReturnFalseAfterTheLockoutExpires() {
 		User user = userService.getUser(502);
 		Context.getUserService().saveSecurityState(user, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP,
-		    String.valueOf(System.currentTimeMillis() - TimeUnit.MINUTES.toMillis(6)));
+		    String.valueOf(System.currentTimeMillis() - TimeUnit.MINUTES.toMillis(11)));
 
 		assertFalse(userService.isLockedOut(user));
 	}
@@ -2228,6 +2228,28 @@ public class UserServiceTest extends BaseContextSensitiveTest {
 		assertThat(createdUser.getUserProperty(OpenmrsConstants.USER_PROPERTY_LAST_LOGIN_TIMESTAMP), notNullValue());
 		assertThat(createdUser.getUserProperty(OpenmrsConstants.USER_PROPERTY_LAST_LOGIN_TIMESTAMP), not(emptyString()));
 		assertThat(Context.getUserService().getLastLoginTime(createdUser), not(emptyString()));
+	}
+
+	@Test
+	public void unlockUser_shouldClearLockoutAndResetHistory() {
+		User user = setLockoutState(System.currentTimeMillis(), "3");
+
+		userService.unlockUser(user);
+
+		User unlocked = userService.getUserByUsername(ADMIN_USERNAME);
+		assertNull(userService.getSecurityState(unlocked, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP));
+		assertNull(userService.getSecurityState(unlocked, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS));
+		assertNull(userService.getSecurityState(unlocked, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_COUNT));
+		assertFalse(userService.isLockedOut(unlocked));
+	}
+
+	private User setLockoutState(Long lockoutStart, String lockoutCount) {
+		User user = userService.getUserByUsername(ADMIN_USERNAME);
+		userService.saveSecurityState(user, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP,
+		    String.valueOf(lockoutStart));
+		userService.saveSecurityState(user, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS, "7");
+		userService.saveSecurityState(user, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_COUNT, lockoutCount);
+		return user;
 	}
 
 	private Credentials getTestUserCredentials() {

@@ -167,26 +167,20 @@ public class HibernateContextDAO implements ContextDAO {
 
 			String lockoutTimeString = userSecurityStateDao.getValue(userId,
 			    OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP);
-			long lockoutTime = -1;
-			if (StringUtils.isNotBlank(lockoutTimeString) && !"0".equals(lockoutTimeString)) {
-				try {
-					lockoutTime = Long.parseLong(lockoutTimeString);
-				} catch (NumberFormatException e) {
-					log.warn("Removing the {} user security state of user {} because it does not hold a number: {}",
-					    OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP, userId, lockoutTimeString);
-					userSecurityStateDao.delete(userId, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP);
-				}
+			Long lockoutStart = AccountLockoutUtil.getLockoutStartMs(lockoutTimeString);
+			if (lockoutStart == null && StringUtils.isNotBlank(lockoutTimeString) && !"0".equals(lockoutTimeString)) {
+				log.warn("Removing the {} user security state of user {} because it does not hold a number: {}",
+				    OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP, userId, lockoutTimeString);
+				userSecurityStateDao.delete(userId, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP);
 			}
 
 			// if they've been locked out, don't continue with the authentication
-			if (lockoutTime > 0) {
-				// unlock them after x mins, otherwise reset the timestamp
-				// to now and make them wait another x mins
+			if (lockoutStart != null) {
 				if (!userDao.isLockedOut(candidateUser)) {
-					userDao.unlockUser(candidateUser);
+					// keep the lockout count so that the next lockout doubles the duration
+					userSecurityStateDao.delete(userId, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS);
+					userSecurityStateDao.delete(userId, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP);
 				} else {
-					userSecurityStateDao.setValue(userId, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP,
-					    String.valueOf(System.currentTimeMillis()));
 					throw new ContextAuthenticationException(
 						"Invalid number of connection attempts. Please try again later.");
 				}
@@ -207,8 +201,11 @@ public class HibernateContextDAO implements ContextDAO {
 				candidateUser.getUserProperties().size();
 				candidateUser.getPrivileges().size();
 
-				// only clean up if the were some login failures, otherwise all should be clean
-				if (userSecurityStateDao.getValue(userId, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS) != null) {
+				// a successful login clears the lockout history, so the next lockout starts at the
+				// initial duration again
+				// only clean up if there were some login failures, otherwise all should be clean
+				if (userSecurityStateDao.getValue(userId, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS) != null
+				        || userSecurityStateDao.getValue(userId, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_COUNT) != null) {
 					userDao.unlockUser(candidateUser);
 				}
 				setLastLoginTime(candidateUser);
@@ -250,7 +247,10 @@ public class HibernateContextDAO implements ContextDAO {
 				}
 
 				if (attempts > allowedFailedLoginCount) {
-					// set the user as locked out at this exact time
+					// set the user as locked out at this exact time and record the lockout so that
+					// each consecutive lockout lasts twice as long as the previous one
+					userSecurityStateDao.setValue(userId, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_COUNT,
+					    String.valueOf(getLockoutCount(userId) + 1));
 					userSecurityStateDao.setValue(userId, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP,
 					    String.valueOf(System.currentTimeMillis()));
 				}
@@ -268,6 +268,11 @@ public class HibernateContextDAO implements ContextDAO {
 			OpenmrsConstants.USER_PROPERTY_LAST_LOGIN_TIMESTAMP,
 			String.valueOf(System.currentTimeMillis())
 		);
+	}
+
+	private long getLockoutCount(Integer userId) {
+		return AccountLockoutUtil
+		        .getLockoutCount(userSecurityStateDao.getValue(userId, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_COUNT));
 	}
 
 	/**

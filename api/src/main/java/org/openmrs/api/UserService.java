@@ -662,9 +662,10 @@ public interface UserService extends OpenmrsService {
 
 	/**
 	 * Tells whether the given user is currently locked out of logging in after too many failed login
-	 * attempts. A lockout ends on its own once the waiting time set by the
-	 * {@link org.openmrs.util.OpenmrsConstants#GP_UNLOCK_ACCOUNT_WAITING_TIME} global property has
-	 * passed, or earlier through {@link #unlockUser(User)} or a password change.
+	 * attempts. A lockout ends on its own once its duration has passed, which
+	 * {@link org.openmrs.util.OpenmrsConstants#GP_UNLOCK_ACCOUNT_WAITING_TIME} and
+	 * {@link org.openmrs.util.OpenmrsConstants#GP_MAX_ACCOUNT_LOCKOUT_DURATION} describe, or earlier
+	 * through {@link #unlockUser(User)} or a password change.
 	 * <p>
 	 * <strong>Should</strong> return true while the lockout is active<br/>
 	 * <strong>Should</strong> return false after the lockout expires<br/>
