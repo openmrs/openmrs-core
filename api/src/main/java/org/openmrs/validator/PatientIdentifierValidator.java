@@ -9,6 +9,8 @@
  */
 package org.openmrs.validator;
 
+import java.util.Objects;
+
 import org.apache.commons.lang3.StringUtils;
 import org.openmrs.Patient;
 import org.openmrs.PatientIdentifier;
@@ -115,7 +117,7 @@ public class PatientIdentifierValidator implements Validator {
 				for (PatientIdentifier existingIdentifier : patient.getPatientIdentifiers(pi.getIdentifierType())) {
 
 					boolean isDifferentIdentifierObject = !existingIdentifier.getUuid().equals(pi.getUuid());
-					boolean hasSameIdentifierValue = existingIdentifier.getIdentifier().equals(pi.getIdentifier());
+					boolean hasSameIdentifierValue = Objects.equals(existingIdentifier.getIdentifier(), pi.getIdentifier());
 					boolean shouldBeGloballyUnique = UniquenessBehavior.UNIQUE
 					        .equals(pi.getIdentifierType().getUniquenessBehavior());
 					boolean bothLocationsNull = existingIdentifier.getLocation() == null && pi.getLocation() == null;
