@@ -425,6 +425,18 @@ public class ContextDAOTest extends BaseContextSensitiveTest {
 	}
 	
 	@Test
+	public void authenticate_shouldRejectTheCorrectPasswordWithinTheBackoffStartedByAFailedAttempt() {
+		setMaxFailedLoginBackoffSeconds(8);
+		User admin = getAdmin();
+		Context.getUserService().saveSecurityState(admin, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS, "4");
+		assertThrows(ContextAuthenticationException.class, () -> dao.authenticate("admin", "wrong"));
+		
+		assertThrows(ContextAuthenticationException.class, () -> dao.authenticate("admin", "test"));
+		assertEquals("5", Context.getUserService().getSecurityState(admin,
+		    OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS));
+	}
+	
+	@Test
 	public void authenticate_shouldClearTheBackoffAndAttemptsAfterSuccessfulLogin() {
 		User admin = getAdmin();
 		Context.getUserService().saveSecurityState(admin, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS, "2");
