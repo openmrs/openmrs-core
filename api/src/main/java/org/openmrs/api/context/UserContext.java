@@ -9,6 +9,8 @@
  */
 package org.openmrs.api.context;
 
+import java.io.IOException;
+import java.io.ObjectInputStream;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -88,9 +90,12 @@ public class UserContext implements Serializable {
 	private volatile Principal principal = Principal.NONE;
 
 	/**
-	 * User's permission proxies
+	 * Proxy privileges, held per thread: a context is shared by every concurrent request of an HTTP
+	 * session, and a proxy must only grant to the code that added it. Each thread's list is touched by
+	 * that thread alone, so it needs no synchronization. Not serialized, since proxies only live for
+	 * the duration of a try/finally on a running thread.
 	 */
-	private final List<String> proxies = Collections.synchronizedList(new ArrayList<>());
+	private transient ThreadLocal<List<String>> proxies = new ThreadLocal<>();
 
 	/**
 	 * User's locale
@@ -125,6 +130,11 @@ public class UserContext implements Serializable {
 	 */
 	public UserContext(AuthenticationScheme authenticationScheme) {
 		this.authenticationScheme = authenticationScheme;
+	}
+
+	private void readObject(ObjectInputStream in) throws IOException, ClassNotFoundException {
+		in.defaultReadObject();
+		proxies = new ThreadLocal<>();
 	}
 
 	/**
@@ -348,12 +358,14 @@ public class UserContext implements Serializable {
 		setUser(null);
 		locationId = null;
 		locale = null;
-		proxies.clear();
+		proxies.remove();
 	}
 
 	/**
-	 * Gives the given privilege to all calls to hasPrivilege. This method was visualized as being used
-	 * as follows (try/finally is important): <pre>
+	 * Gives the given privilege to all calls to hasPrivilege made on the calling thread, until it is
+	 * removed. Other threads using this context, such as concurrent requests of the same HTTP session,
+	 * do not see it. This method was visualized as being used as follows (try/finally is important):
+	 * <pre>
 	 * try {
 	 *   Context.addProxyPrivilege(&quot;AAA&quot;);
 	 *   Context.get*Service().methodRequiringAAAPrivilege();
@@ -371,7 +383,12 @@ public class UserContext implements Serializable {
 		}
 
 		log.debug("Adding proxy privilege: {}", privilege);
-		proxies.add(privilege);
+		List<String> current = proxies.get();
+		if (current == null) {
+			current = new ArrayList<>();
+			proxies.set(current);
+		}
+		current.add(privilege);
 	}
 
 	/**
@@ -388,20 +405,26 @@ public class UserContext implements Serializable {
 		}
 
 		log.debug("Removing privilege: {}", privilege);
-		// Collections.synchronizedList requires manual synchronization to iterate
-		synchronized (proxies) {
-			for (Iterator<String> i = proxies.iterator(); i.hasNext();) {
-				if (i.next().equalsIgnoreCase(privilege)) {
-					i.remove();
-					return;
-				}
+		List<String> current = proxies.get();
+		if (current == null) {
+			return;
+		}
+		for (Iterator<String> i = current.iterator(); i.hasNext();) {
+			if (i.next().equalsIgnoreCase(privilege)) {
+				i.remove();
+				break;
 			}
+		}
+		// pooled threads must not keep an entry once their last proxy is gone
+		if (current.isEmpty()) {
+			proxies.remove();
 		}
 	}
 
 	/**
 	 * Adds one or more privileges to the list of privileges that that {@link #hasPrivilege(String)}
-	 * will regard as available regardless of whether the user would otherwise have the privilege.
+	 * will regard as available regardless of whether the user would otherwise have the privilege. Like
+	 * {@link #addProxyPrivilege(String)}, they apply only on the calling thread.
 	 * <p/>
 	 * This is useful for situations where a system process may need access to some piece of data that
 	 * the user would not otherwise have access to, like a GlobalProperty. <strong>This facility should
@@ -458,21 +481,22 @@ public class UserContext implements Serializable {
 	}
 
 	/**
-	 * @return true if there are any proxy privileges
+	 * @return true if the calling thread has any proxy privileges on this context
 	 * @since 2.9.0
 	 */
 	public boolean hasProxyPrivileges() {
-		return !proxies.isEmpty();
+		List<String> current = proxies.get();
+		return current != null && !current.isEmpty();
 	}
 
 	/**
-	 * @return a snapshot of the privilege names currently added via
-	 *         {@link #addProxyPrivilege(String...)} on this context - a defensive copy, since
-	 *         {@link #proxies} may be mutated concurrently by the thread that owns this context
+	 * @return a copy of the privilege names the calling thread has added via
+	 *         {@link #addProxyPrivilege(String...)} on this context
 	 * @since 3.0.0
 	 */
 	public List<String> getProxyPrivileges() {
-		return new ArrayList<>(proxies);
+		List<String> current = proxies.get();
+		return current == null ? new ArrayList<>() : new ArrayList<>(current);
 	}
 
 	/**
@@ -617,10 +641,10 @@ public class UserContext implements Serializable {
 	 * @since 3.0.0, 2.9.0, 2.8.9
 	 */
 	public boolean hasPrivilege(String privilege, boolean includeProxyPrivileges) {
-		if (includeProxyPrivileges) {
-			log.debug("Checking '{}' against proxies: {}", privilege, proxies);
-			// check proxied privileges; ArrayList so we have a consistent view
-			for (String s : new ArrayList<>(proxies)) {
+		List<String> current = includeProxyPrivileges ? proxies.get() : null;
+		if (current != null) {
+			log.debug("Checking '{}' against proxies: {}", privilege, current);
+			for (String s : current) {
 				if (s.equalsIgnoreCase(privilege)) {
 					notifyPrivilegeListeners(getAuthenticatedUser(), privilege, true);
 					return true;
