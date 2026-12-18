@@ -16,15 +16,20 @@ import javax.persistence.criteria.CriteriaQuery;
 import javax.persistence.criteria.Join;
 import javax.persistence.criteria.Predicate;
 import javax.persistence.criteria.Root;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.apache.commons.collections.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
+import org.hibernate.FlushMode;
 import org.hibernate.Session;
 import org.hibernate.SessionFactory;
 import org.openmrs.Person;
@@ -775,5 +780,35 @@ public class HibernateUserDAO implements UserDAO {
 	@Override
 	public String getLastLoginTime(User user) {
 		return user.getUserProperty(OpenmrsConstants.USER_PROPERTY_LAST_LOGIN_TIMESTAMP);
+	}
+
+	/**
+	 * @see UserDAO#getStoredRoleNames(Integer)
+	 */
+	@Override
+	public Set<String> getStoredRoleNames(Integer userId) {
+		Session session = sessionFactory.getCurrentSession();
+		FlushMode flushMode = session.getHibernateFlushMode();
+		// reading must not flush the caller's unsaved changes, which are what this ignores
+		session.setHibernateFlushMode(FlushMode.MANUAL);
+		try {
+			Set<String> names = new HashSet<>();
+			Deque<String> pending = new ArrayDeque<>(
+			        session.createQuery("select r.role from User u join u.roles r where u.userId = :userId", String.class)
+			                .setParameter("userId", userId).getResultList());
+			while (!pending.isEmpty()) {
+				String name = pending.pop();
+				if (names.add(name)) {
+					pending.addAll(session
+					        .createQuery("select i.role from Role r join r.inheritedRoles i where r.role = :name",
+					            String.class)
+					        .setParameter("name", name).getResultList());
+				}
+			}
+			return names;
+		}
+		finally {
+			session.setHibernateFlushMode(flushMode);
+		}
 	}
 }
