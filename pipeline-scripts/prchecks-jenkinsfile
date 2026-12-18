@@ -1,16 +1,41 @@
+
 pipeline {
     agent {
         label 'linux-ci'
     }
 
     stages {
-        stage('Verify Agent') {
+        stage('Checkout') {
+            steps {
+                checkout scm
+                echo 'PR source code checked out'
+            }
+        }
+
+        stage('Agent Verification') {
             steps {
                 sh 'hostname'
                 sh 'java -version'
                 sh 'git --version'
                 sh 'mvn -version'
             }
+        }
+
+        stage('Build') {
+            steps {
+                sh 'chmod +x mvnw'
+                sh './mvnw -B clean package'
+            }
+        }
+    }
+
+    post {
+        success {
+            echo 'PR validation passed'
+        }
+
+        failure {
+            echo 'PR validation failed'
         }
     }
 }
