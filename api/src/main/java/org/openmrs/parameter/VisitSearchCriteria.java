@@ -52,6 +52,10 @@ public class VisitSearchCriteria {
 
 	private boolean includeVoided = false;
 
+	private Integer startIndex;
+
+	private Integer maxResults;
+
 	/**
 	 * Constructs a VisitSearchCriteria with the specified parameters. Instead of calling this
 	 * constructor directly, it is recommended to use {@link VisitSearchCriteriaBuilder}.
@@ -259,5 +263,39 @@ public class VisitSearchCriteria {
 	 */
 	public void setIncludeVoided(boolean includeVoided) {
 		this.includeVoided = includeVoided;
+	}
+
+	/**
+	 * @return the 0-based index of the first visit to return, or null to start from the first
+	 * @since 2.9.0
+	 */
+	public Integer getStartIndex() {
+		return startIndex;
+	}
+
+	/**
+	 * @param startIndex the 0-based index of the first visit to return. A null or negative value starts
+	 *            from the first visit
+	 * @since 2.9.0
+	 */
+	public void setStartIndex(Integer startIndex) {
+		this.startIndex = startIndex;
+	}
+
+	/**
+	 * @return the maximum number of visits to return, or null to return every matching visit
+	 * @since 2.9.0
+	 */
+	public Integer getMaxResults() {
+		return maxResults;
+	}
+
+	/**
+	 * @param maxResults the maximum number of visits to return. A null value, or one of zero or less,
+	 *            returns every matching visit
+	 * @since 2.9.0
+	 */
+	public void setMaxResults(Integer maxResults) {
+		this.maxResults = maxResults;
 	}
 }

@@ -12,8 +12,6 @@ package org.openmrs.module;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.MalformedURLException;
-import java.net.URL;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -84,6 +82,12 @@ public class ModuleFactory {
 	private static final Cache<String, DaemonToken> daemonTokens = CacheBuilder.newBuilder().softValues().build();
 
 	private static final Set<String> actualStartupOrder = new LinkedHashSet<>();
+
+	/**
+	 * The capability that proves to {@link Daemon} that this class is allowed to act with daemon
+	 * permissions.
+	 */
+	private static volatile Daemon.CallerKey daemonCallerKey;
 
 	/**
 	 * Add a module (in the form of a jar file) to the list of openmrs modules Returns null if an error
@@ -563,7 +567,7 @@ public class ModuleFactory {
 				return module;
 			}
 		}
-		return Daemon.startModule(module, isOpenmrsStartup, applicationContext);
+		return Daemon.startModule(module, isOpenmrsStartup, applicationContext, daemonCallerKey());
 	}
 
 	/**
@@ -1412,45 +1416,6 @@ public class ModuleFactory {
 	}
 
 	/**
-	 * Update the module: 1) Download the new module 2) Unload the old module 3) Load/start the new
-	 * module
-	 *
-	 * @param mod
-	 */
-	public static Module updateModule(Module mod) throws ModuleException {
-		if (mod.getDownloadURL() == null) {
-			return mod;
-		}
-
-		URL url;
-		try {
-			url = new URL(mod.getDownloadURL());
-		} catch (MalformedURLException e) {
-			throw new ModuleException("Unable to download module update", e);
-		}
-
-		unloadModule(mod);
-
-		// copy content to a temporary file
-		InputStream inputStream = ModuleUtil.getURLStream(url);
-		log.warn("url pathname: " + url.getPath());
-		String filename = url.getPath().substring(url.getPath().lastIndexOf("/"));
-		File moduleFile = ModuleUtil.insertModuleFile(inputStream, filename);
-
-		try {
-			// load, and start the new module
-			Module newModule = loadModule(moduleFile);
-			startModule(newModule);
-			return newModule;
-		} catch (Exception e) {
-			log.warn("Error while unloading old module and loading in new module");
-			moduleFile.delete();
-			return mod;
-		}
-
-	}
-
-	/**
 	 * Validates the given token.
 	 * <p>
 	 * It is thread safe.
@@ -1593,5 +1558,26 @@ public class ModuleFactory {
 			}
 		}
 		return dependentModules;
+	}
+
+	/**
+	 * Receives the {@link Daemon} caller key. Called only by {@link Daemon} during its initialization.
+	 *
+	 * @param callerKey the caller key issued by {@link Daemon}
+	 * @since 3.0.0, 2.9.0, 2.8.9
+	 */
+	public static void setDaemonCallerKey(Daemon.CallerKey callerKey) {
+		if (callerKey != null && daemonCallerKey == null) {
+			daemonCallerKey = callerKey;
+		}
+	}
+
+	private static Daemon.CallerKey daemonCallerKey() {
+		if (daemonCallerKey == null) {
+			// Guarantee Daemon has initialized and therefore handed us the key, regardless of the order in
+			// which the two classes were first loaded.
+			Daemon.ensureInitialized();
+		}
+		return daemonCallerKey;
 	}
 }
