@@ -1,0 +1,16 @@
+pipeline {
+    agent {
+        label 'linux-ci'
+    }
+
+    stages {
+        stage('Verify Agent') {
+            steps {
+                sh 'hostname'
+                sh 'java -version'
+                sh 'git --version'
+                sh 'mvn -version'
+            }
+        }
+    }
+}
