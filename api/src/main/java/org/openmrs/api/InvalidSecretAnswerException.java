@@ -13,7 +13,7 @@ import org.openmrs.api.context.Context;
 
 /**
  * Thrown when a password change that relies on a user's secret answer is refused, because the user
- * has no secret question or the answer is wrong.
+ * has no secret question, the answer is wrong or too many wrong answers have been given.
  *
  * @since 2.6.18, 2.7.10, 2.8.11
  */
