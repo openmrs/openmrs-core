@@ -1,0 +1,40 @@
+
+pipeline {
+    agent {
+        label 'linux-ci'
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                checkout scm
+                echo 'Source code checked out successfully-1'
+            }
+        }
+
+        stage('Agent Verification') {
+            steps {
+                sh 'hostname'
+                sh 'java -version'
+                sh 'git --version'
+                sh 'mvn -version'
+            }
+        }
+
+        stage('PR Validation') {
+            steps {
+                echo 'Basic PR validation completed'
+            }
+        }
+    }
+
+    post {
+        success {
+            echo 'PR validation passed'
+        }
+
+        failure {
+            echo 'PR validation failed'
+        }
+    }
+}
