@@ -777,7 +777,8 @@ public class Context {
 	
 	/**
 	 * Adds one or more privileges to the list of privileges that that {@link #hasPrivilege(String)} will
-	 * regard as available regardless of whether the user would otherwise have the privilege.
+	 * regard as available regardless of whether the user would otherwise have the privilege. They apply
+	 * only on the calling thread.
 	 * <p/>
 	 * This is useful for situations where a system process may need access to some piece of data that the
 	 * user would not otherwise have access to, like a GlobalProperty. <strong>This facility should not be
@@ -806,7 +807,8 @@ public class Context {
 	
 	/**
 	 * Adds one or more privileges to the list of privileges that that {@link #hasPrivilege(String)} will
-	 * regard as available regardless of whether the user would otherwise have the privilege.
+	 * regard as available regardless of whether the user would otherwise have the privilege. They apply
+	 * only on the calling thread.
 	 * <p/>
 	 * This is useful for situations where a system process may need access to some piece of data that the
 	 * user would not otherwise have access to, like a GlobalProperty. <strong>This facility should not be
