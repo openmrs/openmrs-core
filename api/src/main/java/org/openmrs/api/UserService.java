@@ -735,6 +735,23 @@ public interface UserService extends OpenmrsService {
 	void changePasswordUsingSecretAnswer(String secretAnswer, String pw) throws APIException;
 
 	/**
+	 * Sets a user's password when the caller, typically not logged in, gives the correct answer to that
+	 * user's secret question. This is the forgot-password flow: unlike
+	 * {@link #changePasswordUsingSecretAnswer(String, String)}, which changes the authenticated user's
+	 * own password, it needs no privilege, because the answer is the proof of identity.
+	 *
+	 * @param user the user whose password to set
+	 * @param secretAnswer the answer to the user's secret question
+	 * @param newPassword the new password, which must satisfy the password rules
+	 * @throws InvalidSecretAnswerException if there is no such user, the user has no secret question or
+	 *             the answer is wrong
+	 * @throws APIException if the user is admin and {@link #ADMIN_PASSWORD_LOCKED_PROPERTY} is set
+	 * @since 2.6.18, 2.7.10, 2.8.11
+	 */
+	@Logging(ignoredArgumentIndexes = { 1, 2 })
+	void changePasswordUsingSecretAnswer(User user, String secretAnswer, String newPassword) throws APIException;
+
+	/**
 	 * Sets a user's activation key
 	 *
 	 * @param user The user for which the activation key will be set
