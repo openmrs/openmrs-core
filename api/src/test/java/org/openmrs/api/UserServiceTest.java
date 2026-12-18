@@ -22,6 +22,7 @@ import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.startsWith;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -47,6 +48,7 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 
 import org.apache.commons.lang3.StringUtils;
@@ -71,6 +73,7 @@ import org.openmrs.Privilege;
 import org.openmrs.PrivilegeListener;
 import org.openmrs.Role;
 import org.openmrs.User;
+import org.openmrs.api.cache.RolePrivilegeCacheTestUtil;
 import org.openmrs.api.context.Context;
 import org.openmrs.api.context.ContextAuthenticationException;
 import org.openmrs.api.context.Credentials;
@@ -2808,6 +2811,181 @@ public class UserServiceTest extends BaseContextSensitiveTest {
 	}
 
 	@Test
+	public void changePassword_shouldNotAcceptAProxiedPrivilegeFromAnAnonymousCaller() {
+		executeDataSet(XML_FILENAME_WITH_DATA_FOR_CHANGE_PASSWORD_ACTION);
+		User user = userService.getUser(6001);
+		Context.logout();
+
+		Context.addProxyPrivilege(PrivilegeConstants.EDIT_USER_PASSWORDS);
+		try {
+			APIException exception = assertThrows(APIException.class,
+			    () -> userService.changePassword(user, null, "NewPassw0rd"));
+			assertThat(exception.getMessage(), is(messages.getMessage("null.old.password.privilege.required")));
+		} finally {
+			Context.removeProxyPrivilege(PrivilegeConstants.EDIT_USER_PASSWORDS);
+		}
+		assertTrue(dao.getLoginCredential(user).checkPassword("userServiceTest"));
+	}
+
+	@Test
+	public void changePassword_shouldNotAcceptAProxiedPrivilegeFromAnAuthenticatedCaller() {
+		executeDataSet(XML_FILENAME);
+		executeDataSet(XML_FILENAME_WITH_DATA_FOR_CHANGE_PASSWORD_ACTION);
+		User other = userService.getUser(5505);
+		User caller = userService.getUser(6001);
+		assertFalse(caller.hasPrivilege(PrivilegeConstants.EDIT_USER_PASSWORDS));
+		Context.authenticate(caller.getUsername(), "userServiceTest");
+
+		Context.addProxyPrivilege(PrivilegeConstants.EDIT_USER_PASSWORDS);
+		try {
+			APIException exception = assertThrows(APIException.class,
+			    () -> userService.changePassword(other, null, "NewPassw0rd"));
+			assertThat(exception.getMessage(), is(messages.getMessage("null.old.password.privilege.required")));
+		} finally {
+			Context.removeProxyPrivilege(PrivilegeConstants.EDIT_USER_PASSWORDS);
+		}
+	}
+
+	@Test
+	public void changePassword_shouldNotLetAnAnonymousCallerResetASuperusersPassword() {
+		executeDataSet(XML_FILENAME_WITH_DATA_FOR_CHANGE_PASSWORD_ACTION);
+		User admin = userService.getUserByUsername(ADMIN_USERNAME);
+		User user = userService.getUser(6001);
+		Context.logout();
+		// a site that grants the privilege to everyone still must not expose superusers
+		RolePrivilegeCacheTestUtil.seed(RoleConstants.ANONYMOUS, PrivilegeConstants.EDIT_USER_PASSWORDS);
+		try {
+			APIException exception = assertThrows(APIException.class,
+			    () -> userService.changePassword(admin, null, "NewPassw0rd"));
+			assertThat(exception.getMessage(), containsString(PrivilegeConstants.ASSIGN_SYSTEM_DEVELOPER_ROLE));
+
+			// the privilege itself was granted: an ordinary user's password can be changed
+			userService.changePassword(user, null, "NewPassw0rd");
+			assertTrue(dao.getLoginCredential(user).checkPassword("NewPassw0rd"));
+		} finally {
+			RolePrivilegeCacheTestUtil.clear();
+		}
+	}
+
+	@Test
+	public void changePassword_shouldRejectACallerOnAnotherThreadOfASessionWhileAProxyIsHeld() throws Exception {
+		executeDataSet(XML_FILENAME_WITH_DATA_FOR_CHANGE_PASSWORD_ACTION);
+		User user = userService.getUser(6001);
+		Context.logout();
+		UserContext shared = Context.getUserContext();
+
+		AtomicReference<Throwable> thrown = new AtomicReference<>();
+		Context.addProxyPrivilege(PrivilegeConstants.EDIT_USER_PASSWORDS);
+		try {
+			Thread other = new Thread(() -> {
+				Context.setUserContext(shared);
+				try {
+					Context.getUserService().changePassword(user, "NewPassw0rd");
+				} catch (Throwable t) {
+					thrown.set(t);
+				} finally {
+					Context.clearUserContext();
+				}
+			});
+			other.start();
+			other.join();
+		} finally {
+			Context.removeProxyPrivilege(PrivilegeConstants.EDIT_USER_PASSWORDS);
+		}
+
+		assertInstanceOf(APIAuthenticationException.class, thrown.get());
+		assertTrue(dao.getLoginCredential(user).checkPassword("userServiceTest"));
+	}
+
+	@Test
+	public void changePasswordUsingSecretAnswer_shouldLetAnAnonymousCallerWithTheRightAnswerSetThePassword() {
+		executeDataSet(XML_FILENAME_WITH_DATA_FOR_CHANGE_PASSWORD_ACTION);
+		User user = userService.getUser(6001);
+		Context.logout();
+
+		userService.changePasswordUsingSecretAnswer(user, "answer", "NewPassw0rd");
+
+		assertTrue(dao.getLoginCredential(user).checkPassword("NewPassw0rd"));
+	}
+
+	@Test
+	public void changePasswordUsingSecretAnswer_shouldLetASuperuserResetTheirPasswordWithTheRightAnswer() {
+		User admin = userService.getUserByUsername(ADMIN_USERNAME);
+		userService.changeQuestionAnswer(admin, "question", "answer");
+		Context.logout();
+
+		userService.changePasswordUsingSecretAnswer(admin, "answer", "NewPassw0rd");
+
+		assertTrue(dao.getLoginCredential(admin).checkPassword("NewPassw0rd"));
+	}
+
+	@Test
+	public void changePasswordUsingSecretAnswer_shouldRejectAWrongAnswer() {
+		executeDataSet(XML_FILENAME_WITH_DATA_FOR_CHANGE_PASSWORD_ACTION);
+		User user = userService.getUser(6001);
+		Context.logout();
+
+		APIException exception = assertThrows(APIException.class,
+		    () -> userService.changePasswordUsingSecretAnswer(user, "wrong answer", "NewPassw0rd"));
+		assertThat(exception.getMessage(), is(messages.getMessage("secret.answer.not.correct")));
+		assertThrows(APIException.class, () -> userService.changePasswordUsingSecretAnswer(user, "", "NewPassw0rd"));
+		assertThrows(APIException.class, () -> userService.changePasswordUsingSecretAnswer(user, null, "NewPassw0rd"));
+		assertTrue(dao.getLoginCredential(user).checkPassword("userServiceTest"));
+	}
+
+	@Test
+	public void changePasswordUsingSecretAnswer_shouldRespectTheAdminPasswordLock() {
+		User admin = userService.getUserByUsername(ADMIN_USERNAME);
+		userService.changeQuestionAnswer(admin, "question", "answer");
+		Properties props = Context.getRuntimeProperties();
+		props.setProperty(UserService.ADMIN_PASSWORD_LOCKED_PROPERTY, "true");
+		Context.setRuntimeProperties(props);
+		try {
+			Context.logout();
+			APIException exception = assertThrows(APIException.class,
+			    () -> userService.changePasswordUsingSecretAnswer(admin, "answer", "NewPassw0rd"));
+			assertThat(exception.getMessage(), is("admin.password.is.locked"));
+		} finally {
+			props.remove(UserService.ADMIN_PASSWORD_LOCKED_PROPERTY);
+			Context.setRuntimeProperties(props);
+		}
+	}
+
+	@Test
+	public void changePasswordUsingSecretAnswer_shouldCheckThePasswordAgainstTheStoredUser() {
+		executeDataSet(XML_FILENAME_WITH_DATA_FOR_CHANGE_PASSWORD_ACTION);
+		Context.getAdministrationService().setGlobalProperty(OpenmrsConstants.GP_PASSWORD_REQUIRES_DIGIT, "false");
+		Context.getAdministrationService().setGlobalProperty(OpenmrsConstants.GP_PASSWORD_REQUIRES_UPPER_AND_LOWER_CASE,
+		    "false");
+		Context.logout();
+		User crafted = new User(6001);
+		crafted.setUsername("somethingElse");
+		crafted.setSystemId("zzz");
+
+		assertThrows(PasswordException.class,
+		    () -> userService.changePasswordUsingSecretAnswer(crafted, "answer", "userForChangePasswordChange"));
+	}
+
+	@Test
+	public void changePasswordUsingSecretAnswer_shouldRejectAnUnknownUserLikeAWrongAnswer() {
+		Context.logout();
+
+		assertThrows(InvalidSecretAnswerException.class,
+		    () -> userService.changePasswordUsingSecretAnswer(new User(987654), "answer", "NewPassw0rd"));
+	}
+
+	@Test
+	public void changePasswordUsingSecretAnswer_shouldRejectAUserWithoutASecretQuestion() {
+		executeDataSet(XML_FILENAME);
+		User user = userService.getUser(5505);
+		assertTrue(StringUtils.isBlank(userService.getSecretQuestion(user)));
+		Context.logout();
+
+		assertThrows(APIException.class, () -> userService.changePasswordUsingSecretAnswer(user, "", "NewPassw0rd"));
+		assertThrows(APIException.class, () -> userService.changePasswordUsingSecretAnswer(user, "anything", "NewPassw0rd"));
+	}
+
+	@Test
 	public void hasPrivilege_shouldNotBeGrantedByRenamingTheImplicitAuthenticatedRole() throws Exception {
 		executeDataSet(XML_FILENAME);
 		executeDataSet(ROLE_ASSIGNMENT_XML);
@@ -3521,22 +3699,6 @@ public class UserServiceTest extends BaseContextSensitiveTest {
 			}
 		}
 		assertNotNull(dao.getLoginCredential(admin).getActivationKey());
-	}
-
-	@Test
-	public void changePassword_shouldLetAnAnonymousCallerResetASuperusersPassword() {
-		User admin = userService.getUserByUsername(ADMIN_USERNAME);
-		Context.logout();
-
-		// as the forgot-password flow does once the secret answer is checked
-		Context.addProxyPrivilege(PrivilegeConstants.EDIT_USER_PASSWORDS);
-		try {
-			userService.changePassword(admin, "NewPassw0rd");
-		} finally {
-			Context.removeProxyPrivilege(PrivilegeConstants.EDIT_USER_PASSWORDS);
-		}
-
-		assertTrue(dao.getLoginCredential(admin).checkPassword("NewPassw0rd"));
 	}
 
 	@Test
