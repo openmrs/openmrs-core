@@ -759,7 +759,8 @@ public class Context {
 	}
 
 	/**
-	 * Convenience method. Passes through to {@link UserContext#addProxyPrivilege(String)}
+	 * Convenience method. Passes through to {@link UserContext#addProxyPrivilege(String)}. Proxy
+	 * privileges apply only on the calling thread.
 	 */
 	public static void addProxyPrivilege(String privilege) {
 		getUserContext().addProxyPrivilege(privilege);
