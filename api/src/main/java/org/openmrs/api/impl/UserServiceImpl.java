@@ -39,6 +39,7 @@ import org.openmrs.api.APIException;
 import org.openmrs.api.AdministrationService;
 import org.openmrs.api.CannotDeleteRoleWithChildrenException;
 import org.openmrs.api.InvalidActivationKeyException;
+import org.openmrs.api.InvalidSecretAnswerException;
 import org.openmrs.api.UserService;
 import org.openmrs.api.cache.RolePrivilegeCache;
 import org.openmrs.api.context.Context;
@@ -932,26 +933,29 @@ public class UserServiceImpl extends BaseOpenmrsService implements UserService {
 		}
 		
 		if (oldPassword == null) {
-			if (!Context.hasPrivilege(PrivilegeConstants.EDIT_USER_PASSWORDS)) {
+			// without the old password only a privilege granted through the caller's roles will do: a
+			// proxy is added by code for its own purposes and says nothing about who is calling
+			if (!Context.hasPrivilege(PrivilegeConstants.EDIT_USER_PASSWORDS, false)) {
 				throw new APIException("null.old.password.privilege.required", (Object[]) null);
 			}
-			// an anonymous caller is the forgot-password flow, which has already checked the secret answer
-			if (Context.isAuthenticated()) {
-				requireCanChangeSuperUser(user.getUserId());
-			}
+			requireCanChangeSuperUser(user.getUserId());
 		} else if (!dao.getLoginCredential(user).checkPassword(oldPassword)) {
 			throw new APIException("old.password.not.correct", (Object[]) null);
 			
 		} else if (oldPassword.equals(newPassword)) {
 			throw new APIException("new.password.equal.to.old", (Object[]) null);
 		}
-		
-		if (("admin".equals(user.getSystemId()) || "admin".equals(user.getUsername())) && Boolean.parseBoolean(
-			Context.getRuntimeProperties().getProperty(ADMIN_PASSWORD_LOCKED_PROPERTY, "false"))) {
+
+		requireAdminPasswordNotLocked(user);
+
+		updatePassword(user, newPassword);
+	}
+
+	private static void requireAdminPasswordNotLocked(User user) {
+		if (("admin".equals(user.getSystemId()) || "admin".equals(user.getUsername())) && Boolean
+		        .parseBoolean(Context.getRuntimeProperties().getProperty(ADMIN_PASSWORD_LOCKED_PROPERTY, "false"))) {
 			throw new APIException("admin.password.is.locked");
 		}
-		
-		updatePassword(user, newPassword);
 	}
 	
 	@Override
@@ -970,6 +974,21 @@ public class UserServiceImpl extends BaseOpenmrsService implements UserService {
 		}
 		
 		updatePassword(user, pw);
+	}
+
+	/**
+	 * @see UserService#changePasswordUsingSecretAnswer(User, String, String)
+	 */
+	@Override
+	public void changePasswordUsingSecretAnswer(User user, String secretAnswer, String newPassword) throws APIException {
+		// the caller is anonymous, so only the id of the given object is trusted
+		User stored = user == null || user.getUserId() == null ? null : dao.getUser(user.getUserId());
+		if (stored == null || !isSecretAnswer(stored, secretAnswer)) {
+			throw new InvalidSecretAnswerException("secret.answer.not.correct");
+		}
+
+		requireAdminPasswordNotLocked(stored);
+		updatePassword(stored, newPassword);
 	}
 
 	private void updatePassword(User user, String newPassword) {
