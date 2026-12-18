@@ -47,9 +47,9 @@
 		<constructor-arg index="4" value="#{T(org.openmrs.spring.Argon2WorkFactors).iterations('${security.argon2.iterations:2}')}" />
 	</bean>
 	<bean id="openmrsPasswordEncoder" class="org.openmrs.spring.OpenmrsDelegatingPasswordEncoder">
-		<!-- Argon2id is the default for newly written passwords. Existing unprefixed
-		     SHA-1/SHA-512 hashes remain verifiable through the fallback encoder. -->
-		<constructor-arg type="java.lang.String" value="${security.passwordEncoder:argon2}" />
+		<!-- an empty value keeps newly written passwords on the legacy (SHA-512) encoder;
+		     set security.passwordEncoder=argon2 in openmrs-runtime.properties to opt in -->
+		<constructor-arg type="java.lang.String" value="${security.passwordEncoder:}" />
 		<constructor-arg>
 			<map>
 				<entry key="argon2" value-ref="argon2PasswordEncoder" />
@@ -279,6 +279,11 @@
 		<property name="globalLocaleList" ref="globalLocaleList"/>
 		<property name="implementationIdHttpClient" ref="implementationIdHttpClient"/>
 		<property name="globalPropertyCache" ref="globalPropertyCache"/>
+	</bean>
+	<bean id="globalPropertyCache" class="org.openmrs.api.cache.GlobalPropertyCache">
+		<constructor-arg ref="apiCacheManager"/>
+		<constructor-arg ref="adminDAO"/>
+		<constructor-arg ref="transactionManager"/>
 	</bean>
 	<bean id="datatypeServiceTarget" class="org.openmrs.api.impl.DatatypeServiceImpl">
 		<property name="dao" ref="datatypeDAO"/>

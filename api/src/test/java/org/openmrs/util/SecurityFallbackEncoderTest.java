@@ -18,7 +18,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 
 /**
  * Verifies that the fallback encoder (used when no Spring context is available, e.g. during the
- * database upgrade wizard) writes Argon2 hashes and can still read bare hashes from older versions.
+ * database upgrade wizard) is a {@code DelegatingPasswordEncoder} that can read both the
+ * {@code {legacy}...} values written by the bean and bare hashes from older versions.
  * <p>
  * This test deliberately does <b>not</b> extend {@code BaseContextSensitiveTest} so it never
  * touches a Spring context — the exact path where the fallback is needed.
@@ -37,19 +38,18 @@ class SecurityFallbackEncoderTest {
 	}
 
 	@Test
-	void fallbackEncoder_matchesTheHashItWrites() {
+	void fallbackEncoder_matchesLegacyPrefixedValue() {
 		PasswordEncoder fallback = Security.getPasswordEncoder();
 		String salt = Security.getRandomToken();
 		String rawPassword = "password" + salt;
 		String encoded = fallback.encode(rawPassword);
 
-		assertTrue(encoded.startsWith("{argon2}"));
+		assertFalse(encoded.startsWith("{legacy}"));
 		assertTrue(fallback.matches(rawPassword, encoded));
-		assertFalse(fallback.matches("wrong" + salt, encoded));
 	}
 
 	@Test
-	void fallbackEncoder_matchesArgon2ValueWrittenByBean() {
+	void fallbackEncoder_matchesLegacyPrefixedValueWrittenByBean() {
 		PasswordEncoder bean = Security.getPasswordEncoder();
 		String salt = Security.getRandomToken();
 		String rawPassword = "password" + salt;

@@ -58,17 +58,6 @@ class NoContextPasswordEncoderFactoryTest {
 	}
 
 	@Test
-	void create_shouldWriteArgon2HashesByDefault() {
-		PasswordEncoder noContext = NoContextPasswordEncoderFactory.create();
-
-		String stored = noContext.encode("password" + "salty");
-
-		assertTrue(stored.startsWith("{" + NoContextPasswordEncoderFactory.ARGON2_ID + "}"));
-		assertTrue(noContext.matches("password" + "salty", stored));
-		assertFalse(noContext.matches("wrong" + "salty", stored));
-	}
-
-	@Test
 	void create_shouldVerifyAnArgon2HashWrittenWithTheBean() {
 		PasswordEncoder noContext = NoContextPasswordEncoderFactory.create();
 		String stored = "{" + NoContextPasswordEncoderFactory.ARGON2_ID + "}"
@@ -79,7 +68,7 @@ class NoContextPasswordEncoderFactoryTest {
 	}
 
 	/**
-	 * Regression guard: existing installations still have unprefixed legacy hashes, and those must
+	 * Regression guard: a site that never opts in still has unprefixed legacy hashes, and those must
 	 * keep authenticating on the no-context path.
 	 */
 	@Test

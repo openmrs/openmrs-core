@@ -10,6 +10,7 @@
 package org.openmrs.web;
 
 import org.apache.logging.log4j.LogManager;
+import org.openmrs.api.cache.RegisteredComponentsCache;
 import org.openmrs.api.context.Context;
 import org.openmrs.module.MandatoryModuleException;
 import org.openmrs.module.Module;
@@ -71,6 +72,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 
+import static org.openmrs.util.XmlUtils.createDocumentBuilder;
+
 /**
  * Our Listener class performs the basic starting functions for our webapp. Basic needs for starting
  * the API: 1) Get the runtime properties 2) Start Spring 3) Start the OpenMRS APi (via
@@ -88,6 +91,9 @@ public final class Listener extends ContextLoader implements ServletContextListe
 	private static boolean setupNeeded = false;
 	
 	private static boolean openmrsStarted = false;
+	
+	private static final RegisteredComponentsCache<HttpSessionListener> httpSessionListeners = new RegisteredComponentsCache<>(
+	        HttpSessionListener.class);
 	
 	/**
 	 * Boolean flag set on webapp startup marking whether there is a runtime properties file or not.
@@ -174,19 +180,29 @@ public final class Listener extends ContextLoader implements ServletContextListe
 	 * 	If an exception is thrown trying to retrieve these beans from the Context, a warning is logged
 	 * @see HttpSessionListener#sessionDestroyed(HttpSessionEvent)
 	 */
-	private List<HttpSessionListener> getHttpSessionListeners() {
-		List<HttpSessionListener> httpSessionListeners = Collections.emptyList();
-		
-		if (openmrsStarted) {
-			try {
-				httpSessionListeners = Context.getRegisteredComponents(HttpSessionListener.class);
-			}
-			catch (Exception e) {
-				log.warn("An error occurred trying to retrieve HttpSessionListener beans from the context", e);
-			}
+	List<HttpSessionListener> getHttpSessionListeners() {
+		if (!openmrsStarted) {
+			return Collections.emptyList();
 		}
-		
-		return httpSessionListeners;
+
+		try {
+			return httpSessionListeners.get();
+		} catch (Exception e) {
+			log.warn("An error occurred trying to retrieve HttpSessionListener beans from the context", e);
+			return Collections.emptyList();
+		}
+	}
+
+	/**
+	 * Sets whether OpenMRS is started.
+	 * <p>
+	 * Package-private for testing so that {@link ListenerTest} can exercise the HttpSessionListener
+	 * caching behavior without requiring a full OpenMRS startup.
+	 *
+	 * @param started true if OpenMRS is started, otherwise false
+	 */
+	static void setOpenmrsStarted(boolean started) {
+		openmrsStarted = started;
 	}
 
 	/**
@@ -362,6 +378,9 @@ public final class Listener extends ContextLoader implements ServletContextListe
 			
 			// start the scheduled tasks
 			SchedulerUtil.startup(getRuntimeProperties());
+			
+			// after module start, so global properties set by module activators are read
+			SessionTimeoutHttpSessionListener.loadSessionTimeout();
 		}
 		catch (Exception t) {
 			try {
@@ -432,11 +451,8 @@ public final class Listener extends ContextLoader implements ServletContextListe
 		File dwrFile = Paths.get(servletContext.getRealPath(""), "WEB-INF", "dwr-modules.xml").toFile();
 		
 		try {
-			DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();
-			DocumentBuilder db = dbf.newDocumentBuilder();
-			// When asked to resolve external entities (such as a DTD) we return an InputSource
-			// with no data at the end, causing the parser to ignore the DTD.
-			db.setEntityResolver((publicId, systemId) -> new InputSource(new StringReader("")));
+			DocumentBuilder db = createDocumentBuilder();
+
 			Document doc = db.parse(dwrFile);
 			Element elem = doc.getDocumentElement();
 			elem.setTextContent("");
@@ -447,6 +463,7 @@ public final class Listener extends ContextLoader implements ServletContextListe
 			// happen because the servlet container (i.e. tomcat) crashes when first loading this file
 			log.debug("Error clearing dwr-modules.xml", e);
 			dwrFile.delete();
+			
 			OutputStreamWriter writer = null;
 			try {
 				writer = new OutputStreamWriter(new FileOutputStream(dwrFile), StandardCharsets.UTF_8);
@@ -454,9 +471,7 @@ public final class Listener extends ContextLoader implements ServletContextListe
 				    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE dwr PUBLIC \"-//GetAhead Limited//DTD Direct Web Remoting 2.0//EN\" \"http://directwebremoting.org/schema/dwr20.dtd\">\n<dwr></dwr>");
 			}
 			catch (IOException io) {
-				log.error(
-				    "Unable to clear out the " + dwrFile.getAbsolutePath() + " file.  Please redeploy the openmrs war file",
-				    io);
+				log.error("Unable to clear out the {} file.  Please redeploy the openmrs war file", dwrFile.getAbsolutePath(), io);
 			}
 			finally {
 				if (writer != null) {
@@ -464,7 +479,7 @@ public final class Listener extends ContextLoader implements ServletContextListe
 						writer.close();
 					}
 					catch (IOException io) {
-						log.warn("Couldn't close Writer: " + io);
+						log.warn("Couldn't close Writer: {}", String.valueOf(io));
 					}
 				}
 			}

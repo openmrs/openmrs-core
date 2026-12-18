@@ -9,16 +9,25 @@
  */
 package org.openmrs.api.context;
 
+import java.util.Collections;
+
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
+import org.mockito.Mockito;
 import org.openmrs.Person;
 import org.openmrs.PersonName;
+import org.openmrs.PrivilegeListener;
 import org.openmrs.User;
+import org.openmrs.UserSessionListener;
 import org.openmrs.api.PersonService;
 import org.openmrs.api.UserService;
+import org.openmrs.api.cache.RegisteredComponentsCache;
 import org.openmrs.test.jupiter.BaseContextSensitiveTest;
 import org.openmrs.util.OpenmrsConstants;
+import org.openmrs.util.PrivilegeConstants;
+import org.openmrs.util.RoleConstants;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import static org.hamcrest.MatcherAssert.assertThat;
@@ -26,7 +35,11 @@ import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 public class UserContextTest extends BaseContextSensitiveTest {
 	
@@ -224,5 +237,136 @@ public class UserContextTest extends BaseContextSensitiveTest {
 		
 		// assert
 		assertThat(userContext.hasPrivilege("Privilege1"), is(true));
+	}
+
+	/**
+	 * @see org.openmrs.api.context.UserContext#hasPrivilege(java.lang.String)
+	 */
+	@Test
+	void hasPrivilege_shouldCachePrivilegeListeners() {
+		try (MockedStatic<Context> contextMock = Mockito.mockStatic(Context.class)) {
+			RegisteredComponentsCache.clearAll();
+			PrivilegeListener privilegeListener = mock(PrivilegeListener.class);
+
+			contextMock.when(() -> Context.getRegisteredComponents(PrivilegeListener.class))
+			        .thenReturn(Collections.singletonList(privilegeListener));
+
+			UserContext userContext = new UserContext(new TestUsernameAuthenticationScheme());
+			userContext.addProxyPrivilege("Some Privilege");
+
+			userContext.hasPrivilege("Some Privilege");
+			userContext.hasPrivilege("Some Privilege");
+
+			// The listener lookup should happen only once because the result is cached.
+			contextMock.verify(() -> Context.getRegisteredComponents(PrivilegeListener.class), times(1));
+		} finally {
+			RegisteredComponentsCache.clearAll();
+		}
+	}
+
+	/**
+	 * A separate context logged in as {@link #testUser}, whose user is detached as a web session's is
+	 * on every request after login.
+	 */
+	private UserContext loggedInAsTestUser() {
+		Context.flushSession();
+		UserContext session = new UserContext(Context.getAuthenticationScheme());
+		session.authenticate(new UsernamePasswordCredentials("testUser", "Test1234"));
+		Context.evictFromSession(session.getAuthenticatedUser());
+		return session;
+	}
+
+	@Test
+	void hasPrivilege_shouldIgnoreARoleAddedToTheAuthenticatedUserInMemory() {
+		UserContext session = loggedInAsTestUser();
+		Context.setUserContext(session);
+		try {
+			session.getAuthenticatedUser().addRole(userService.getRole(RoleConstants.SUPERUSER));
+
+			assertFalse(session.hasPrivilege(PrivilegeConstants.EDIT_USERS));
+		} finally {
+			authenticate();
+		}
+	}
+
+	@Test
+	void getAuthenticatedUserId_shouldKeyUserCachesByTheRecordedIdWhenTheUsersIdIsChangedInMemory() {
+		UserContext session = loggedInAsTestUser();
+		Context.setUserContext(session);
+		Integer userId = testUser.getUserId();
+		try {
+			session.getAuthenticatedUser().setUserId(1);
+
+			assertThat(Context.getAuthenticatedUserId(), is(userId));
+		} finally {
+			session.getAuthenticatedUser().setUserId(userId);
+			authenticate();
+		}
+	}
+
+	@Test
+	void refreshAuthenticatedUser_shouldKeepTheRecordedIdWhenTheUsersIdIsChangedInMemory() {
+		UserContext session = loggedInAsTestUser();
+		Context.setUserContext(session);
+		try {
+			// refreshing makes the user the session's managed copy, whose id can be changed until the next flush
+			session.refreshAuthenticatedUser();
+			session.getAuthenticatedUser().setUserId(1);
+			session.refreshAuthenticatedUser();
+
+			assertThat(session.getAuthenticatedUserId(), is(testUser.getUserId()));
+			assertFalse(session.hasRole(RoleConstants.SUPERUSER));
+		} finally {
+			Context.evictFromSession(session.getAuthenticatedUser());
+			authenticate();
+		}
+	}
+
+	@Test
+	void refreshAuthenticatedUser_shouldNotLoadAnotherUserWhenTheUsersUuidIsChangedInMemory() {
+		String adminUuid = userService.getUser(1).getUuid();
+		UserContext session = loggedInAsTestUser();
+		Context.setUserContext(session);
+		try {
+			session.refreshAuthenticatedUser();
+			session.getAuthenticatedUser().setUuid(adminUuid);
+			session.refreshAuthenticatedUser();
+			session.refreshAuthenticatedUser();
+
+			assertThat(session.getAuthenticatedUserId(), is(testUser.getUserId()));
+			assertFalse(session.hasRole(RoleConstants.SUPERUSER));
+		} finally {
+			// users are equal by uuid, so authenticate() would otherwise take this user for the admin
+			session.getAuthenticatedUser().setUuid(testUser.getUuid());
+			Context.evictFromSession(session.getAuthenticatedUser());
+			authenticate();
+		}
+	}
+
+	/**
+	 * @see org.openmrs.api.context.UserContext#logout()
+	 */
+	@Test
+	void logout_shouldCacheAndNotifyUserSessionListeners() {
+		try (MockedStatic<Context> contextMock = Mockito.mockStatic(Context.class)) {
+			RegisteredComponentsCache.clearAll();
+
+			UserSessionListener listener = mock(UserSessionListener.class);
+			contextMock.when(() -> Context.getRegisteredComponents(UserSessionListener.class))
+			        .thenReturn(Collections.singletonList(listener));
+
+			UserContext userContext = new UserContext(new TestUsernameAuthenticationScheme());
+
+			userContext.logout();
+			userContext.logout();
+
+			// Repeated session events should reuse the cached listener list.
+			contextMock.verify(() -> Context.getRegisteredComponents(UserSessionListener.class), times(1));
+
+			verify(listener, times(2)).loggedInOrOut(null, UserSessionListener.Event.LOGOUT,
+			    UserSessionListener.Status.SUCCESS);
+		} finally {
+			RegisteredComponentsCache.clearAll();
+		}
 	}
 }

@@ -38,8 +38,29 @@ class OpenmrsPasswordEncoderBeanTest {
 	private static final String PASSWORD = "password";
 
 	@Test
-	void shouldWriteArgon2HashesByDefault() {
+	void shouldWriteLegacyHashesByDefault() {
 		PasswordEncoder encoder = encoderBean(new Properties());
+
+		String hash = encoder.encode(PASSWORD);
+		assertFalse(hash.startsWith("{"), "expected an unprefixed legacy hash, got: " + hash);
+		assertTrue(encoder.matches(PASSWORD, hash));
+	}
+
+	/**
+	 * Hashes written while a site was opted in must keep authenticating if it opts back out.
+	 */
+	@Test
+	void shouldVerifyArgon2HashesByDefault() {
+		String argon2Hash = encoderBean(argon2OptIn()).encode(PASSWORD);
+		PasswordEncoder encoder = encoderBean(new Properties());
+
+		assertTrue(encoder.matches(PASSWORD, argon2Hash));
+		assertFalse(encoder.matches("wrongPassword", argon2Hash));
+	}
+
+	@Test
+	void shouldWriteArgon2HashesWhenOptedIn() {
+		PasswordEncoder encoder = encoderBean(argon2OptIn());
 
 		String hash = encoder.encode(PASSWORD);
 		assertTrue(hash.startsWith("{argon2}$argon2id$"), "expected an argon2-prefixed PHC hash, got: " + hash);
@@ -49,26 +70,8 @@ class OpenmrsPasswordEncoderBeanTest {
 	}
 
 	@Test
-	void shouldVerifyArgon2HashesWrittenWithAnExplicitConfiguration() {
-		String argon2Hash = encoderBean(argon2Config()).encode(PASSWORD);
-		PasswordEncoder encoder = encoderBean(new Properties());
-
-		assertTrue(encoder.matches(PASSWORD, argon2Hash));
-		assertFalse(encoder.matches("wrongPassword", argon2Hash));
-	}
-
-	@Test
-	void shouldWriteLegacyHashesWhenExplicitlyConfiguredToLegacy() {
-		PasswordEncoder encoder = encoderBean(legacyConfig());
-
-		String hash = encoder.encode(PASSWORD);
-		assertFalse(hash.startsWith("{"), "expected an unprefixed legacy hash, got: " + hash);
-		assertTrue(encoder.matches(PASSWORD, hash));
-	}
-
-	@Test
-	void shouldVerifyLegacyHashesByDefault() {
-		PasswordEncoder encoder = encoderBean(new Properties());
+	void shouldVerifyLegacyHashesWhenOptedIn() {
+		PasswordEncoder encoder = encoderBean(argon2OptIn());
 		String legacyHash = new LegacyOpenmrsPasswordEncoder().encode(PASSWORD);
 
 		assertTrue(encoder.matches(PASSWORD, legacyHash));
@@ -78,7 +81,7 @@ class OpenmrsPasswordEncoderBeanTest {
 
 	@Test
 	void shouldHashWithTheConfiguredWorkFactors() {
-		Properties properties = argon2Config();
+		Properties properties = argon2OptIn();
 		properties.setProperty("security.argon2.memory", "32768");
 		properties.setProperty("security.argon2.iterations", "3");
 		properties.setProperty("security.argon2.parallelism", "2");
@@ -86,12 +89,16 @@ class OpenmrsPasswordEncoderBeanTest {
 		assertEquals("m=32768,t=3,p=2", workFactorsOf(encoderBean(properties).encode(PASSWORD)));
 	}
 
+	/**
+	 * {@link NoContextPasswordEncoderFactory#supportedEncoders()} hard-codes the work factors the
+	 * bean otherwise takes from its property defaults, so the two have to be kept in step.
+	 */
 	@Test
 	void shouldDefaultToTheSameWorkFactorsAsTheNoContextEncoder() {
 		PasswordEncoder noContext = NoContextPasswordEncoderFactory.supportedEncoders()
 			.get(NoContextPasswordEncoderFactory.ARGON2_ID);
 
-		assertEquals(workFactorsOf(noContext.encode(PASSWORD)), workFactorsOf(encoderBean(new Properties()).encode(PASSWORD)));
+		assertEquals(workFactorsOf(noContext.encode(PASSWORD)), workFactorsOf(encoderBean(argon2OptIn()).encode(PASSWORD)));
 	}
 
 	@Test
@@ -102,15 +109,9 @@ class OpenmrsPasswordEncoderBeanTest {
 		assertThrows(BeanCreationException.class, () -> encoderBean(properties));
 	}
 
-	private static Properties argon2Config() {
+	private static Properties argon2OptIn() {
 		Properties properties = new Properties();
 		properties.setProperty("security.passwordEncoder", NoContextPasswordEncoderFactory.ARGON2_ID);
-		return properties;
-	}
-
-	private static Properties legacyConfig() {
-		Properties properties = new Properties();
-		properties.setProperty("security.passwordEncoder", "");
 		return properties;
 	}
 

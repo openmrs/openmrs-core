@@ -18,6 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -28,6 +29,7 @@ import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.Properties;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 
@@ -49,6 +51,7 @@ import org.openmrs.api.db.hibernate.HibernateContextDAO;
 import org.openmrs.logging.MemoryAppender;
 import org.openmrs.spring.OpenmrsDelegatingPasswordEncoder;
 import org.openmrs.test.jupiter.BaseContextSensitiveTest;
+import org.openmrs.util.OpenmrsConstants;
 import org.openmrs.util.PrivilegeConstants;
 import org.openmrs.util.Security;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -95,7 +98,14 @@ public class ContextDAOTest extends BaseContextSensitiveTest {
 	 */
 	@BeforeEach
 	public void runExtraSetup() {
-		executeDataSet("org/openmrs/api/db/include/contextDAOTest.xml");
+		if (TransactionSynchronizationManager.isActualTransactionActive()) {
+			executeDataSet("org/openmrs/api/db/include/contextDAOTest.xml");
+		}
+		else {
+			PlatformTransactionManager transactionManager = applicationContext.getBean(PlatformTransactionManager.class);
+			new TransactionTemplate(transactionManager).executeWithoutResult(status ->
+					executeDataSet("org/openmrs/api/db/include/contextDAOTest.xml"));
+		}
 		
 		if (dao == null) {
 			// fetch the dao from the spring application context
@@ -292,6 +302,39 @@ public class ContextDAOTest extends BaseContextSensitiveTest {
 	 * @see ContextDAO#authenticate(String,String)
 	 */
 	@Test
+	public void authenticate_shouldAuthenticateWithCorrectPasswordAfterTheLockoutWindowExpires() {
+		lockOutAdminSixMinutesAgo();
+
+		User user = dao.authenticate("admin", "test");
+
+		assertNull(user.getUserProperty(OpenmrsConstants.USER_PROPERTY_LOCKOUT_TIMESTAMP, null));
+	}
+
+	/**
+	 * @see ContextDAO#authenticate(String,String)
+	 */
+	@Test
+	public void authenticate_shouldCountFailedAttemptsFromOneAgainAfterTheLockoutWindowExpires() {
+		lockOutAdminSixMinutesAgo();
+
+		assertThrows(ContextAuthenticationException.class, () -> dao.authenticate("admin", "wrong"));
+
+		assertEquals("1",
+		    Context.getUserService().getUser(1).getUserProperty(OpenmrsConstants.USER_PROPERTY_LOGIN_ATTEMPTS));
+	}
+
+	private void lockOutAdminSixMinutesAgo() {
+		User admin = Context.getUserService().getUser(1);
+		admin.setUserProperty(OpenmrsConstants.USER_PROPERTY_LOGIN_ATTEMPTS, "7");
+		admin.setUserProperty(OpenmrsConstants.USER_PROPERTY_LOCKOUT_TIMESTAMP,
+		    String.valueOf(System.currentTimeMillis() - TimeUnit.MINUTES.toMillis(6)));
+		Context.flushSession();
+	}
+
+	/**
+	 * @see ContextDAO#authenticate(String,String)
+	 */
+	@Test
 	public void authenticate_shouldAuthenticateWithCorrectHashedPassword() {
 		dao.authenticate("correct", "test");
 	}
@@ -479,16 +522,19 @@ public class ContextDAOTest extends BaseContextSensitiveTest {
 
 	@Test
 	public void authenticate_shouldStillLogInWhenTheUpgradeFails() throws Exception {
+		// a failed upgrade is logged at ERROR, so capture the DAO's log lines
 		MemoryAppender memoryAppender = MemoryAppender.newBuilder().setName("ContextDAOTest-upgradeFails")
 				.setLayout(PatternLayout.newBuilder().withPattern("%p %m").build()).build();
 		memoryAppender.start();
 		Logger logger = (Logger) LogManager.getLogger(HibernateContextDAO.class);
 		Level originalLevel = logger.getLevel();
 		boolean originalAdditive = logger.isAdditive();
+		// NB setAdditive() needs to come before setLevel()
 		logger.setAdditive(false);
 		logger.setLevel(Level.WARN);
 		logger.addAppender(memoryAppender);
 		try {
+			// longer than users.password holds, so the UPDATE fails
 			withStandInEncoder(rawPassword -> StringUtils.repeat('x', 300), hashBefore -> {
 				assertNotNull(dao.authenticate("admin", "test"));
 				assertEquals(1, standInEncodes.get(), "the upgrade must have been attempted");
@@ -530,6 +576,8 @@ public class ContextDAOTest extends BaseContextSensitiveTest {
 	@Test
 	public void authenticate_shouldNotOverwriteAHashThatChangedDuringTheLogin() throws Exception {
 		withStandInEncoder(rawPassword -> {
+			// encode() runs between authenticate's read of the hash and its UPDATE, so a change made from here
+			// stands in for one made through the same session
 			sessionFactory.getCurrentSession()
 					.createNativeQuery("update users set password = 'changed meanwhile' where user_id = 1")
 					.executeUpdate();

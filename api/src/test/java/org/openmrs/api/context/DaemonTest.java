@@ -21,12 +21,14 @@ import static org.testcontainers.shaded.org.awaitility.Awaitility.await;
 
 import java.lang.reflect.Constructor;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
@@ -100,11 +102,18 @@ public class DaemonTest extends BaseContextSensitiveTest {
 		// replay
 		User createdUser = Context.getContextDAO().createUser(u, "P@ssw0rd", Arrays.asList("Provider", "Foobar Role"));
 		
-		// verify
-		assertThat(createdUser.getId(), notNullValue());
-		Set<String> roleNames = createdUser.getRoles().stream().map(Role::getName).collect(Collectors.toSet());
-		assertThat(roleNames, hasItem("Provider"));
-		assertThat(roleNames, not(hasItem("Foobar Role"))); // a bogus role name has just no impact on the created user
+		try {
+			// verify
+			assertThat(createdUser.getId(), notNullValue());
+			Set<String> roleNames = createdUser.getRoles().stream().map(Role::getName).collect(Collectors.toSet());
+			assertThat(roleNames, hasItem("Provider"));
+			assertThat(roleNames, not(hasItem("Foobar Role"))); // a bogus role name has just no impact on the created user
+		}
+		finally {
+			// the user was committed in a daemon thread, which the test's rollback does not undo,
+			// so purge it the same way for the tests that run after this one (e.g. UserServiceTest)
+			new PrivateSchedulerTask(new PurgeUserTask(createdUser.getUserId())).runTask();
+		}
 	}
 	
 	@Test 
@@ -180,7 +189,56 @@ public class DaemonTest extends BaseContextSensitiveTest {
 		Daemon.runNewDaemonTask(() -> wasRun.set(true), Daemon.callerKey()).get();
 		assertThat(wasRun.get(), is(true));
 	}
-	
+
+	@Test
+	public void getAuthenticatedUserId_shouldReturnTheDaemonUsersIdOnADaemonThread() throws Exception {
+		AtomicReference<Integer> userContextId = new AtomicReference<>();
+		AtomicReference<Integer> daemonUserId = new AtomicReference<>();
+		Daemon.runNewDaemonTask(() -> {
+			userContextId.set(Context.getUserContext().getAuthenticatedUserId());
+			daemonUserId.set(Daemon.getDaemonThreadUser().getUserId());
+		}, Daemon.callerKey()).get();
+
+		assertThat(userContextId.get(), notNullValue());
+		assertThat(userContextId.get(), is(daemonUserId.get()));
+	}
+
+	@Test
+	public void saveUserProperty_shouldSaveTheDaemonUsersPropertyOnADaemonThread() throws Exception {
+		AtomicReference<String> saved = new AtomicReference<>();
+		Daemon.runNewDaemonTask(() -> {
+			Context.getUserService().saveUserProperty("daemonTest.key", "value");
+			try {
+				saved.set(Context.getUserService().getUser(Context.getAuthenticatedUserId()).getUserProperty("daemonTest.key"));
+			}
+			finally {
+				// the daemon task commits its own transaction, which the test's rollback does not undo
+				Context.getUserService().removeUserProperty(
+				    Context.getUserService().getUser(Context.getAuthenticatedUserId()), "daemonTest.key");
+			}
+		}, Daemon.callerKey()).get();
+
+		assertThat(saved.get(), is("value"));
+	}
+
+	@Test
+	public void saveUserProperties_shouldSaveTheDaemonUsersPropertiesOnADaemonThread() throws Exception {
+		AtomicReference<String> saved = new AtomicReference<>();
+		Daemon.runNewDaemonTask(() -> {
+			Context.getUserService().saveUserProperties(Collections.singletonMap("daemonTest.key", "value"));
+			try {
+				saved.set(Context.getUserService().getUser(Context.getAuthenticatedUserId()).getUserProperty("daemonTest.key"));
+			}
+			finally {
+				// the daemon task commits its own transaction, which the test's rollback does not undo
+				Context.getUserService().removeUserProperty(
+				    Context.getUserService().getUser(Context.getAuthenticatedUserId()), "daemonTest.key");
+			}
+		}, Daemon.callerKey()).get();
+
+		assertThat(saved.get(), is("value"));
+	}
+
 	/**
 	 * @see Daemon#runInNewDaemonThread(Runnable)
 	 */
@@ -285,6 +343,26 @@ public class DaemonTest extends BaseContextSensitiveTest {
 			});
 			
 			assertThat(another.get(), is(true));
+		}
+	}
+	
+	/**
+	 * A task that purges a user and its person.
+	 */
+	private class PurgeUserTask extends AbstractTask {
+		
+		private final Integer userId;
+		
+		PurgeUserTask(Integer userId) {
+			this.userId = userId;
+		}
+		
+		@Override
+		public void execute() {
+			User user = Context.getUserService().getUser(userId);
+			Person person = user.getPerson();
+			Context.getUserService().purgeUser(user);
+			Context.getPersonService().purgePerson(person);
 		}
 	}
 	

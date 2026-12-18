@@ -18,8 +18,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+
+import javax.persistence.LockTimeoutException;
+import javax.persistence.PessimisticLockException;
 
 import org.apache.commons.lang3.StringUtils;
 import org.hibernate.CacheMode;
@@ -41,6 +45,7 @@ import org.openmrs.api.context.Context;
 import org.openmrs.api.context.ContextAuthenticationException;
 import org.openmrs.api.context.Daemon;
 import org.openmrs.api.db.ContextDAO;
+import org.openmrs.api.db.StoredRole;
 import org.openmrs.api.db.UserDAO;
 import org.openmrs.api.db.hibernate.search.session.SearchSessionFactory;
 import org.openmrs.util.OpenmrsConstants;
@@ -52,6 +57,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.orm.hibernate5.SessionFactoryUtils;
 import org.springframework.orm.hibernate5.SessionHolder;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -102,7 +108,7 @@ public class HibernateContextDAO implements ContextDAO {
 	 * @see org.openmrs.api.db.ContextDAO#authenticate(java.lang.String, java.lang.String)
 	 */
 	@Override
-	@Transactional(noRollbackFor = ContextAuthenticationException.class)
+	@Transactional(noRollbackFor = ContextAuthenticationException.class, isolation = Isolation.READ_COMMITTED)
 	public User authenticate(String login, String password) throws ContextAuthenticationException {
 		String errorMsg = "Invalid username and/or password: " + login;
 
@@ -134,6 +140,27 @@ public class HibernateContextDAO implements ContextDAO {
 		// only continue if this is a valid username and a nonempty password
 		if (candidateUser != null && password != null) {
 			log.debug("Candidate user id: {}", candidateUser.getUserId());
+
+			session.flush();
+			Integer lockedUserId;
+			try {
+				lockedUserId = (Integer) session
+				        .createNativeQuery("select user_id from users where user_id = ?1 for update")
+				        .addScalar("user_id", StandardBasicTypes.INTEGER)
+				        .setParameter(1, candidateUser.getUserId()).uniqueResult();
+			} catch (LockTimeoutException | PessimisticLockException | org.hibernate.PessimisticLockException e) {
+				log.warn("Could not lock the user row for login (login={}, userId={})", login, candidateUser.getUserId(), e);
+				throw new ContextAuthenticationException(errorMsg);
+			} catch (RuntimeException e) {
+				log.error("Could not lock the user row for login (login={}, userId={})", login, candidateUser.getUserId(),
+				    e);
+				throw new ContextAuthenticationException(errorMsg);
+			}
+			if (lockedUserId == null) {
+				log.info("Failed login attempt (login={}) - {}", login, errorMsg);
+				throw new ContextAuthenticationException(errorMsg);
+			}
+			session.refresh(candidateUser);
 
 			String lockoutTimeString = candidateUser.getUserProperty(OpenmrsConstants.USER_PROPERTY_LOCKOUT_TIMESTAMP, null);
 			long lockoutTime = -1;
@@ -289,6 +316,40 @@ public class HibernateContextDAO implements ContextDAO {
 		return u;
 	}
 	
+	/**
+	 * @see org.openmrs.api.db.ContextDAO#getUserById(Integer)
+	 */
+	@Override
+	@Transactional(readOnly = true)
+	public User getUserById(Integer userId) {
+		Session session = sessionFactory.getCurrentSession();
+		FlushMode flushMode = session.getHibernateFlushMode();
+		session.setHibernateFlushMode(FlushMode.MANUAL);
+		try {
+			return session.get(User.class, userId);
+		} finally {
+			session.setHibernateFlushMode(flushMode);
+		}
+	}
+
+	/**
+	 * @see org.openmrs.api.db.ContextDAO#getStoredRoleNames(Integer)
+	 */
+	@Override
+	@Transactional(readOnly = true)
+	public Set<String> getStoredRoleNames(Integer userId) {
+		return StoredRoleReader.readUserRoleNames(sessionFactory.getCurrentSession(), userId);
+	}
+
+	/**
+	 * @see org.openmrs.api.db.ContextDAO#getStoredRole(String)
+	 */
+	@Override
+	@Transactional(readOnly = true)
+	public StoredRole getStoredRole(String roleName) {
+		return StoredRoleReader.read(sessionFactory.getCurrentSession(), roleName);
+	}
+
 	/**
 	 * @see org.openmrs.api.db.ContextDAO#getUserByUsername(String)
 	 */

@@ -40,11 +40,13 @@ public final class NoContextPasswordEncoderFactory {
 	}
 
 	/**
-	 * @return an encoder that writes Argon2id-prefixed hashes and still verifies the unprefixed
-	 *         legacy hashes used by existing installations.
+	 * @return an encoder that verifies every encoder in {@link #supportedEncoders()} as well as the
+	 *         unprefixed legacy hashes, so a password written after the
+	 *         {@code openmrsPasswordEncoder} opt-in still authenticates. New values are written with
+	 *         the legacy encoder.
 	 */
 	public static PasswordEncoder create() {
-		return new OpenmrsDelegatingPasswordEncoder(ARGON2_ID, supportedEncoders(), new LegacyOpenmrsPasswordEncoder());
+		return new OpenmrsDelegatingPasswordEncoder("", supportedEncoders(), new LegacyOpenmrsPasswordEncoder());
 	}
 
 	private static PasswordEncoder argon2() {
