@@ -8,7 +8,7 @@ pipeline {
         stage('Checkout') {
             steps {
                 checkout scm
-                echo 'Source code checked out successfully'
+                echo 'Source code checked out successfully-1'
             }
         }
 
