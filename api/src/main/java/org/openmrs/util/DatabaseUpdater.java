@@ -490,34 +490,15 @@ public class DatabaseUpdater {
 		Class.forName(driver);
 		Connection connection = DriverManager.getConnection(url, username, password);
 
-		// Guard: MySQL Connector/J 8.x is not compatible with MariaDB 11+ because it queries
-		// information_schema columns (e.g. RESERVED) that do not exist in MariaDB, causing a
-		// SQLSyntaxErrorException at startup.  Fail fast with a clear message instead.
-		// getMetaData() itself can throw if the driver hits MariaDB before we read the product name,
-		// so catch that case and re-throw the same helpful message.
-		try {
-			String productName = connection.getMetaData().getDatabaseProductName();
-			if (productName != null && productName.toLowerCase().contains("mariadb") && driver != null
-			        && driver.toLowerCase().startsWith("com.mysql")) {
-				connection.close();
-				throw new DatabaseUpdateException("MySQL Connector/J is not compatible with MariaDB 11+. "
-				        + "Please configure the MariaDB JDBC driver: set "
-				        + "hibernate.connection.url=jdbc:mariadb://... and "
-				        + "hibernate.connection.driver_class=org.mariadb.jdbc.Driver");
-			}
-		}
-		catch (DatabaseUpdateException e) {
-			throw e;
-		}
-		catch (Exception e) {
-			if (driver != null && driver.toLowerCase().startsWith("com.mysql")) {
-				connection.close();
-				throw new DatabaseUpdateException("MySQL Connector/J failed while reading database metadata. "
-				        + "If you are connecting to MariaDB 11+, please configure the MariaDB JDBC driver: set "
-				        + "hibernate.connection.url=jdbc:mariadb://... and "
-				        + "hibernate.connection.driver_class=org.mariadb.jdbc.Driver", e);
-			}
-			throw e;
+		// Guard: a jdbc:mariadb:// URL paired with MySQL Connector/J will fail because Connector/J
+		// queries information_schema columns that do not exist in MariaDB.  Fail fast with a clear
+		// message.  We check the URL here because Connector/J always reports product name "MySQL"
+		// even on MariaDB, making a metadata-based check unreliable.
+		if (url.contains("jdbc:mariadb") && driver != null && driver.toLowerCase().startsWith("com.mysql")) {
+			connection.close();
+			throw new DatabaseUpdateException("MySQL Connector/J is not compatible with a jdbc:mariadb:// URL. "
+			        + "Please configure the MariaDB JDBC driver: set "
+			        + "hibernate.connection.driver_class=org.mariadb.jdbc.Driver");
 		}
 
 		return connection;
