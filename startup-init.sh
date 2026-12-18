@@ -291,7 +291,7 @@ else
   	fi
   	
   	while IFS="" read -r line; do
-  	  [[ -n "$line" ]] && printf 'property.%s\n' "$line" >> openmrs-extra.properties.tmp
+	  [[ -n "$line" ]] && printf 'property.%s\n' "$line" >> openmrs-extra.properties.tmp
 	done < openmrs-extra.properties
 	
 	echo >> openmrs-extra.properties.tmp

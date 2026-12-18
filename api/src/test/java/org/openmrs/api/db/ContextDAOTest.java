@@ -59,7 +59,11 @@ import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * This class tests the {@link ContextDAO} linked to from the Context. Currently that file is the
@@ -71,6 +75,10 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * </ul>
  */
 public class ContextDAOTest extends BaseContextSensitiveTest {
+
+	private static final String LEGACY_TEST_SALT = "c788c6ad82a157b712392ca695dfcf2eed193d7f";
+
+	private static final String LEGACY_TEST_HASH = "f1feccee0f5b7fa1ff89628d020618677606906ee67c398d285b7b4fcf913989d71ccdeb4e542c70d1474bfb45a2440f2dba543a70dcade5123098b3b94142c5";
 	
 	private ContextDAO dao = null;
 
@@ -90,7 +98,14 @@ public class ContextDAOTest extends BaseContextSensitiveTest {
 	 */
 	@BeforeEach
 	public void runExtraSetup() {
-		executeDataSet("org/openmrs/api/db/include/contextDAOTest.xml");
+		if (TransactionSynchronizationManager.isActualTransactionActive()) {
+			executeDataSet("org/openmrs/api/db/include/contextDAOTest.xml");
+		}
+		else {
+			PlatformTransactionManager transactionManager = applicationContext.getBean(PlatformTransactionManager.class);
+			new TransactionTemplate(transactionManager).executeWithoutResult(status ->
+					executeDataSet("org/openmrs/api/db/include/contextDAOTest.xml"));
+		}
 		
 		if (dao == null) {
 			// fetch the dao from the spring application context
@@ -538,6 +553,27 @@ public class ContextDAOTest extends BaseContextSensitiveTest {
 	}
 
 	@Test
+	@Transactional(propagation = Propagation.NOT_SUPPORTED)
+	public void authenticate_shouldCommitTheLoginWhenTheUpgradeFails() {
+		assertFalse(TransactionSynchronizationManager.isActualTransactionActive(),
+		    "precondition: the test itself must not run in a transaction");
+		PlatformTransactionManager transactionManager = applicationContext.getBean(PlatformTransactionManager.class);
+		new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+			assertTrue(status.isNewTransaction(), "precondition: the login must run in a committing transaction");
+			try {
+				withStandInEncoder(rawPassword -> StringUtils.repeat('x', 300), hashBefore -> {
+					assertNotNull(dao.authenticate("admin", "test"));
+					assertEquals(1, standInEncodes.get(), "the upgrade must have been attempted");
+					assertEquals(hashBefore, readStoredPassword(), "the oversized hash must not have been stored");
+				});
+			}
+			catch (Exception e) {
+				throw new IllegalStateException(e);
+			}
+		});
+	}
+
+	@Test
 	public void authenticate_shouldNotOverwriteAHashThatChangedDuringTheLogin() throws Exception {
 		withStandInEncoder(rawPassword -> {
 			// encode() runs between authenticate's read of the hash and its UPDATE, so a change made from here
@@ -557,10 +593,6 @@ public class ContextDAOTest extends BaseContextSensitiveTest {
 		void run(String hashBefore) throws Exception;
 	}
 
-	/**
-	 * Swaps openmrsPasswordEncoder for one that writes with the given stand-in, runs the body with the stored
-	 * hash, then puts the original encoder back. The login's changes are rolled back with the test's transaction.
-	 */
 	private void withStandInEncoder(Function<CharSequence, String> standInEncode, StandInTest body) throws Exception {
 		DefaultListableBeanFactory factory = (DefaultListableBeanFactory) ((ConfigurableApplicationContext) applicationContext)
 				.getBeanFactory();
@@ -581,6 +613,10 @@ public class ContextDAOTest extends BaseContextSensitiveTest {
 		};
 
 		standInEncodes.set(0);
+		sessionFactory.getCurrentSession().createNativeQuery(
+				"update users set password = :password, salt = :salt where user_id = 1")
+				.setParameter("password", LEGACY_TEST_HASH).setParameter("salt", LEGACY_TEST_SALT).executeUpdate();
+		sessionFactory.getCurrentSession().flush();
 		String hashBefore = readStoredPassword();
 		factory.destroySingleton("openmrsPasswordEncoder");
 		factory.registerSingleton("openmrsPasswordEncoder", new OpenmrsDelegatingPasswordEncoder("modern",
