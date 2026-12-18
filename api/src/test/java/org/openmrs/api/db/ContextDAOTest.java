@@ -56,7 +56,11 @@ import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * This class tests the {@link ContextDAO} linked to from the Context. Currently that file is the
@@ -500,6 +504,27 @@ public class ContextDAOTest extends BaseContextSensitiveTest {
 			((Logger) LogManager.getRootLogger()).getContext().updateLoggers();
 			memoryAppender.stop();
 		}
+	}
+
+	@Test
+	@Transactional(propagation = Propagation.NOT_SUPPORTED)
+	public void authenticate_shouldCommitTheLoginWhenTheUpgradeFails() {
+		assertFalse(TransactionSynchronizationManager.isActualTransactionActive(),
+		    "precondition: the test itself must not run in a transaction");
+		PlatformTransactionManager transactionManager = applicationContext.getBean(PlatformTransactionManager.class);
+		new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+			assertTrue(status.isNewTransaction(), "precondition: the login must run in a committing transaction");
+			try {
+				withStandInEncoder(rawPassword -> StringUtils.repeat('x', 300), hashBefore -> {
+					assertNotNull(dao.authenticate("admin", "test"));
+					assertEquals(1, standInEncodes.get(), "the upgrade must have been attempted");
+					assertEquals(hashBefore, readStoredPassword(), "the oversized hash must not have been stored");
+				});
+			}
+			catch (Exception e) {
+				throw new IllegalStateException(e);
+			}
+		});
 	}
 
 	@Test
