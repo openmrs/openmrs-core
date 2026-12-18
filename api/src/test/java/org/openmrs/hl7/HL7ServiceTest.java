@@ -794,4 +794,38 @@ public class HL7ServiceTest extends BaseContextSensitiveTest {
 		Integer userId = hl7service.resolveUserId(xcn);
 		assertThat(userId, is(502));
 	}
+
+	/**
+	 * @see HL7Service#saveHL7Source(HL7Source)
+	 * @see HL7Service#getHL7Source(Integer)
+	 * @see HL7Service#getHL7SourceByName(String)
+	 */
+	@Test
+	public void saveHL7Source_shouldPersistAndRetrieveHL7SourceWithMetadataColumns() {
+		HL7Service hl7Service = Context.getHL7Service();
+		String longDescription = "Lab MLLP gateway ".repeat(25).trim();
+
+		HL7Source source = new HL7Source();
+		source.setName("REGIONAL_LAB_GATEWAY");
+		source.setDescription(longDescription);
+
+		HL7Source saved = hl7Service.saveHL7Source(source);
+		Context.flushSession();
+		Context.clearSession();
+
+		assertNotNull(saved.getHL7SourceId());
+		assertNotNull(saved.getUuid());
+
+		HL7Source fetchedById = hl7Service.getHL7Source(saved.getHL7SourceId());
+		assertNotNull(fetchedById);
+		assertEquals("REGIONAL_LAB_GATEWAY", fetchedById.getName());
+		assertEquals(longDescription, fetchedById.getDescription());
+		assertNotNull(fetchedById.getCreator());
+		assertNotNull(fetchedById.getDateCreated());
+		assertEquals(Boolean.FALSE, fetchedById.getRetired());
+
+		HL7Source fetchedByName = hl7Service.getHL7SourceByName("REGIONAL_LAB_GATEWAY");
+		assertNotNull(fetchedByName);
+		assertEquals(saved.getHL7SourceId(), fetchedByName.getHL7SourceId());
+	}
 }
