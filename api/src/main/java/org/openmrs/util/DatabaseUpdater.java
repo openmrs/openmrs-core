@@ -492,7 +492,20 @@ public class DatabaseUpdater {
 		}
 
 		Class.forName(driver);
-		return DriverManager.getConnection(url, username, password);
+		Connection connection = DriverManager.getConnection(url, username, password);
+
+		// Guard: a jdbc:mariadb:// URL paired with MySQL Connector/J will fail because Connector/J
+		// queries information_schema columns that do not exist in MariaDB.  Fail fast with a clear
+		// message.  We check the URL here because Connector/J always reports product name "MySQL"
+		// even on MariaDB, making a metadata-based check unreliable.
+		if (url.contains("jdbc:mariadb") && driver != null && driver.toLowerCase().startsWith("com.mysql")) {
+			connection.close();
+			throw new DatabaseUpdateException("MySQL Connector/J is not compatible with a jdbc:mariadb:// URL. "
+			        + "Please configure the MariaDB JDBC driver: set "
+			        + "hibernate.connection.driver_class=org.mariadb.jdbc.Driver");
+		}
+
+		return connection;
 	}
 
 	/**
