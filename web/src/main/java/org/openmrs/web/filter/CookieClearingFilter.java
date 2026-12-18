@@ -79,9 +79,10 @@ public class CookieClearingFilter extends OncePerRequestFilter {
 		} finally {
 			if (cookiesToClear.length > 0 && !response.isCommitted()) {
 				HttpSession session = request.getSession(false);
+				Cookie[] cookies = request.getCookies();
 				// session was invalidated
-				if (session == null && requestHasSession) {
-					for (Cookie cookie : request.getCookies()) {
+				if (session == null && requestHasSession && cookies != null) {
+					for (Cookie cookie : cookies) {
 						for (String cookieToClear : cookiesToClear) {
 							if (cookieToClear.equalsIgnoreCase(cookie.getName())) {
 								Cookie clearedCookie = new Cookie(cookie.getName(), null);

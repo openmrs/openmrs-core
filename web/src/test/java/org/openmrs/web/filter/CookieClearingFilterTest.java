@@ -86,6 +86,17 @@ class CookieClearingFilterTest {
 	}
 
 	@Test
+	void shouldHandleInvalidatedSessionWithoutRequestCookies() throws Exception {
+		createChainThatInvalidatesSession();
+		request.setSession(new MockHttpSession());
+		request.setRequestedSessionId("1234");
+
+		filter.doFilter(request, response, chain);
+
+		assertEquals(0, response.getCookies().length);
+	}
+
+	@Test
 	void shouldNotClearCookiesIfSessionNotInvalidated() throws Exception {
 		// arrange
 		clearJSessionIdOnLogout();
