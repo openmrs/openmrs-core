@@ -3011,6 +3011,170 @@ public class UserServiceTest extends BaseContextSensitiveTest {
 	}
 
 	@Test
+	public void isSecretAnswer_shouldRefuseEvenTheRightAnswerOnceTooManyWrongAnswersWereGiven() {
+		executeDataSet(XML_FILENAME_WITH_DATA_FOR_CHANGE_PASSWORD_ACTION);
+		User user = userService.getUser(6001);
+
+		giveWrongSecretAnswers(user, 5);
+
+		assertFalse(userService.isSecretAnswer(user, "answer"));
+		assertThrows(InvalidSecretAnswerException.class,
+		    () -> userService.changePasswordUsingSecretAnswer(user, "answer", "NewPassw0rd"));
+	}
+
+	@Test
+	public void isSecretAnswer_shouldStartCountingAgainAfterARightAnswer() {
+		executeDataSet(XML_FILENAME_WITH_DATA_FOR_CHANGE_PASSWORD_ACTION);
+		User user = userService.getUser(6001);
+
+		giveWrongSecretAnswers(user, 4);
+		assertTrue(userService.isSecretAnswer(user, "answer"));
+		assertNull(secretAnswerAttempts(user));
+
+		giveWrongSecretAnswers(user, 4);
+		assertTrue(userService.isSecretAnswer(user, "answer"));
+	}
+
+	@Test
+	public void isSecretAnswer_shouldAcceptTheRightAnswerAgainOnceTheWaitingTimeHasPassed() {
+		executeDataSet(XML_FILENAME_WITH_DATA_FOR_CHANGE_PASSWORD_ACTION);
+		User user = userService.getUser(6001);
+		giveWrongSecretAnswers(user, 5);
+
+		setSecretAnswerLockoutTimestamp(user, System.currentTimeMillis() - TimeUnit.MINUTES.toMillis(6));
+
+		assertTrue(userService.isSecretAnswer(user, "answer"));
+		assertNull(secretAnswerAttempts(user));
+	}
+
+	@Test
+	public void isSecretAnswer_shouldRestartTheWaitForEveryAnswerGivenWhileLockedOut() {
+		executeDataSet(XML_FILENAME_WITH_DATA_FOR_CHANGE_PASSWORD_ACTION);
+		User user = userService.getUser(6001);
+		giveWrongSecretAnswers(user, 5);
+		setSecretAnswerLockoutTimestamp(user, System.currentTimeMillis() - TimeUnit.MINUTES.toMillis(4));
+		long beforeAnswer = System.currentTimeMillis();
+
+		assertFalse(userService.isSecretAnswer(user, "answer"));
+
+		assertTrue(Long.parseLong(
+		    securityState(user, OpenmrsConstants.USER_SECURITY_STATE_SECRET_ANSWER_LOCKOUT_TIMESTAMP)) >= beforeAnswer);
+	}
+
+	@Test
+	public void isSecretAnswer_shouldNotBeLockedOutByALoginLockout() {
+		executeDataSet(XML_FILENAME_WITH_DATA_FOR_CHANGE_PASSWORD_ACTION);
+		User user = userService.getUser(6001);
+		Context.addProxyPrivilege(PrivilegeConstants.MANAGE_USER_SECURITY_STATE);
+		try {
+			userService.saveSecurityState(user, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP,
+			    String.valueOf(System.currentTimeMillis()));
+		} finally {
+			Context.removeProxyPrivilege(PrivilegeConstants.MANAGE_USER_SECURITY_STATE);
+		}
+
+		assertTrue(userService.isSecretAnswer(user, "answer"));
+	}
+
+	@Test
+	public void isSecretAnswer_shouldNotCountAnEmptyAnswer() {
+		executeDataSet(XML_FILENAME_WITH_DATA_FOR_CHANGE_PASSWORD_ACTION);
+		User user = userService.getUser(6001);
+
+		for (int i = 0; i < 6; i++) {
+			assertFalse(userService.isSecretAnswer(user, ""));
+		}
+
+		assertTrue(userService.isSecretAnswer(user, "answer"));
+	}
+
+	@Test
+	public void changeQuestionAnswer_shouldLiftTheSecretAnswerLimit() {
+		executeDataSet(XML_FILENAME_WITH_DATA_FOR_CHANGE_PASSWORD_ACTION);
+		User user = userService.getUser(6001);
+		giveWrongSecretAnswers(user, 5);
+
+		userService.changeQuestionAnswer(user, "new question", "new answer");
+
+		assertTrue(userService.isSecretAnswer(user, "new answer"));
+	}
+
+	@Test
+	public void unlockUser_shouldLiftTheSecretAnswerLimit() {
+		executeDataSet(XML_FILENAME_WITH_DATA_FOR_CHANGE_PASSWORD_ACTION);
+		User user = userService.getUser(6001);
+		giveWrongSecretAnswers(user, 5);
+
+		userService.unlockUser(user);
+
+		assertTrue(userService.isSecretAnswer(user, "answer"));
+	}
+
+	@Test
+	public void isSecretAnswer_shouldNotLiftTheLimitWhenThePasswordIsChanged() {
+		executeDataSet(XML_FILENAME_WITH_DATA_FOR_CHANGE_PASSWORD_ACTION);
+		User user = userService.getUser(6001);
+		giveWrongSecretAnswers(user, 5);
+
+		userService.changePassword(user, null, "NewPassw0rd");
+
+		assertFalse(userService.isSecretAnswer(user, "answer"));
+	}
+
+	@Test
+	public void isSecretAnswer_shouldTakeTheLimitFromTheGlobalProperty() {
+		executeDataSet(XML_FILENAME_WITH_DATA_FOR_CHANGE_PASSWORD_ACTION);
+		User user = userService.getUser(6001);
+		Context.getAdministrationService().setGlobalProperty(OpenmrsConstants.GP_ALLOWED_SECRET_ANSWER_ATTEMPTS, "2");
+
+		giveWrongSecretAnswers(user, 2);
+
+		assertFalse(userService.isSecretAnswer(user, "answer"));
+	}
+
+	@Test
+	public void isSecretAnswer_shouldAllowFiveAnswersWhenTheGlobalPropertyIsNotANumber() {
+		executeDataSet(XML_FILENAME_WITH_DATA_FOR_CHANGE_PASSWORD_ACTION);
+		User user = userService.getUser(6001);
+		Context.getAdministrationService().setGlobalProperty(OpenmrsConstants.GP_ALLOWED_SECRET_ANSWER_ATTEMPTS, "lots");
+
+		giveWrongSecretAnswers(user, 4);
+		assertTrue(userService.isSecretAnswer(user, "answer"));
+
+		giveWrongSecretAnswers(user, 5);
+		assertFalse(userService.isSecretAnswer(user, "answer"));
+	}
+
+	private void giveWrongSecretAnswers(User user, int count) {
+		for (int i = 0; i < count; i++) {
+			assertFalse(userService.isSecretAnswer(user, "wrong answer " + i));
+		}
+	}
+
+	private String secretAnswerAttempts(User user) {
+		return securityState(user, OpenmrsConstants.USER_SECURITY_STATE_SECRET_ANSWER_ATTEMPTS);
+	}
+
+	private String securityState(User user, String property) {
+		Context.addProxyPrivilege(PrivilegeConstants.MANAGE_USER_SECURITY_STATE);
+		try {
+			return userService.getSecurityState(user, property);
+		} finally {
+			Context.removeProxyPrivilege(PrivilegeConstants.MANAGE_USER_SECURITY_STATE);
+		}
+	}
+
+	private void setSecretAnswerLockoutTimestamp(User user, long timestamp) {
+		Context.addProxyPrivilege(PrivilegeConstants.MANAGE_USER_SECURITY_STATE);
+		try {
+			userService.saveSecurityState(user, OpenmrsConstants.USER_SECURITY_STATE_SECRET_ANSWER_LOCKOUT_TIMESTAMP,
+			    String.valueOf(timestamp));
+		} finally {
+			Context.removeProxyPrivilege(PrivilegeConstants.MANAGE_USER_SECURITY_STATE);
+		}
+	}
+
+	@Test
 	public void hasPrivilege_shouldNotBeGrantedByRenamingTheImplicitAuthenticatedRole() throws Exception {
 		executeDataSet(XML_FILENAME);
 		executeDataSet(ROLE_ASSIGNMENT_XML);
