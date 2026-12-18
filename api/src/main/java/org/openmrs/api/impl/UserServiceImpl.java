@@ -510,7 +510,7 @@ public class UserServiceImpl extends BaseOpenmrsService implements UserService {
 	 * @see org.openmrs.api.UserService#isSecretAnswer(org.openmrs.User, java.lang.String)
 	 */
 	@Override
-	@Transactional(readOnly = true)
+	@Transactional
 	public boolean isSecretAnswer(User u, String answer) {
 		return dao.isSecretAnswer(u, answer);
 	}
@@ -966,11 +966,12 @@ public class UserServiceImpl extends BaseOpenmrsService implements UserService {
 	
 	@Override
 	@Logging(ignoredArgumentIndexes = { 1, 2 })
+	@Transactional(noRollbackFor = InvalidSecretAnswerException.class)
 	public void changePasswordUsingSecretAnswer(String secretAnswer, String pw) throws APIException {
 		User user = Context.getAuthenticatedUser();
 		
 		if (!isSecretAnswer(user, secretAnswer)) {
-			throw new APIException("secret.answer.not.correct", (Object[]) null);
+			throw new InvalidSecretAnswerException("secret.answer.not.correct");
 		}
 		
 		updatePassword(user, pw);
@@ -980,6 +981,8 @@ public class UserServiceImpl extends BaseOpenmrsService implements UserService {
 	 * @see UserService#changePasswordUsingSecretAnswer(User, String, String)
 	 */
 	@Override
+	// a wrong answer must still be counted towards the limit isSecretAnswer enforces
+	@Transactional(noRollbackFor = InvalidSecretAnswerException.class)
 	public void changePasswordUsingSecretAnswer(User user, String secretAnswer, String newPassword) throws APIException {
 		// the caller is anonymous, so only the id of the given object is trusted
 		User stored = user == null || user.getUserId() == null ? null : dao.getUser(user.getUserId());
