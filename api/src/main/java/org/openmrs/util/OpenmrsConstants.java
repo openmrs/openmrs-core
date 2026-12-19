@@ -613,7 +613,7 @@ public final class OpenmrsConstants {
 	 * Global property naming how many wrong answers to a user's secret question in a row lock the
 	 * question out for {@link #GP_UNLOCK_ACCOUNT_WAITING_TIME}
 	 *
-	 * @since 2.6.18, 2.7.10, 2.8.11
+	 * @since 2.8.11
 	 */
 	public static final String GP_ALLOWED_SECRET_ANSWER_ATTEMPTS = "security.allowedSecretAnswerAttempts";
 
