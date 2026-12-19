@@ -1,0 +1,98 @@
+openapi: 3.0.3
+info:
+  title: OpenMRS Pharmacy Pickup API
+  description: REST API contract for managing prescriptions and medication dispensing in OpenMRS
+  version: 1.0.0
+servers:
+  - url: http://localhost:8080/openmrs/ws/rest/v1
+    description: Local OpenMRS Development Server
+
+paths:
+  /prescriptions:
+    get:
+      summary: List all prescriptions
+      description: Retrieve a list of all patient prescriptions
+      operationId: getAllPrescriptions
+      responses:
+        '200':
+          description: A list of prescriptions retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Prescription'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /prescriptions/{id}/dispense:
+    post:
+      summary: Dispense a prescription
+      description: Mark a specific prescription as dispensed during pharmacy pickup
+      operationId: dispensePrescription
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Unique identifier of the prescription to dispense
+          schema:
+            type: integer
+            format: int32
+      responses:
+        '200':
+          description: Prescription dispensed successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Prescription'
+        '404':
+          description: Prescription not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+components:
+  schemas:
+    Prescription:
+      type: object
+      required:
+        - patientId
+        - drugId
+        - quantity
+        - status
+      properties:
+        prescriptionId:
+          type: integer
+          format: int32
+          example: 101
+        patientId:
+          type: integer
+          format: int32
+          example: 50
+        drugId:
+          type: integer
+          format: int32
+          example: 12
+        quantity:
+          type: integer
+          format: int32
+          example: 30
+        status:
+          type: string
+          enum: [PENDING, DISPENSED, CANCELLED]
+          example: PENDING
+
+    Error:
+      type: object
+      properties:
+        code:
+          type: integer
+          example: 404
+        message:
+          type: string
+          example: Prescription not found
