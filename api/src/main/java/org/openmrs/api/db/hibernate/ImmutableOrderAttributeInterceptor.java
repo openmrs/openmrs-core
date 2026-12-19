@@ -43,6 +43,11 @@ public class ImmutableOrderAttributeInterceptor extends ImmutableEntityIntercept
 	}
 
 	/**
+	 * Voided attributes stay immutable for everything except the compact void fields: voiding an
+	 * attribute is done through {@link #MUTABLE_PROPERTY_NAMES}, and a replacement value is added as
+	 * a new attribute row. Unlike {@link ImmutableOrderInterceptor} and {@link ImmutableObsInterceptor},
+	 * the old row is never edited after it is voided.
+	 *
 	 * @see ImmutableEntityInterceptor#ignoreVoidedOrRetiredObjects()
 	 */
 	@Override
