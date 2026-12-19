@@ -37,12 +37,14 @@ import org.openmrs.ConceptSet;
 import org.openmrs.ConceptSource;
 import org.openmrs.Drug;
 import org.openmrs.DrugReferenceMap;
+import org.openmrs.Encounter;
 import org.openmrs.Obs;
 import org.openmrs.Person;
 import org.openmrs.api.APIException;
 import org.openmrs.api.ConceptNameType;
 import org.openmrs.api.ConceptService;
 import org.openmrs.api.context.Context;
+import org.openmrs.api.db.DAOException;
 import org.openmrs.test.jupiter.BaseContextSensitiveTest;
 
 import static org.hamcrest.MatcherAssert.assertThat;
@@ -915,6 +917,86 @@ public class ConceptServiceImplTest extends BaseContextSensitiveTest {
 	@Test
 	public void saveConceptProposal_shouldFailGivenNull() {
 		assertThrows(IllegalArgumentException.class, () -> conceptService.saveConceptProposal(null));
+	}
+
+	/**
+	 * @see ConceptServiceImpl#saveConceptProposal(ConceptProposal)
+	 */
+	@Test
+	public void saveConceptProposal_shouldFailFastGivenTransientNonCascadedEncounter() {
+		ConceptProposal conceptProposal = new ConceptProposal();
+		conceptProposal.setOriginalText("OriginalText");
+		conceptProposal.setEncounter(new Encounter());
+
+		DAOException ex = assertThrows(DAOException.class, () -> conceptService.saveConceptProposal(conceptProposal));
+		assertTrue(ex.getMessage().contains("encounter"));
+		assertTrue(ex.getMessage().contains("Encounter"));
+	}
+
+	/**
+	 * @see ConceptServiceImpl#saveConceptProposal(ConceptProposal)
+	 */
+	@Test
+	public void saveConceptProposal_shouldFailFastGivenTransientNonCascadedConcept() {
+		ConceptProposal conceptProposal = new ConceptProposal();
+		conceptProposal.setOriginalText("OriginalText");
+		conceptProposal.setMappedConcept(new Concept());
+
+		DAOException ex = assertThrows(DAOException.class, () -> conceptService.saveConceptProposal(conceptProposal));
+		assertTrue(ex.getMessage().contains("mappedConcept"));
+		assertTrue(ex.getMessage().contains("Concept"));
+	}
+
+	/**
+	 * @see ConceptServiceImpl#saveConceptProposal(ConceptProposal)
+	 */
+	@Test
+	public void saveConceptProposal_shouldFailFastWhenUpdatingWithTransientNonCascadedAssociation() {
+		ConceptProposal conceptProposal = new ConceptProposal();
+		conceptProposal.setOriginalText("OriginalText");
+		ConceptProposal saved = conceptService.saveConceptProposal(conceptProposal);
+		saved.setObsConcept(new Concept());
+
+		DAOException ex = assertThrows(DAOException.class, () -> conceptService.saveConceptProposal(saved));
+		assertTrue(ex.getMessage().contains("obsConcept"));
+		assertTrue(ex.getMessage().contains("Concept"));
+	}
+
+	/**
+	 * @see ConceptServiceImpl#saveConceptProposal(ConceptProposal)
+	 */
+	@Test
+	public void saveConceptProposal_shouldFailFastWhenMergingDetachedWithTransientNonCascadedAssociation() {
+		ConceptProposal conceptProposal = new ConceptProposal();
+		conceptProposal.setOriginalText("OriginalText");
+		ConceptProposal saved = conceptService.saveConceptProposal(conceptProposal);
+		Context.flushSession();
+		Context.evictFromSession(saved);
+		saved.setMappedConcept(new Concept());
+
+		DAOException ex = assertThrows(DAOException.class, () -> conceptService.saveConceptProposal(saved));
+		assertTrue(ex.getMessage().contains("mappedConcept"));
+		assertTrue(ex.getMessage().contains("Concept"));
+	}
+
+	/**
+	 * @see ConceptServiceImpl#saveConceptProposal(ConceptProposal)
+	 */
+	@Test
+	public void saveConceptProposal_shouldAllowTransientCascadedObs() {
+		Obs obs = new Obs();
+		obs.setPerson(Context.getPersonService().getPerson(2));
+		obs.setConcept(conceptService.getConcept(5089));
+		obs.setObsDatetime(new Date());
+		obs.setValueNumeric(70.0);
+
+		ConceptProposal conceptProposal = new ConceptProposal();
+		conceptProposal.setOriginalText("OriginalTextWithObs");
+		conceptProposal.setObs(obs);
+
+		ConceptProposal saved = conceptService.saveConceptProposal(conceptProposal);
+		assertNotNull(saved.getConceptProposalId());
+		assertNotNull(saved.getObs().getObsId());
 	}
 
 	/**
