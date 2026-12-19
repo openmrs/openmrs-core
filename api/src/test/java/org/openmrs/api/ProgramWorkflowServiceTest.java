@@ -9,6 +9,7 @@
  */
 package org.openmrs.api;
 
+import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -37,10 +38,14 @@ import org.openmrs.User;
 import org.openmrs.api.context.Context;
 import org.openmrs.api.db.ProgramWorkflowDAO;
 import org.openmrs.api.impl.ProgramWorkflowServiceImpl;
+import org.openmrs.security.AuthorizationRules;
+import org.openmrs.security.DomainObjectAuthorizationRule;
+import org.openmrs.security.OpenmrsPermissionEvaluator;
 import org.openmrs.test.TestUtil;
 import org.openmrs.test.jupiter.BaseContextSensitiveTest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.Authentication;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.empty;
@@ -70,6 +75,9 @@ public class ProgramWorkflowServiceTest extends BaseContextSensitiveTest {
 
 	@Autowired
 	protected ProgramWorkflowDAO dao = null;
+
+	@Autowired
+	private OpenmrsPermissionEvaluator permissionEvaluator;
 
 	private ProgramWorkflowServiceImpl pwsi = null;
 
@@ -448,6 +456,21 @@ public class ProgramWorkflowServiceTest extends BaseContextSensitiveTest {
 	 * @see ProgramWorkflowService#getConceptStateConversionByUuid(String)
 	 */
 	@Test
+	public void getConceptStateConversionByUuid_shouldFailIfUserHasNoGetProgramsPrivilege() {
+		// a valid uuid so the missing privilege is the only possible reason for failure
+		String uuid = "6c72b064-506d-11de-80cb-001e378eb67e";
+
+		// log out so the context no longer holds the Get Programs privilege
+		Context.logout();
+
+		assertThrows(AccessDeniedException.class,
+		    () -> Context.getProgramWorkflowService().getConceptStateConversionByUuid(uuid));
+	}
+
+	/**
+	 * @see ProgramWorkflowService#getConceptStateConversionByUuid(String)
+	 */
+	@Test
 	public void getConceptStateConversionByUuid_shouldReturnNullIfNoObjectFoundWithGivenUuid() {
 		assertNull(Context.getProgramWorkflowService().getConceptStateConversionByUuid("some invalid uuid"));
 	}
@@ -530,6 +553,20 @@ public class ProgramWorkflowServiceTest extends BaseContextSensitiveTest {
 	 * @see ProgramWorkflowService#getProgramByUuid(String)
 	 */
 	@Test
+	public void getProgramByUuid_shouldFailIfUserHasNoGetProgramsPrivilege() {
+		// a valid uuid so the missing privilege is the only possible reason for failure
+		String uuid = "eae98b4c-e195-403b-b34a-82d94103b2c0";
+
+		// log out so the context no longer holds the Get Programs privilege
+		Context.logout();
+
+		assertThrows(AccessDeniedException.class, () -> Context.getProgramWorkflowService().getProgramByUuid(uuid));
+	}
+
+	/**
+	 * @see ProgramWorkflowService#getProgramByUuid(String)
+	 */
+	@Test
 	public void getProgramByUuid_shouldReturnNullIfNoObjectFoundWithGivenUuid() {
 		assertNull(Context.getProgramWorkflowService().getProgramByUuid("some invalid uuid"));
 	}
@@ -543,6 +580,20 @@ public class ProgramWorkflowServiceTest extends BaseContextSensitiveTest {
 
 		assertNotNull(state, "ProgramWorkflowState not found");
 		assertThat(state.getId(), is(EXISTING_WORKFLOW_STATE_ID));
+	}
+
+	/**
+	 * @see ProgramWorkflowService#getState(Integer)
+	 */
+	@Test
+	public void getState_shouldFailIfUserHasNoGetProgramsPrivilege() {
+		// a valid id so the missing privilege is the only possible reason for failure
+		Integer stateId = 1;
+
+		// log out so the context no longer holds the Get Programs privilege
+		Context.logout();
+
+		assertThrows(AccessDeniedException.class, () -> Context.getProgramWorkflowService().getState(stateId));
 	}
 
 	@Test
@@ -565,6 +616,20 @@ public class ProgramWorkflowServiceTest extends BaseContextSensitiveTest {
 	 * @see ProgramWorkflowService#getStateByUuid(String)
 	 */
 	@Test
+	public void getStateByUuid_shouldFailIfUserHasNoGetProgramsPrivilege() {
+		// a valid uuid so the missing privilege is the only possible reason for failure
+		String uuid = "92584cdc-6a20-4c84-a659-e035e45d36b0";
+
+		// log out so the context no longer holds the Get Programs privilege
+		Context.logout();
+
+		assertThrows(AccessDeniedException.class, () -> Context.getProgramWorkflowService().getStateByUuid(uuid));
+	}
+
+	/**
+	 * @see ProgramWorkflowService#getStateByUuid(String)
+	 */
+	@Test
 	public void getStateByUuid_shouldReturnNullIfNoObjectFoundWithGivenUuid() {
 		assertNull(Context.getProgramWorkflowService().getStateByUuid("some invalid uuid"));
 	}
@@ -578,6 +643,20 @@ public class ProgramWorkflowServiceTest extends BaseContextSensitiveTest {
 
 		assertNotNull(workflow, "ProgramWorkflow not found");
 		assertThat(workflow.getId(), is(EXISTING_WORKFLOW_ID));
+	}
+
+	/**
+	 * @see ProgramWorkflowService#getWorkflow(Integer)
+	 */
+	@Test
+	public void getWorkflow_shouldFailIfUserHasNoGetProgramsPrivilege() {
+		// a valid id so the missing privilege is the only possible reason for failure
+		Integer workflowId = 1;
+
+		// log out so the context no longer holds the Get Programs privilege
+		Context.logout();
+
+		assertThrows(AccessDeniedException.class, () -> Context.getProgramWorkflowService().getWorkflow(workflowId));
 	}
 
 	@Test
@@ -594,6 +673,20 @@ public class ProgramWorkflowServiceTest extends BaseContextSensitiveTest {
 		String uuid = "84f0effa-dd73-46cb-b931-7cd6be6c5f81";
 		ProgramWorkflow programWorkflow = Context.getProgramWorkflowService().getWorkflowByUuid(uuid);
 		assertEquals(1, (int) programWorkflow.getProgramWorkflowId());
+	}
+
+	/**
+	 * @see ProgramWorkflowService#getWorkflowByUuid(String)
+	 */
+	@Test
+	public void getWorkflowByUuid_shouldFailIfUserHasNoGetProgramsPrivilege() {
+		// a valid uuid so the missing privilege is the only possible reason for failure
+		String uuid = "84f0effa-dd73-46cb-b931-7cd6be6c5f81";
+
+		// log out so the context no longer holds the Get Programs privilege
+		Context.logout();
+
+		assertThrows(AccessDeniedException.class, () -> Context.getProgramWorkflowService().getWorkflowByUuid(uuid));
 	}
 
 	/**
@@ -1155,6 +1248,63 @@ public class ProgramWorkflowServiceTest extends BaseContextSensitiveTest {
 		Concept concept = dao.getAllConceptStateConversions().get(0).getConcept();
 		ConceptStateConversion conceptStateConversion = dao.getConceptStateConversion(programWorkflow, concept);
 		assertEquals(conceptStateConversion, dao.getAllConceptStateConversions().get(0));
+	}
+
+	/**
+	 * @see ProgramWorkflowService#getConceptStateConversion(ProgramWorkflow, Concept)
+	 */
+	@Test
+	public void getConceptStateConversionByWorkflowAndTrigger_shouldFailIfUserHasNoGetProgramsPrivilege() {
+		// a valid workflow and trigger so the missing privilege is the only possible reason for failure
+		ProgramWorkflow programWorkflow = pws.getProgram(1).getWorkflow(2);
+		Concept trigger = dao.getAllConceptStateConversions().get(0).getConcept();
+
+		// log out so the context no longer holds the Get Programs privilege
+		Context.logout();
+
+		assertThrows(AccessDeniedException.class,
+		    () -> Context.getProgramWorkflowService().getConceptStateConversion(programWorkflow, trigger));
+	}
+
+	/**
+	 * @see ProgramWorkflowService#getConceptStateConversion(ProgramWorkflow, Concept)
+	 */
+	@Test
+	public void getConceptStateConversionByWorkflowAndTrigger_shouldFailIfARegisteredRuleDeniesTheConversion() {
+		ProgramWorkflow programWorkflow = pws.getProgram(1).getWorkflow(2);
+		Concept trigger = dao.getAllConceptStateConversions().get(0).getConcept();
+		assertNotNull(pws.getConceptStateConversion(programWorkflow, trigger),
+		    "the premise: the conversion is found undenied");
+
+		DomainObjectAuthorizationRule denyConversions = new DenyingConceptStateConversionRule();
+		AuthorizationRules.register(permissionEvaluator, denyConversions);
+		try {
+			assertThrows(AccessDeniedException.class, () -> pws.getConceptStateConversion(programWorkflow, trigger));
+		} finally {
+			AuthorizationRules.unregister(permissionEvaluator, denyConversions);
+		}
+	}
+
+	/**
+	 * Denies every concept state conversion, authorizing every other target.
+	 */
+	private static class DenyingConceptStateConversionRule implements DomainObjectAuthorizationRule {
+
+		@Override
+		public Class<?> getTargetType() {
+			return ConceptStateConversion.class;
+		}
+
+		@Override
+		public boolean isAuthorized(Authentication authentication, Object targetDomainObject, Object permission) {
+			return !(targetDomainObject instanceof ConceptStateConversion);
+		}
+
+		@Override
+		public boolean isAuthorized(Authentication authentication, Serializable targetId, Class<?> targetType,
+		        Object permission) {
+			return false;
+		}
 	}
 
 	@Test
