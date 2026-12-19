@@ -12,6 +12,7 @@ package org.openmrs.hl7;
 import java.io.File;
 import java.io.IOException;
 import java.util.Calendar;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Properties;
@@ -23,6 +24,7 @@ import org.openmrs.GlobalProperty;
 import org.openmrs.Obs;
 import org.openmrs.Patient;
 import org.openmrs.Person;
+import org.openmrs.User;
 import org.openmrs.api.context.Context;
 import org.openmrs.hl7.handler.ORUR01Handler;
 import org.openmrs.hl7.impl.HL7ServiceImpl;
@@ -793,5 +795,70 @@ public class HL7ServiceTest extends BaseContextSensitiveTest {
 		XCN xcn = orc.getEnteredBy(0);
 		Integer userId = hl7service.resolveUserId(xcn);
 		assertThat(userId, is(502));
+	}
+
+	/**
+	 * @see HL7Service#saveHL7Source(HL7Source)
+	 * @see HL7Service#getHL7Source(Integer)
+	 * @see HL7Service#getHL7SourceByName(String)
+	 */
+	@Test
+	public void saveHL7Source_shouldPersistAndRetrieveHL7SourceWithMetadataColumns() {
+		HL7Service hl7Service = Context.getHL7Service();
+		User distinctUser = Context.getUserService().getUser(501);
+		assertNotNull(distinctUser);
+		Date initialChangedDate = new Date(1700000000000L);
+		Date retiredDate = new Date(1700003600000L);
+		String longDescription = "Lab MLLP gateway ".repeat(25).trim();
+
+		HL7Source source = new HL7Source();
+		source.setName("REGIONAL_LAB_GATEWAY");
+		source.setDescription(longDescription);
+		source.setChangedBy(distinctUser);
+		source.setDateChanged(initialChangedDate);
+
+		HL7Source saved = hl7Service.saveHL7Source(source);
+		Context.flushSession();
+		Context.clearSession();
+
+		assertNotNull(saved.getHL7SourceId());
+		assertNotNull(saved.getUuid());
+
+		HL7Source fetchedById = hl7Service.getHL7Source(saved.getHL7SourceId());
+		assertNotNull(fetchedById);
+		assertEquals("REGIONAL_LAB_GATEWAY", fetchedById.getName());
+		assertEquals(longDescription, fetchedById.getDescription());
+		assertNotNull(fetchedById.getCreator());
+		assertNotNull(fetchedById.getDateCreated());
+		assertEquals(distinctUser.getUserId(), fetchedById.getChangedBy().getUserId());
+		assertEquals(initialChangedDate.getTime(), fetchedById.getDateChanged().getTime());
+		assertEquals(Boolean.FALSE, fetchedById.getRetired());
+		assertNull(fetchedById.getRetiredBy());
+		assertNull(fetchedById.getDateRetired());
+		assertNull(fetchedById.getRetireReason());
+
+		fetchedById.setRetired(Boolean.TRUE);
+		fetchedById.setRetiredBy(distinctUser);
+		fetchedById.setDateRetired(retiredDate);
+		fetchedById.setRetireReason("Decommissioned MLLP endpoint");
+		hl7Service.saveHL7Source(fetchedById);
+		Context.flushSession();
+		Context.clearSession();
+
+		HL7Source fetchedRetired = hl7Service.getHL7Source(saved.getHL7SourceId());
+		assertNotNull(fetchedRetired);
+		assertEquals(Boolean.TRUE, fetchedRetired.getRetired());
+		assertNotNull(fetchedRetired.getRetiredBy());
+		assertEquals(distinctUser.getUserId(), fetchedRetired.getRetiredBy().getUserId());
+		assertNotNull(fetchedRetired.getDateRetired());
+		assertEquals(retiredDate.getTime(), fetchedRetired.getDateRetired().getTime());
+		assertEquals("Decommissioned MLLP endpoint", fetchedRetired.getRetireReason());
+		assertNotNull(fetchedRetired.getChangedBy());
+		assertEquals(Context.getAuthenticatedUser().getUserId(), fetchedRetired.getChangedBy().getUserId());
+		assertNotNull(fetchedRetired.getDateChanged());
+
+		HL7Source fetchedByName = hl7Service.getHL7SourceByName("REGIONAL_LAB_GATEWAY");
+		assertNotNull(fetchedByName);
+		assertEquals(saved.getHL7SourceId(), fetchedByName.getHL7SourceId());
 	}
 }

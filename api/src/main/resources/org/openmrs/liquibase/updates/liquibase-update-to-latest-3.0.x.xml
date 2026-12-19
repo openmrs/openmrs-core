@@ -289,4 +289,44 @@
 		</modifySql>
 	</changeSet>
 
+	<changeSet id="TRUNK-6396-2026-12-18" author="Yashveer Shukla">
+		<preConditions onFail="MARK_RAN">
+			<not>
+				<columnExists tableName="hl7_source" columnName="date_changed"/>
+			</not>
+			<not>
+				<columnExists tableName="hl7_source" columnName="changed_by"/>
+			</not>
+			<not>
+				<columnExists tableName="hl7_source" columnName="retired"/>
+			</not>
+			<not>
+				<columnExists tableName="hl7_source" columnName="date_retired"/>
+			</not>
+			<not>
+				<columnExists tableName="hl7_source" columnName="retired_by"/>
+			</not>
+			<not>
+				<columnExists tableName="hl7_source" columnName="retire_reason"/>
+			</not>
+		</preConditions>
+		<comment>Add metadata audit and retirement columns to hl7_source for TRUNK-6396</comment>
+		<addColumn tableName="hl7_source">
+			<column name="date_changed" type="DATETIME"/>
+			<column name="changed_by" type="INT"/>
+			<column name="retired" type="BOOLEAN" defaultValueBoolean="false">
+				<constraints nullable="false"/>
+			</column>
+			<column name="date_retired" type="DATETIME"/>
+			<column name="retired_by" type="INT"/>
+			<column name="retire_reason" type="VARCHAR(255)"/>
+		</addColumn>
+		<addForeignKeyConstraint baseTableName="hl7_source" baseColumnNames="changed_by"
+								 constraintName="hl7_source_changed_by_fk"
+								 referencedTableName="users" referencedColumnNames="user_id"/>
+		<addForeignKeyConstraint baseTableName="hl7_source" baseColumnNames="retired_by"
+								 constraintName="hl7_source_retired_by_fk"
+								 referencedTableName="users" referencedColumnNames="user_id"/>
+	</changeSet>
+
 </databaseChangeLog>
