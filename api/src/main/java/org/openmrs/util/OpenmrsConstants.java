@@ -586,7 +586,7 @@ public final class OpenmrsConstants {
 	 * Global property naming how many wrong answers to a user's secret question in a row lock the
 	 * question out for {@link #GP_UNLOCK_ACCOUNT_WAITING_TIME}
 	 *
-	 * @since 2.6.18, 2.7.10, 2.8.11
+	 * @since 2.8.11
 	 */
 	public static final String GP_ALLOWED_SECRET_ANSWER_ATTEMPTS = "security.allowedSecretAnswerAttempts";
 	
@@ -1224,7 +1224,7 @@ public final class OpenmrsConstants {
 	 * question and answer
 	 *
 	 * @see #GP_ALLOWED_SECRET_ANSWER_ATTEMPTS
-	 * @since 2.6.18, 2.7.10, 2.8.11
+	 * @since 2.8.11
 	 */
 	public static final String USER_PROPERTY_SECRET_ANSWER_ATTEMPTS = "secretAnswerAttempts";
 
@@ -1233,7 +1233,7 @@ public final class OpenmrsConstants {
 	 * too many wrong answers, in milliseconds since the epoch
 	 *
 	 * @see #GP_ALLOWED_SECRET_ANSWER_ATTEMPTS
-	 * @since 2.6.18, 2.7.10, 2.8.11
+	 * @since 2.8.11
 	 */
 	public static final String USER_PROPERTY_SECRET_ANSWER_LOCKOUT_TIMESTAMP = "secretAnswerLockoutTimestamp";
 	
