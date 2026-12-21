@@ -20,6 +20,8 @@ import java.net.MalformedURLException;
 import java.net.URL;
 import java.net.URLConnection;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -573,6 +575,30 @@ public class ModuleUtil {
 	 * <strong>Should</strong> throw exception for Zip slip attack
 	 */
 	public static void expandJar(File fileToExpand, File tmpModuleDir, String name, boolean keepFullPath) throws IOException {
+		expandJar(fileToExpand, tmpModuleDir, name, keepFullPath, false);
+	}
+	
+	/**
+	 * Like {@link #expandJar(File, File, String, boolean)}, but for callers that treat the existence of an expanded
+	 * file as meaning that it has been expanded completely (see
+	 * {@link org.openmrs.util.OpenmrsClassLoader#expandURL(java.net.URL, File)}), and that may run concurrently.
+	 * <p>
+	 * A file that already exists is left alone. Any other file is written to a temporary file next to its
+	 * destination first, and only moved into place when complete, so the destination never exists while it is only
+	 * partly written.
+	 *
+	 * @param fileToExpand file pointing at a .jar
+	 * @param tmpModuleDir directory in which to place the files
+	 * @param name filename inside of the jar to look for and expand
+	 * @param keepFullPath see {@link #expandJar(File, File, String, boolean)}
+	 * @throws UnsupportedOperationException if an entry would be extracted outside of tmpModuleDir (Zip slip attack)
+	 * @since 2.8.11
+	 */
+	public static void expandJarIfAbsent(File fileToExpand, File tmpModuleDir, String name, boolean keepFullPath) throws IOException {
+		expandJar(fileToExpand, tmpModuleDir, name, keepFullPath, true);
+	}
+	
+	private static void expandJar(File fileToExpand, File tmpModuleDir, String name, boolean keepFullPath, boolean ifAbsent) throws IOException {
 		String docBase = tmpModuleDir.getAbsolutePath();
 		try (JarFile jarFile = new JarFile(fileToExpand)) {
 			Enumeration<JarEntry> jarEntries = jarFile.entries();
@@ -603,7 +629,11 @@ public class ModuleUtil {
 						continue;
 					}
 					try(InputStream input = jarFile.getInputStream(jarEntry)) {
-						expand(input, docBase, entryName);
+						if (ifAbsent) {
+							expandIfAbsent(input, docBase, entryName);
+						} else {
+							expand(input, docBase, entryName);
+						}
 					}
 					foundName = true;
 				}
@@ -641,6 +671,48 @@ public class ModuleUtil {
 		
 		try (FileOutputStream outStream = new FileOutputStream(file)) {
 			OpenmrsUtil.copyFile(input, outStream);
+		}
+	}
+	
+	/**
+	 * Expands the given stream to fileDir/name, unless that file exists already. The file is written to a
+	 * temporary file in the same directory first and moved into place when it is complete, so that it never exists
+	 * while it is partly written. The <code>input</code> InputStream is not closed in this method.
+	 */
+	private static void expandIfAbsent(InputStream input, String fileDir, String name) throws IOException {
+		log.debug("expanding if absent: {}", name);
+		
+		File file = new File(fileDir, name);
+		
+		if (!file.toPath().normalize().startsWith(fileDir)) {
+			throw new UnsupportedOperationException("Attempted to write file '" + name + "' rejected as it attempts to write outside the chosen directory. This may be the result of a zip-slip style attack.");
+		}
+		
+		if (file.exists()) {
+			return;
+		}
+		
+		File tempFile = Files.createTempFile(file.getParentFile().toPath(), ".expand-", ".tmp").toFile();
+		try {
+			try (FileOutputStream outStream = new FileOutputStream(tempFile)) {
+				OpenmrsUtil.copyFile(input, outStream);
+			}
+			// No REPLACE_EXISTING: if another thread got there first, its file is just as good.
+			Files.move(tempFile.toPath(), file.toPath());
+		}
+		catch (FileAlreadyExistsException e) {
+			log.debug("{} was expanded by another thread", file);
+		}
+		finally {
+			try {
+				Files.deleteIfExists(tempFile.toPath());
+			}
+			catch (IOException e) {
+				// best effort: the file has been expanded already, and on Windows a virus scanner can still have the
+				// temporary file open. It is harmless, as the lib cache is emptied when OpenMRS starts.
+				log.debug("Unable to delete temporary file {}", tempFile, e);
+				tempFile.deleteOnExit();
+			}
 		}
 	}
 	
