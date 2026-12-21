@@ -3615,7 +3615,7 @@ public class PatientServiceTest extends BaseContextSensitiveTest {
 
 		assertTrue(hasActiveOrderOfType(preferredPatient, "Drug order"),
 		    "Test pre-request: No Active Drug order in " + preferredPatient);
-		assertTrue(hasActiveOrderOfType(preferredPatient, "Drug order"),
+		assertTrue(hasActiveOrderOfType(notPreferredPatient, "Drug order"),
 		    "Test pre-request: No Active Drug order in " + notPreferredPatient);
 		APIException exception = assertThrows(APIException.class,
 		    () -> patientService.mergePatients(preferredPatient, notPreferredPatient));
