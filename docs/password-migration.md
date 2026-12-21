@@ -1,15 +1,15 @@
 # Password hash migration and validation
 
-OpenMRS writes new and changed passwords with Argon2id by default. Existing unprefixed SHA-1 and SHA-512 hashes continue to authenticate, and a successful login re-hashes the stored value with Argon2id. No password reset or bulk database migration is required.
+OpenMRS supports Argon2id password hashing. Set `security.passwordEncoder=argon2` in `openmrs-runtime.properties` to enable Argon2id for new and changed passwords. Existing unprefixed SHA-1 and SHA-512 hashes continue to authenticate, and a successful login re-hashes the stored value with Argon2id when this setting is enabled. No password reset or bulk database migration is required.
 
 ## Behavior
 
-- New users and password changes are stored as `{argon2}$argon2id$...`.
+- With `security.passwordEncoder=argon2`, new users and password changes are stored as `{argon2}$argon2id$...`.
 - Legacy SHA-1 and SHA-512 hashes are verified through the fallback encoder.
-- A successful login upgrades a legacy hash in the same transaction as that login.
+- With Argon2 enabled, a successful login upgrades a legacy hash in the same transaction as that login.
 - A failed upgrade is logged and does not fail the login itself.
 - The conditional update skips the write if the hash changed after it was read.
-- Setting `security.passwordEncoder=` in `openmrs-runtime.properties` keeps newly written hashes legacy, while still verifying Argon2 hashes. This is an operational override, not the default.
+- The default empty value for `security.passwordEncoder` keeps newly written hashes legacy, while still verifying Argon2 hashes.
 
 Argon2id work factors are configurable with `security.argon2.memory`, `security.argon2.iterations`, and `security.argon2.parallelism`. Defaults are `19456`, `2`, and `1` respectively.
 

@@ -40,13 +40,23 @@ abstract class PasswordMigrationTestSupport extends BaseContextSensitiveTest {
 	private PasswordEncoder originalEncoder;
 
 	protected void useArgon2Encoder() {
-		DefaultListableBeanFactory factory = (DefaultListableBeanFactory) ((ConfigurableApplicationContext) applicationContext)
-				.getBeanFactory();
 		PasswordEncoder argon2 = applicationContext.getBean("argon2PasswordEncoder", PasswordEncoder.class);
 		PasswordEncoder legacy = applicationContext.getBean("openmrsLegacyPasswordEncoder", PasswordEncoder.class);
-		originalEncoder = applicationContext.getBean("openmrsPasswordEncoder", PasswordEncoder.class);
-		passwordEncoder = new OpenmrsDelegatingPasswordEncoder("argon2", Collections.singletonMap("argon2", argon2),
-				legacy);
+		replacePasswordEncoder(new OpenmrsDelegatingPasswordEncoder("argon2", Collections.singletonMap("argon2", argon2),
+				legacy));
+	}
+
+	protected void useLegacyEncoder() {
+		replacePasswordEncoder(applicationContext.getBean("openmrsLegacyPasswordEncoder", PasswordEncoder.class));
+	}
+
+	private void replacePasswordEncoder(PasswordEncoder replacement) {
+		DefaultListableBeanFactory factory = (DefaultListableBeanFactory) ((ConfigurableApplicationContext) applicationContext)
+				.getBeanFactory();
+		if (originalEncoder == null) {
+			originalEncoder = applicationContext.getBean("openmrsPasswordEncoder", PasswordEncoder.class);
+		}
+		passwordEncoder = replacement;
 		factory.destroySingleton("openmrsPasswordEncoder");
 		factory.registerSingleton("openmrsPasswordEncoder", passwordEncoder);
 	}

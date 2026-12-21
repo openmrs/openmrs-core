@@ -256,6 +256,15 @@ public class HibernateUserDAO implements UserDAO {
 
 		return sessionFactory.getCurrentSession().get(User.class, userId);
 	}
+
+	@Override
+	public String getStoredUserProperty(Integer userId, String property) throws DAOException {
+		return (String) sessionFactory.getCurrentSession()
+				.createNativeQuery("select property_value from user_property where user_id = :userId and property = :property")
+				.setParameter("userId", userId)
+				.setParameter("property", property)
+				.uniqueResult();
+	}
 	
 	/**
 	 * @see org.openmrs.api.UserService#getAllUsers()

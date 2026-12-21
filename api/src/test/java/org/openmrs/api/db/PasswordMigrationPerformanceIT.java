@@ -10,6 +10,7 @@
 package org.openmrs.api.db;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
@@ -19,6 +20,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.openmrs.User;
 import org.openmrs.api.context.Context;
+import org.openmrs.util.Security;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -37,11 +39,18 @@ public class PasswordMigrationPerformanceIT extends PasswordMigrationTestSupport
 		int userCount = Math.max(1, Integer.getInteger("password.migration.users", 100));
 		long maxDurationMs = Long.getLong("password.migration.maxMs", 60000L);
 		List<User> users = new ArrayList<>();
+		useLegacyEncoder();
 		for (int i = 0; i < userCount; i++) {
 			users.add(createUser("perfuser" + i, PASSWORD));
+			assertFalse(storedPassword(users.get(i).getUserId()).startsWith("{argon2}"),
+					"performance fixture must start with a legacy hash");
 		}
 
 		useArgon2Encoder();
+		for (User user : users) {
+			assertTrue(Security.needsUpgrade(storedPassword(user.getUserId())),
+					"performance fixture must need a hash upgrade before timing");
+		}
 		Context.logout();
 
 		long started = System.nanoTime();
