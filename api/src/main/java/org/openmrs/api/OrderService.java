@@ -661,7 +661,7 @@ public interface OrderService extends OpenmrsService {
 	 * <strong>Should</strong> not pass for a discontinued order
 	 *
 	 * @param orderToDiscontinue
-	 * @param reasonCoded
+	 * @param reasonCoded stored as the discontinue order's {@link Order#getDiscontinueReason()}
 	 * @param discontinueDate
 	 * @param orderer
 	 * @param encounter
@@ -690,7 +690,8 @@ public interface OrderService extends OpenmrsService {
 	 * <strong>Should</strong> fail for a discontinued order
 	 *
 	 * @param orderToDiscontinue
-	 * @param reasonNonCoded
+	 * @param reasonNonCoded stored as the discontinue order's
+	 *            {@link Order#getDiscontinueReasonNonCoded()}
 	 * @param discontinueDate
 	 * @param orderer
 	 * @param encounter

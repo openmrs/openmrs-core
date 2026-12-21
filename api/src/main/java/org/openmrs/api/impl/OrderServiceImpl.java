@@ -834,7 +834,7 @@ public class OrderServiceImpl extends BaseOpenmrsService implements OrderService
 		}
 		stopOrder(orderToDiscontinue, discontinueDate, false);
 		Order newOrder = orderToDiscontinue.cloneForDiscontinuing();
-		newOrder.setOrderReason(reasonCoded);
+		newOrder.setDiscontinueReason(reasonCoded);
 		newOrder.setOrderer(orderer);
 		newOrder.setEncounter(encounter);
 		newOrder.setDateActivated(discontinueDate);
@@ -853,7 +853,7 @@ public class OrderServiceImpl extends BaseOpenmrsService implements OrderService
 		}
 		stopOrder(orderToDiscontinue, discontinueDate, false);
 		Order newOrder = orderToDiscontinue.cloneForDiscontinuing();
-		newOrder.setOrderReasonNonCoded(reasonNonCoded);
+		newOrder.setDiscontinueReasonNonCoded(reasonNonCoded);
 		newOrder.setOrderer(orderer);
 		newOrder.setEncounter(encounter);
 		newOrder.setDateActivated(discontinueDate);
