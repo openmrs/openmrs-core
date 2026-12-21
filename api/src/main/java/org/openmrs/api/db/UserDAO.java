@@ -35,6 +35,9 @@ public interface UserDAO {
 	 * @see org.openmrs.api.UserService#getUser(Integer)
 	 */
 	public User getUser(Integer userId) throws DAOException;
+
+	/** Reads a user property directly from storage, bypassing any modified session copy. */
+	public String getStoredUserProperty(Integer userId, String property) throws DAOException;
 	
 	/**
 	 * @see org.openmrs.api.UserService#getUserByUsername(java.lang.String)

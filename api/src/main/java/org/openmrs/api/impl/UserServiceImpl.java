@@ -276,6 +276,7 @@ public class UserServiceImpl extends BaseOpenmrsService implements UserService {
 		}
 		
 		Context.requirePrivilege(PrivilegeConstants.EDIT_USERS);
+		preserveBootstrapPasswordExpiry(user);
 		// checked against the roles as stored, since the save may be what removes superuser status
 		requireCanChangeSuperUser(user.getUserId());
 
@@ -661,6 +662,7 @@ public class UserServiceImpl extends BaseOpenmrsService implements UserService {
 	@CacheEvict(value = "userSearchLocales", allEntries = true)
 	public User setUserProperty(User user, String key, String value) {
 		if (user != null) {
+			requireBootstrapPasswordExpiryManagedInternally(key);
 			requireCanEditProperties(user);
 			saveStoredUserProperties(user.getUserId(), properties -> properties.put(key, value));
 			user.setUserProperty(key, value);
@@ -676,6 +678,7 @@ public class UserServiceImpl extends BaseOpenmrsService implements UserService {
 	@CacheEvict(value = "userSearchLocales", allEntries = true)
 	public User removeUserProperty(User user, String key) {
 		if (user != null) {
+			requireBootstrapPasswordExpiryManagedInternally(key);
 			requireCanEditProperties(user);
 			saveStoredUserProperties(user.getUserId(), properties -> properties.remove(key));
 			user.removeUserProperty(key);
@@ -692,6 +695,22 @@ public class UserServiceImpl extends BaseOpenmrsService implements UserService {
 			throw new APIException("you.are.not.authorized.change.properties", new Object[] { user.getUserId() });
 		}
 		requireCanChangeSuperUser(user.getUserId());
+	}
+
+	private void requireBootstrapPasswordExpiryManagedInternally(String key) {
+		if (OpenmrsConstants.USER_PROPERTY_BOOTSTRAP_PASSWORD_EXPIRED.equals(key)) {
+			throw new APIException("Bootstrap password expiry is managed internally");
+		}
+	}
+
+	private void preserveBootstrapPasswordExpiry(User user) {
+		if (user == null || user.getUserId() == null) {
+			return;
+		}
+		if ("true".equals(dao.getStoredUserProperty(user.getUserId(),
+				OpenmrsConstants.USER_PROPERTY_BOOTSTRAP_PASSWORD_EXPIRED))) {
+			user.setUserProperty(OpenmrsConstants.USER_PROPERTY_BOOTSTRAP_PASSWORD_EXPIRED, "true");
+		}
 	}
 
 	/**
@@ -908,6 +927,7 @@ public class UserServiceImpl extends BaseOpenmrsService implements UserService {
 	
 	@Override
 	public User saveUserProperty(String key, String value) {
+		requireBootstrapPasswordExpiryManagedInternally(key);
 		return saveStoredUserProperties(requireAuthenticatedUserId(), properties -> properties.put(key, value));
 	}
 	
@@ -915,9 +935,16 @@ public class UserServiceImpl extends BaseOpenmrsService implements UserService {
 	public User saveUserProperties(Map<String, String> properties) {
 		// copied first, since properties may be the very map being cleared
 		Map<String, String> replacement = new HashMap<>(properties);
+		if (replacement.containsKey(OpenmrsConstants.USER_PROPERTY_BOOTSTRAP_PASSWORD_EXPIRED)) {
+			throw new APIException("Bootstrap password expiry is managed internally");
+		}
 		return saveStoredUserProperties(requireAuthenticatedUserId(), stored -> {
+			String expired = stored.get(OpenmrsConstants.USER_PROPERTY_BOOTSTRAP_PASSWORD_EXPIRED);
 			stored.clear();
 			stored.putAll(replacement);
+			if ("true".equals(expired)) {
+				stored.put(OpenmrsConstants.USER_PROPERTY_BOOTSTRAP_PASSWORD_EXPIRED, "true");
+			}
 		});
 	}
 	
@@ -1151,5 +1178,47 @@ public class UserServiceImpl extends BaseOpenmrsService implements UserService {
 	 */
 	public String getLastLoginTime(User user) {
 		return dao.getLastLoginTime(user);
+	}
+
+	/**
+	 * @see org.openmrs.api.UserService#validateBootstrapPassword(User, String)
+	 */
+	@Override
+	public boolean validateBootstrapPassword(User user, String password) {
+		return Security.validateBootstrapPassword(user, password);
+	}
+
+	/**
+	 * @see org.openmrs.api.UserService#forcePasswordChange(User)
+	 */
+	@Override
+	@Authorized({ PrivilegeConstants.EDIT_USER_PASSWORDS })
+	public void forcePasswordChange(User user) {
+		if (user != null) {
+			requireCanChangeSuperUser(user.getUserId());
+			saveStoredUserProperties(user.getUserId(), properties -> {
+				properties.put(OpenmrsConstants.USER_PROPERTY_CHANGE_PASSWORD, "true");
+				properties.put(OpenmrsConstants.USER_PROPERTY_BOOTSTRAP_PASSWORD_EXPIRED, "true");
+			});
+			Context.flushSession();
+			Security.forcePasswordChange(user);
+		}
+	}
+
+	/**
+	 * @see org.openmrs.api.UserService#isBootstrapPasswordExpired(User)
+	 */
+	@Override
+	public boolean isBootstrapPasswordExpired(User user) {
+		return Security.isBootstrapPasswordExpired(user);
+	}
+
+	/**
+	 * @see org.openmrs.api.UserService#generateBootstrapPassword(org.openmrs.User)
+	 */
+	@Override
+	@Authorized(PrivilegeConstants.EDIT_USER_PASSWORDS)
+	public String generateBootstrapPassword(User user) throws APIException {
+		return Security.generateBootstrapPassword(user);
 	}
 }

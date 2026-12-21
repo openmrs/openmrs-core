@@ -1203,6 +1203,35 @@ public class UserServiceTest extends BaseContextSensitiveTest {
 		user = userService.getUser(5505);
 		assertEquals("some new value", user.getUserProperty("some key"));
 	}
+
+	@Test
+	public void setUserProperty_shouldNotAllowChangingBootstrapPasswordExpiry() {
+		executeDataSet(XML_FILENAME);
+		User user = userService.getUser(5505);
+		assertThrows(APIException.class, () -> userService.setUserProperty(user,
+				OpenmrsConstants.USER_PROPERTY_BOOTSTRAP_PASSWORD_EXPIRED, "false"));
+	}
+
+	@Test
+	public void removeUserProperty_shouldNotAllowClearingBootstrapPasswordExpiry() {
+		executeDataSet(XML_FILENAME);
+		User user = userService.getUser(5505);
+		assertThrows(APIException.class, () -> userService.removeUserProperty(user,
+				OpenmrsConstants.USER_PROPERTY_BOOTSTRAP_PASSWORD_EXPIRED));
+	}
+
+	@Test
+	public void saveUser_shouldPreserveBootstrapPasswordExpiryWhenPropertiesAreReplaced() {
+		executeDataSet(XML_FILENAME);
+		User user = userService.getUser(5505);
+		userService.forcePasswordChange(user);
+
+		user.setUserProperties(new HashMap<>());
+		userService.saveUser(user);
+
+		assertEquals("true", userService.getUser(5505)
+				.getUserProperty(OpenmrsConstants.USER_PROPERTY_BOOTSTRAP_PASSWORD_EXPIRED));
+	}
 	
 	/**
 	 * @see UserService#setUserProperty(User,String,String)

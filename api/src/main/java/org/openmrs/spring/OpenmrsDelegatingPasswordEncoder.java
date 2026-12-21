@@ -28,7 +28,7 @@ import java.util.Map;
 public class OpenmrsDelegatingPasswordEncoder implements PasswordEncoder {
 	
 	private static final Logger log = LoggerFactory.getLogger(OpenmrsDelegatingPasswordEncoder.class);
-	
+
 	private final PasswordEncoder defaultEncoder;
 	
 	private final String idForEncode;

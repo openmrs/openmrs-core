@@ -28,6 +28,7 @@ import java.util.concurrent.TimeUnit;
 
 import org.apache.commons.collections.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
+import org.hibernate.FlushMode;
 import org.hibernate.Hibernate;
 import org.hibernate.Session;
 import org.hibernate.SessionFactory;
@@ -255,6 +256,22 @@ public class HibernateUserDAO implements UserDAO {
 	public User getUser(Integer userId) {
 
 		return sessionFactory.getCurrentSession().get(User.class, userId);
+	}
+
+	@Override
+	public String getStoredUserProperty(Integer userId, String property) throws DAOException {
+		Session session = sessionFactory.getCurrentSession();
+		FlushMode previous = session.getHibernateFlushMode();
+		session.setHibernateFlushMode(FlushMode.MANUAL);
+		try {
+			return (String) session
+					.createNativeQuery("select property_value from user_property where user_id = :userId and property = :property")
+					.setParameter("userId", userId)
+					.setParameter("property", property)
+					.uniqueResult();
+		} finally {
+			session.setHibernateFlushMode(previous);
+		}
 	}
 	
 	/**
