@@ -24,6 +24,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 
 import org.apache.commons.collections.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
@@ -32,6 +33,7 @@ import org.hibernate.Session;
 import org.hibernate.SessionFactory;
 import org.hibernate.engine.spi.SharedSessionContractImplementor;
 import org.hibernate.persister.entity.EntityPersister;
+import org.hibernate.type.StandardBasicTypes;
 import org.openmrs.Person;
 import org.openmrs.PersonName;
 import org.openmrs.Privilege;
@@ -46,6 +48,7 @@ import org.openmrs.api.db.UserDAO;
 import org.openmrs.api.impl.UserServiceImpl;
 import org.openmrs.patient.impl.LuhnIdentifierValidator;
 import org.openmrs.util.OpenmrsConstants;
+import org.openmrs.util.PrivilegeConstants;
 import org.openmrs.util.Security;
 import org.openmrs.util.UserByNameComparator;
 import org.slf4j.Logger;
@@ -61,6 +64,10 @@ import org.slf4j.LoggerFactory;
 public class HibernateUserDAO implements UserDAO {
 	
 	private static final Logger log = LoggerFactory.getLogger(HibernateUserDAO.class);
+
+	private static final long DEFAULT_UNLOCK_ACCOUNT_WAITING_TIME = TimeUnit.MINUTES.toMillis(5);
+
+	private static final long DEFAULT_ALLOWED_SECRET_ANSWER_ATTEMPTS = 5;
 	
 	/**
 	 * Hibernate session factory
@@ -511,6 +518,10 @@ public class HibernateUserDAO implements UserDAO {
 		credentials.setChangedBy(u);
 
 		saveLoginCredential(credentials);
+		User stored = u.getUserId() == null ? null : sessionFactory.getCurrentSession().get(User.class, u.getUserId());
+		if (stored != null) {
+			clearSecretAnswerAttempts(stored);
+		}
 	}
 	
 	/**
@@ -519,14 +530,113 @@ public class HibernateUserDAO implements UserDAO {
 	@Override
 	public boolean isSecretAnswer(User u, String answer) throws DAOException {
 		
-		if (StringUtils.isEmpty(answer)) {
+		if (StringUtils.isEmpty(answer) || u == null || u.getUserId() == null) {
 			return false;
 		}
-		
-		LoginCredential credentials = getLoginCredential(u);
+
+		// as for logins, the user's row is locked so that concurrent answers are checked one at a time
+		Integer userId = u.getUserId();
+		Session session = sessionFactory.getCurrentSession();
+		session.flush();
+		Integer lockedUserId = (Integer) session
+		        .createNativeQuery("select user_id from users where user_id = ?1 for update")
+		        .addScalar("user_id", StandardBasicTypes.INTEGER).setParameter(1, userId).uniqueResult();
+		if (lockedUserId == null) {
+			return false;
+		}
+		User user = session.get(User.class, userId);
+		session.refresh(user);
+
+		String lockoutTimeString = user.getUserProperty(OpenmrsConstants.USER_PROPERTY_SECRET_ANSWER_LOCKOUT_TIMESTAMP,
+		    null);
+		long lockoutTime = -1;
+		if (StringUtils.isNotBlank(lockoutTimeString)) {
+			try {
+				lockoutTime = Long.parseLong(lockoutTimeString);
+			}
+			catch (NumberFormatException e) {
+				log.warn("bad value stored in {} user property: {}",
+				    OpenmrsConstants.USER_PROPERTY_SECRET_ANSWER_LOCKOUT_TIMESTAMP, lockoutTimeString);
+			}
+		}
+		if (lockoutTime > 0) {
+			if (System.currentTimeMillis() - lockoutTime <= getUnlockTimeMs()) {
+				// every answer while locked out restarts the wait
+				user.setUserProperty(OpenmrsConstants.USER_PROPERTY_SECRET_ANSWER_LOCKOUT_TIMESTAMP,
+				    String.valueOf(System.currentTimeMillis()));
+				log.info("Refusing a secret answer for user {}: too many wrong answers", userId);
+				return false;
+			}
+			clearSecretAnswerAttempts(user);
+		}
+
+		LoginCredential credentials = getLoginCredential(user);
 		String answerOnRecord = credentials.getSecretAnswer();
 		String hashedAnswer = Security.encodeString(answer.toLowerCase() + credentials.getSalt());
-		return (hashedAnswer.equals(answerOnRecord));
+		if (hashedAnswer.equals(answerOnRecord)) {
+			clearSecretAnswerAttempts(user);
+			return true;
+		}
+
+		long attempts = 1;
+		try {
+			attempts += Long.parseLong(user.getUserProperty(OpenmrsConstants.USER_PROPERTY_SECRET_ANSWER_ATTEMPTS, "0"));
+		}
+		catch (NumberFormatException e) {
+			log.warn("bad value stored in {} user property, counting from 1",
+			    OpenmrsConstants.USER_PROPERTY_SECRET_ANSWER_ATTEMPTS);
+		}
+		user.setUserProperty(OpenmrsConstants.USER_PROPERTY_SECRET_ANSWER_ATTEMPTS, String.valueOf(attempts));
+		if (attempts >= getAllowedSecretAnswerAttempts()) {
+			user.setUserProperty(OpenmrsConstants.USER_PROPERTY_SECRET_ANSWER_LOCKOUT_TIMESTAMP,
+			    String.valueOf(System.currentTimeMillis()));
+		}
+		return false;
+	}
+
+	private void clearSecretAnswerAttempts(User user) {
+		user.removeUserProperty(OpenmrsConstants.USER_PROPERTY_SECRET_ANSWER_ATTEMPTS);
+		user.removeUserProperty(OpenmrsConstants.USER_PROPERTY_SECRET_ANSWER_LOCKOUT_TIMESTAMP);
+	}
+
+	private long getUnlockTimeMs() {
+		String value = getGlobalProperty(OpenmrsConstants.GP_UNLOCK_ACCOUNT_WAITING_TIME);
+		if (StringUtils.isBlank(value)) {
+			return DEFAULT_UNLOCK_ACCOUNT_WAITING_TIME;
+		}
+		try {
+			return TimeUnit.MINUTES.toMillis(Long.parseLong(value.trim()));
+		}
+		catch (NumberFormatException e) {
+			log.error("Unable to convert the global property {} to a valid Long. Using default value of 5",
+			    OpenmrsConstants.GP_UNLOCK_ACCOUNT_WAITING_TIME);
+			return DEFAULT_UNLOCK_ACCOUNT_WAITING_TIME;
+		}
+	}
+
+	private long getAllowedSecretAnswerAttempts() {
+		String value = getGlobalProperty(OpenmrsConstants.GP_ALLOWED_SECRET_ANSWER_ATTEMPTS);
+		if (StringUtils.isBlank(value)) {
+			return DEFAULT_ALLOWED_SECRET_ANSWER_ATTEMPTS;
+		}
+		try {
+			return Long.parseLong(value.trim());
+		}
+		catch (NumberFormatException e) {
+			log.error("Unable to convert the global property {} to a valid number. Using default value of {}.",
+			    OpenmrsConstants.GP_ALLOWED_SECRET_ANSWER_ATTEMPTS, DEFAULT_ALLOWED_SECRET_ANSWER_ATTEMPTS);
+			return DEFAULT_ALLOWED_SECRET_ANSWER_ATTEMPTS;
+		}
+	}
+
+	private String getGlobalProperty(String name) {
+		try {
+			Context.addProxyPrivilege(PrivilegeConstants.GET_GLOBAL_PROPERTIES);
+			return Context.getAdministrationService().getGlobalProperty(name);
+		}
+		finally {
+			Context.removeProxyPrivilege(PrivilegeConstants.GET_GLOBAL_PROPERTIES);
+		}
 	}
 	
 	/**

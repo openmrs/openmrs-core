@@ -10,14 +10,20 @@
 package org.openmrs.api;
 
 import java.sql.PreparedStatement;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.openmrs.User;
 import org.openmrs.api.context.Context;
+import org.openmrs.api.context.ContextAuthenticationException;
 import org.openmrs.test.jupiter.BaseContextSensitiveTest;
+import org.openmrs.util.OpenmrsConstants;
 import org.openmrs.util.PrivilegeConstants;
 import org.openmrs.util.Security;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -26,7 +32,10 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
@@ -71,5 +80,79 @@ public class UserServiceConcurrencyIT extends BaseContextSensitiveTest {
 			return overlapping;
 		});
 		assertInstanceOf(InvalidActivationKeyException.class, second.get(30, TimeUnit.SECONDS));
+	}
+
+	@Test
+	public void changePasswordUsingSecretAnswer_shouldCountTheWrongAnswersItRejects() {
+		User user = setSecretAnswerOfUser502();
+
+		Context.logout();
+		for (int i = 0; i < 5; i++) {
+			assertThrows(InvalidSecretAnswerException.class,
+			    () -> userService.changePasswordUsingSecretAnswer(user, "wrong answer", "Passw0rdOne"));
+		}
+
+		// each rejection committed its count, so the right answer is now refused too
+		assertThrows(InvalidSecretAnswerException.class,
+		    () -> userService.changePasswordUsingSecretAnswer(user, "answer", "Passw0rdOne"));
+	}
+
+	@Test
+	public void isSecretAnswer_shouldLockOutAtTheLimitForConcurrentWrongAnswers() throws Exception {
+		User user = setSecretAnswerOfUser502();
+		int guesses = 10;
+		CountDownLatch start = new CountDownLatch(1);
+
+		List<CompletableFuture<Boolean>> results = new ArrayList<>();
+		for (int i = 0; i < guesses; i++) {
+			String guess = "wrong answer " + i;
+			results.add(CompletableFuture.supplyAsync(() -> {
+				Context.openSession();
+				try {
+					start.await();
+					return userService.isSecretAnswer(user, guess);
+				} catch (InterruptedException e) {
+					throw new IllegalStateException(e);
+				} finally {
+					Context.closeSession();
+				}
+			}));
+		}
+		start.countDown();
+		for (CompletableFuture<Boolean> result : results) {
+			assertFalse(result.get(30, TimeUnit.SECONDS));
+		}
+
+		Context.clearSession();
+		User stored = userService.getUser(502);
+		// answers are checked one at a time, so none is compared or counted once the lockout starts
+		assertEquals("5", stored.getUserProperty(OpenmrsConstants.USER_PROPERTY_SECRET_ANSWER_ATTEMPTS));
+		assertNotNull(stored.getUserProperty(OpenmrsConstants.USER_PROPERTY_SECRET_ANSWER_LOCKOUT_TIMESTAMP, null));
+		assertFalse(userService.isSecretAnswer(user, "answer"));
+	}
+
+	@Test
+	public void isSecretAnswer_shouldKeepTheLimitWhenALoginFollowsAFailedOne() {
+		User user = userService.getUser(502);
+		userService.changePassword(user, null, "Passw0rdOne");
+		userService.changeQuestionAnswer(user, "question", "answer");
+		String username = user.getSystemId();
+		Context.logout();
+		for (int i = 0; i < 5; i++) {
+			assertFalse(userService.isSecretAnswer(user, "wrong answer"));
+		}
+
+		// a failed login leaves login attempts behind, which the next successful login clears
+		assertThrows(ContextAuthenticationException.class, () -> Context.authenticate(username, "not the password"));
+		Context.authenticate(username, "Passw0rdOne");
+		Context.logout();
+
+		assertFalse(userService.isSecretAnswer(user, "answer"));
+	}
+
+	private User setSecretAnswerOfUser502() {
+		User user = userService.getUser(502);
+		userService.changeQuestionAnswer(user, "question", "answer");
+		return user;
 	}
 }
