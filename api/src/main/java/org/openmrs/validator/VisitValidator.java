@@ -73,6 +73,9 @@ public class VisitValidator extends BaseCustomizableValidator implements Validat
 	 * same patient<br/>
 	 * <strong>Should</strong> accept a visit if it contains another voided visit of the same
 	 * patient<br/>
+	 * <strong>Should</strong> not reject on visit overlap when ending the loaded visit<br/>
+	 * <strong>Should</strong> reject on visit overlap when ending the loaded visit with start
+	 * changed<br/>
 	 * <strong>Should</strong> pass validation if field lengths are correct<br/>
 	 * <strong>Should</strong> fail validation if field lengths are not correct
 	 *
@@ -82,6 +85,19 @@ public class VisitValidator extends BaseCustomizableValidator implements Validat
 	@Override
 	public void validate(Object target, Errors errors) {
 		Visit visit = (Visit) target;
+
+		// The overlap check below is skipped when an active visit is being ended. Deciding that needs the
+		// visit's dates as stored in the database, which can differ from the dates on this object. They
+		// matter only when overlapping visits are disallowed and the visit has a stop date. They are read
+		// before the validator's other queries, which could make Hibernate write this visit's pending
+		// changes first.
+		Date savedStartDatetime = null;
+		Date savedStopDatetime = null;
+		if (visit.getId() != null && visit.getStopDatetime() != null && disallowOverlappingVisits()) {
+			savedStartDatetime = Context.getVisitService().getSavedStartDatetime(visit);
+			savedStopDatetime = Context.getVisitService().getSavedStopDatetime(visit);
+		}
+
 		ValidationUtils.rejectIfEmpty(errors, "patient", "Visit.error.patient.required");
 		ValidationUtils.rejectIfEmpty(errors, "visitType", "Visit.error.visitType.required");
 		ValidationUtils.rejectIfEmpty(errors, "startDatetime", "Visit.error.startDate.required");
@@ -117,13 +133,18 @@ public class VisitValidator extends BaseCustomizableValidator implements Validat
 		// Skipping validation if the patient is not set or not yet persisted
 		boolean nonExistingPatient = visit.getPatient() == null || visit.getPatient().getId() == null;
 
-		Visit existingVisit = Context.getVisitService().getVisitByUuid(visit.getUuid());
+		// The saved dates are null when the visit has not been saved before
+		boolean wasActiveWhenSaved = savedStartDatetime != null && savedStopDatetime == null;
+		boolean isBeingEnded = wasActiveWhenSaved && visit.getStopDatetime() != null;
+		boolean startIsUnchanged = savedStartDatetime != null && visit.getStartDatetime() != null
+		        && OpenmrsUtil.compare(savedStartDatetime, visit.getStartDatetime()) == 0;
 
-		boolean endingVisit = existingVisit != null && existingVisit.getStopDatetime() == null
-		        && visit.getStopDatetime() != null && existingVisit.getStartDatetime().equals(visit.getStartDatetime());
+		// Ending an active visit without changing its start date skips the overlap check, so that a
+		// visit which already overlaps another one can still be ended (TRUNK-6278)
+		boolean skipOverlapCheck = isBeingEnded && startIsUnchanged;
 
 		// check for overlapping visits
-		if (!nonExistingPatient && disallowOverlappingVisits() && !endingVisit) {
+		if (!nonExistingPatient && disallowOverlappingVisits() && !skipOverlapCheck) {
 			VisitSearchCriteria visitSearchCriteria = new VisitSearchCriteriaBuilder().patient(visit.getPatient())
 			        .maxStartDatetime(visit.getStopDatetime()).minEndDatetime(visit.getStartDatetime()).includeVoided(false)
 			        .includeInactive(true).build();
