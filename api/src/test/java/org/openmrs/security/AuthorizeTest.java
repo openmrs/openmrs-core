@@ -78,6 +78,13 @@ public class AuthorizeTest extends BaseContextSensitiveTest {
 	}
 
 	@Test
+	public void hasRules_shouldBeTrueWhileARuleIsRegistered() {
+		// true for a rule registered directly, not only for one contributed as a bean: that is the
+		// difference between this and asking the Spring context, and it is why the question belongs here
+		assertTrue(Authorize.hasRules());
+	}
+
+	@Test
 	public void maskIfDenied_shouldMaskTheObjectWhenARuleRefusesIt() {
 		Patient patient = patient(2);
 		rule.deniedPatientId = 2;

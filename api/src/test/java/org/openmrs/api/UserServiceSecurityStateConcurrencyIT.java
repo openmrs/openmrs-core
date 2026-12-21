@@ -28,6 +28,7 @@ import org.openmrs.api.context.Context;
 import org.openmrs.api.db.UserSecurityStateDAO;
 import org.openmrs.test.SkipBaseSetup;
 import org.openmrs.test.jupiter.BaseContextSensitiveNonTransactionalTest;
+import org.openmrs.util.OpenmrsConstants;
 import org.openmrs.util.PrivilegeConstants;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.TestContext;
@@ -37,6 +38,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.context.TestExecutionListeners.MergeMode.MERGE_WITH_DEFAULTS;
 
@@ -153,6 +155,45 @@ public class UserServiceSecurityStateConcurrencyIT extends BaseContextSensitiveN
 		List<Long> outcomes = runConcurrently(() -> Context.getUserService().incrementSecurityState(user(), PROPERTY));
 
 		assertEquals(CONCURRENT_CALLS, outcomes.stream().distinct().count(), outcomes.toString());
+	}
+
+	/**
+	 * Concurrent forgot-password requests for different users each write a user's first answer count.
+	 * Under REPEATABLE READ those first writes deadlock often enough to need many rounds to be sure.
+	 *
+	 * @see UserService#isSecretAnswer(User, String)
+	 */
+	@Test
+	void isSecretAnswer_shouldNotDeadlockForConcurrentAnswersForDifferentUsers() throws Exception {
+		int[] userIds = { 1, 503, 504, 505, 506, 507 };
+		ExecutorService pool = Executors.newFixedThreadPool(userIds.length);
+		try {
+			for (int round = 0; round < 50; round++) {
+				for (int id : userIds) {
+					Context.getUserService().deleteSecurityState(new User(id),
+					    OpenmrsConstants.USER_SECURITY_STATE_SECRET_ANSWER_ATTEMPTS);
+				}
+				CountDownLatch start = new CountDownLatch(1);
+				List<Future<Boolean>> futures = new ArrayList<>();
+				for (int id : userIds) {
+					futures.add(pool.submit(() -> {
+						Context.openSession();
+						try {
+							await(start);
+							return Context.getUserService().isSecretAnswer(new User(id), "wrong answer");
+						} finally {
+							Context.closeSession();
+						}
+					}));
+				}
+				start.countDown();
+				for (Future<Boolean> future : futures) {
+					assertFalse(future.get(TIMEOUT_SECONDS, TimeUnit.SECONDS), "round " + round);
+				}
+			}
+		} finally {
+			pool.shutdownNow();
+		}
 	}
 
 	/**
