@@ -2803,4 +2803,56 @@ public class ObsServiceTest extends BaseContextSensitiveTest {
 		
 		return obs;
 	}
+	/**
+	 * @see ObsService#saveObs(Obs,String)
+	 */
+	@Test
+	public void saveObs_shouldFillMissingInterpretationOfAnUnchangedNumericObsInPlace() {
+		ObsService obsService = Context.getObsService();
+		Obs obs = new Obs();
+		obs.setConcept(Context.getConceptService().getConcept(5089));
+		obs.setPerson(new Patient(7));
+		obs.setEncounter(new Encounter(3));
+		obs.setObsDatetime(new Date());
+		obs.setLocation(new Location(1));
+		obs.setValueNumeric(50d);
+		obsService.saveObs(obs, null);
+		Integer obsId = obs.getObsId();
+		assertNotNull(obs.getReferenceRange());
+		assertEquals(Obs.Interpretation.NORMAL, obs.getInterpretation());
+
+		// an obs saved before interpretations were set on save has none
+		Context.flushSession();
+		Context.getAdministrationService().executeSQL("update obs set interpretation = null where obs_id = " + obsId, false);
+		Context.clearSession();
+
+		obs = obsService.getObs(obsId);
+		assertNull(obs.getInterpretation());
+		Obs savedObs = obsService.saveObs(obs, "re-saved without changes");
+		Context.flushSession();
+		Context.clearSession();
+
+		assertEquals(obsId, savedObs.getObsId());
+		Obs reloadedObs = obsService.getObs(obsId);
+		assertFalse(reloadedObs.getVoided());
+		assertEquals(Obs.Interpretation.NORMAL, reloadedObs.getInterpretation());
+	}
+
+	/**
+	 * @see org.openmrs.api.db.hibernate.ImmutableObsInterceptor
+	 */
+	@Test
+	public void saveObs_shouldNotAllowChangingAnExistingInterpretationInPlace() {
+		Obs obs = Context.getObsService().getObs(7);
+		obs.getGroupMembers(true).size();
+		assertNull(obs.getInterpretation());
+		obs.fillInterpretationInPlace(Obs.Interpretation.NORMAL);
+		Context.flushSession();
+		Context.clearSession();
+
+		obs = Context.getObsService().getObs(7);
+		assertEquals(Obs.Interpretation.NORMAL, obs.getInterpretation());
+		obs.fillInterpretationInPlace(Obs.Interpretation.HIGH);
+		assertThrows(UnchangeableObjectException.class, Context::flushSession);
+	}
 }

@@ -267,7 +267,18 @@ public class ObsValidator implements Validator {
 		} else if (obs.getId() == null) {
 			setObsReferenceRange(obs);
 		}
-		setObsInterpretation(obs);
+
+		// Setting the interpretation of a saved obs marks it as changed, so saving it would void it and create
+		// a new obs. Set it normally on a new obs, or on a saved obs that is already being replaced.
+		if (obs.getId() == null || obs.isDirty()) {
+			setObsInterpretation(obs);
+		} else if (obs.getInterpretation() == null) {
+			// An unchanged saved obs with no interpretation: fill it in place, without creating a new obs
+			Obs.Interpretation computed = computeInterpretation(obs);
+			if (computed != null) {
+				obs.fillInterpretationInPlace(computed);
+			}
+		}
 	}
 
 	/**
@@ -386,9 +397,16 @@ public class ObsValidator implements Validator {
 	 * @param obs Observation to set the interpretation
 	 */
 	private void setObsInterpretation(Obs obs) {
+		Obs.Interpretation computed = computeInterpretation(obs);
+		if (computed != null) {
+			obs.setInterpretation(computed);
+		}
+	}
+
+	private Obs.Interpretation computeInterpretation(Obs obs) {
 		ObsReferenceRange referenceRange = obs.getReferenceRange();
 		if (referenceRange == null || obs.getValueNumeric() == null) {
-			return;
+			return null;
 		}
 		
 		Double obsValue = obs.getValueNumeric();
@@ -398,15 +416,15 @@ public class ObsValidator implements Validator {
 		Double hiNormal = referenceRange.getHiNormal();
 		
 		if (hiCritical != null && obsValue >= hiCritical) {
-			obs.setInterpretation(Obs.Interpretation.CRITICALLY_HIGH);
+			return Obs.Interpretation.CRITICALLY_HIGH;
 		} else if (hiNormal != null && obsValue > hiNormal) {
-			obs.setInterpretation(Obs.Interpretation.HIGH);
+			return Obs.Interpretation.HIGH;
 		} else if (lowCritical != null && obsValue <= lowCritical) {
-			obs.setInterpretation(Obs.Interpretation.CRITICALLY_LOW);
+			return Obs.Interpretation.CRITICALLY_LOW;
 		} else if (lowNormal != null && obsValue < lowNormal) {
-			obs.setInterpretation(Obs.Interpretation.LOW);
+			return Obs.Interpretation.LOW;
 		} else {
-			obs.setInterpretation(Obs.Interpretation.NORMAL);
+			return Obs.Interpretation.NORMAL;
 		}
 	}
 	
