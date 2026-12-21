@@ -704,6 +704,9 @@ public class UserServiceImpl extends BaseOpenmrsService implements UserService {
 	}
 
 	private void preserveBootstrapPasswordExpiry(User user) {
+		if (user == null || user.getUserId() == null) {
+			return;
+		}
 		if ("true".equals(dao.getStoredUserProperty(user.getUserId(),
 				OpenmrsConstants.USER_PROPERTY_BOOTSTRAP_PASSWORD_EXPIRED))) {
 			user.setUserProperty(OpenmrsConstants.USER_PROPERTY_BOOTSTRAP_PASSWORD_EXPIRED, "true");
@@ -924,6 +927,7 @@ public class UserServiceImpl extends BaseOpenmrsService implements UserService {
 	
 	@Override
 	public User saveUserProperty(String key, String value) {
+		requireBootstrapPasswordExpiryManagedInternally(key);
 		return saveStoredUserProperties(requireAuthenticatedUserId(), properties -> properties.put(key, value));
 	}
 	
@@ -931,9 +935,16 @@ public class UserServiceImpl extends BaseOpenmrsService implements UserService {
 	public User saveUserProperties(Map<String, String> properties) {
 		// copied first, since properties may be the very map being cleared
 		Map<String, String> replacement = new HashMap<>(properties);
+		if (replacement.containsKey(OpenmrsConstants.USER_PROPERTY_BOOTSTRAP_PASSWORD_EXPIRED)) {
+			throw new APIException("Bootstrap password expiry is managed internally");
+		}
 		return saveStoredUserProperties(requireAuthenticatedUserId(), stored -> {
+			String expired = stored.get(OpenmrsConstants.USER_PROPERTY_BOOTSTRAP_PASSWORD_EXPIRED);
 			stored.clear();
 			stored.putAll(replacement);
+			if ("true".equals(expired)) {
+				stored.put(OpenmrsConstants.USER_PROPERTY_BOOTSTRAP_PASSWORD_EXPIRED, "true");
+			}
 		});
 	}
 	

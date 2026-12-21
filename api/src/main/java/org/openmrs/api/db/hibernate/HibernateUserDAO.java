@@ -259,11 +259,18 @@ public class HibernateUserDAO implements UserDAO {
 
 	@Override
 	public String getStoredUserProperty(Integer userId, String property) throws DAOException {
-		return (String) sessionFactory.getCurrentSession()
-				.createNativeQuery("select property_value from user_property where user_id = :userId and property = :property")
-				.setParameter("userId", userId)
-				.setParameter("property", property)
-				.uniqueResult();
+		Session session = sessionFactory.getCurrentSession();
+		FlushMode previous = session.getHibernateFlushMode();
+		session.setHibernateFlushMode(FlushMode.MANUAL);
+		try {
+			return (String) session
+					.createNativeQuery("select property_value from user_property where user_id = :userId and property = :property")
+					.setParameter("userId", userId)
+					.setParameter("property", property)
+					.uniqueResult();
+		} finally {
+			session.setHibernateFlushMode(previous);
+		}
 	}
 	
 	/**

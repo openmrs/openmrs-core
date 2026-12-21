@@ -684,6 +684,6 @@ public interface UserService extends OpenmrsService {
 	 * @return true if the bootstrap password is expired
 	 * @since 2.8.10
 	 */
-	@Authorized({ PrivilegeConstants.GET_USERS })
+	@Authorized({ PrivilegeConstants.EDIT_USER_PASSWORDS })
 	boolean isBootstrapPasswordExpired(User user);
 }
