@@ -1200,6 +1200,7 @@ public class UserServiceImpl extends BaseOpenmrsService implements UserService {
 				properties.put(OpenmrsConstants.USER_PROPERTY_CHANGE_PASSWORD, "true");
 				properties.put(OpenmrsConstants.USER_PROPERTY_BOOTSTRAP_PASSWORD_EXPIRED, "true");
 			});
+			Context.flushSession();
 			Security.forcePasswordChange(user);
 		}
 	}

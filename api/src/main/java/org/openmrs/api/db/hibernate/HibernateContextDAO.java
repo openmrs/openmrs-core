@@ -12,7 +12,10 @@ package org.openmrs.api.db.hibernate;
 import java.io.File;
 import java.net.URL;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import java.sql.Savepoint;
+import java.sql.Timestamp;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
@@ -397,8 +400,8 @@ public class HibernateContextDAO implements ContextDAO {
 	}
 
 	/**
-	 * Re-encodes a user's password with the configured encoder outside the login transaction. authenticate()
-	 * has already verified the credentials, so a best-effort upgrade must not make the login fail.
+	 * Re-encodes a user's password with the configured encoder in a savepoint on the login transaction.
+	 * authenticate() has already verified the credentials, so a best-effort upgrade must not make the login fail.
 	 *
 	 * @param user the authenticated user
 	 * @param oldHash the hash currently stored for the user, used to skip the write if it has changed
@@ -422,36 +425,30 @@ public class HibernateContextDAO implements ContextDAO {
 
 	private boolean conditionallyUpdateUserPassword(Integer userId, String oldHashedPassword,
 			String newHashedPassword, Integer changedBy, Date dateChanged) {
-		Session upgradeSession = sessionFactory.openSession();
-		org.hibernate.Transaction tx = null;
-		try {
-			tx = upgradeSession.beginTransaction();
-			String sql = "UPDATE users SET password = :newHash, date_changed = :dateChanged, changed_by = :changedBy "
-					+ "WHERE user_id = :userId AND password = :oldHash";
-			int rows = upgradeSession.createNativeQuery(sql).addSynchronizedQuerySpace("users")
-					.setParameter("newHash", newHashedPassword)
-					.setParameter("dateChanged", dateChanged)
-					.setParameter("changedBy", changedBy)
-					.setParameter("userId", userId)
-					.setParameter("oldHash", oldHashedPassword)
-					.executeUpdate();
-			tx.commit();
-			return rows > 0;
-		}
-		catch (Exception e) {
-			if (tx != null) {
-				try {
-					tx.rollback();
-				}
-				catch (Exception rollbackException) {
-					log.debug("Failed to rollback password upgrade transaction", rollbackException);
+		Session session = sessionFactory.getCurrentSession();
+		session.flush();
+		return session.doReturningWork(connection -> {
+			Savepoint savepoint = connection.setSavepoint();
+			try {
+				String sql = "UPDATE users SET password = ?, date_changed = ?, changed_by = ? "
+						+ "WHERE user_id = ? AND password = ?";
+				try (PreparedStatement statement = connection.prepareStatement(sql)) {
+					statement.setString(1, newHashedPassword);
+					statement.setTimestamp(2, new Timestamp(dateChanged.getTime()));
+					statement.setInt(3, changedBy);
+					statement.setInt(4, userId);
+					statement.setString(5, oldHashedPassword);
+					int rows = statement.executeUpdate();
+					connection.releaseSavepoint(savepoint);
+					return rows > 0;
 				}
 			}
-			throw e;
-		}
-		finally {
-			upgradeSession.close();
-		}
+			catch (SQLException e) {
+				connection.rollback(savepoint);
+				connection.releaseSavepoint(savepoint);
+				throw e;
+			}
+		});
 	}
 	
 	/**
