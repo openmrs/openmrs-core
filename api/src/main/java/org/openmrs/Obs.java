@@ -1251,6 +1251,17 @@ public class Obs extends BaseFormRecordableOpenmrsData {
 		markAsDirty(this.interpretation, interpretation);
 		this.interpretation = interpretation;
 	}
+
+	/**
+	 * Sets the interpretation without marking the obs as changed, so a saved obs is updated in place
+	 * instead of being voided and replaced. Only meant for filling in a missing interpretation; the
+	 * ImmutableObsInterceptor rejects any other in-place change.
+	 *
+	 * @since 2.8.x (TRUNK-6926 option 2 spike)
+	 */
+	public void fillInterpretationInPlace(Interpretation interpretation) {
+		this.interpretation = interpretation;
+	}
 	
 	/**
 	 * Similar to FHIR's Observation.status. Supports a subset of FHIR's ObservationStatus values.
