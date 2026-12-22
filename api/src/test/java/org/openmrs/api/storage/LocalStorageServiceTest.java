@@ -14,9 +14,11 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.Charset;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.UUID;
 
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.lang3.RandomStringUtils;
@@ -55,6 +57,66 @@ public class LocalStorageServiceTest extends BaseStorageServiceTest {
 				Files.deleteIfExists(legacyPath);
 			}
 		}
+	}
+
+	@Test
+	public void getDataWithMetadata_shouldReturnDataAndMetadataWhenLegacyFileExists() throws IOException {
+		String key = "obs/" + UUID.randomUUID() + ".txt";
+		Path legacyPath = Paths.get(OpenmrsUtil.getApplicationDataDirectory()).resolve(key);
+		try {
+			Files.createDirectories(legacyPath.getParent());
+			Files.writeString(legacyPath, "legacy content");
+
+			try (DataWithMetadata dwm = storageService.getDataWithMetadata(key)) {
+				assertEquals("legacy content", IOUtils.toString(dwm.data(), Charset.defaultCharset()));
+				assertEquals(Long.valueOf(14), dwm.metadata().getLength());
+			}
+		} finally {
+			Files.deleteIfExists(legacyPath);
+		}
+	}
+
+	@Test
+	public void getData_shouldFallBackToLegacyForUnicodeFilenameThatEncodesPastNameLimit() throws IOException {
+		String filename = "я".repeat(60) + "_" + UUID.randomUUID() + ".txt";
+		String key = "obs/" + filename;
+		Path legacyPath = Paths.get(OpenmrsUtil.getApplicationDataDirectory()).resolve(key);
+		try {
+			Files.createDirectories(legacyPath.getParent());
+			Files.writeString(legacyPath, "legacy content");
+			// Without this directory the read fails before it reaches the long name
+			Files.createDirectories(tempDir.resolve("obs"));
+
+			try (InputStream data = storageService.getData(key)) {
+				assertEquals("legacy content", IOUtils.toString(data, Charset.defaultCharset()));
+			}
+		} finally {
+			Files.deleteIfExists(legacyPath);
+		}
+	}
+
+	@Test
+	public void getData_shouldNotFallBackToLegacyForUnrelatedFileSystemFailure() throws IOException {
+		String key = "obs/blocked-" + UUID.randomUUID();
+		Path currentPath = tempDir.resolve(key);
+		Path legacyPath = Paths.get(OpenmrsUtil.getApplicationDataDirectory()).resolve(key);
+		try {
+			Files.createDirectories(currentPath.getParent());
+			Files.createSymbolicLink(currentPath, currentPath);
+			Files.createDirectories(legacyPath.getParent());
+			Files.writeString(legacyPath, "legacy content");
+
+			assertThrows(FileSystemException.class, () -> storageService.getData(key));
+		} finally {
+			Files.deleteIfExists(currentPath);
+			Files.deleteIfExists(legacyPath);
+		}
+	}
+
+	@Test
+	public void exists_shouldRejectKeyOutsideStorageDir() {
+		String outsideKey = "/outside-storage-key";
+		assertThrows(IllegalArgumentException.class, () -> storageService.exists(outsideKey));
 	}
 
 	@Test
@@ -103,10 +165,27 @@ public class LocalStorageServiceTest extends BaseStorageServiceTest {
 				storageService.getData("../test");
 			});
 			assertThat(e2.getMessage(), is("Key must not point outside legacy storage dir. Wrong key: ../test"));
+
+			IllegalArgumentException e3 = assertThrows(IllegalArgumentException.class, () -> {
+				storageService.exists("../test");
+			});
+			assertThat(e3.getMessage(), is("Key must not point outside legacy storage dir. Wrong key: ../test"));
 		} finally {
 			if (testFile.toFile().exists()) {
 				testFile.toFile().delete();
 			}
 		}
+	}
+
+	@Test
+	public void isFileNameTooLong_shouldRecogniseWindowsOverLimitNameWithoutTooLongReason() {
+		String filename = "я".repeat(60) + "_" + UUID.randomUUID() + ".txt";
+		LocalStorageService localStorageService = new LocalStorageService(tempDir.toAbsolutePath().toString(),
+		        streamService);
+		Path path = tempDir.resolve(localStorageService.encodeKey("obs/" + filename));
+		FileSystemException e = new FileSystemException(path.toString(), null,
+		        "The filename, directory name, or volume label syntax is incorrect");
+
+		assertThat(LocalStorageService.isFileNameTooLong(e, path), is(true));
 	}
 }
