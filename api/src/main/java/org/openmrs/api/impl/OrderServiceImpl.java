@@ -58,7 +58,6 @@ import org.openmrs.api.OrderService;
 import org.openmrs.api.RefByUuid;
 import org.openmrs.api.UnchangeableObjectException;
 import org.openmrs.api.context.Context;
-import org.openmrs.api.db.MedicationDispenseDAO;
 import org.openmrs.api.db.OrderDAO;
 import org.openmrs.api.db.hibernate.HibernateUtil;
 import org.openmrs.customdatatype.CustomDatatypeUtil;
@@ -69,6 +68,7 @@ import org.openmrs.parameter.OrderSearchCriteria;
 import org.openmrs.util.ConfigUtil;
 import org.openmrs.util.OpenmrsConstants;
 import org.openmrs.util.OpenmrsUtil;
+import org.openmrs.util.PrivilegeConstants;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -99,9 +99,6 @@ public class OrderServiceImpl extends BaseOpenmrsService implements OrderService
 
 	@Autowired
 	protected OrderDAO dao;
-
-	@Autowired
-	private MedicationDispenseDAO medicationDispenseDAO;
 
 	private static OrderNumberGenerator orderNumberGenerator = null;
 
@@ -538,18 +535,23 @@ public class OrderServiceImpl extends BaseOpenmrsService implements OrderService
 		return saveOrderInternal(order, null);
 	}
 
-	/**
-	 * Looks up dispenses through the DAO rather than MedicationDispenseService, so the check does not
-	 * depend on the current user's privilege to view medication dispenses.
-	 */
 	private boolean hasNonVoidedMedicationDispense(Order order) {
+		if (order.getOrderId() == null) {
+			return false;
+		}
 		Order realOrder = HibernateUtil.getRealObjectFromProxy(order);
-		if (!(realOrder instanceof DrugOrder) || realOrder.getOrderId() == null) {
+		if (!(realOrder instanceof DrugOrder)) {
 			return false;
 		}
 		MedicationDispenseCriteria criteria = new MedicationDispenseCriteriaBuilder().setDrugOrder((DrugOrder) realOrder)
 		        .build();
-		return !medicationDispenseDAO.getMedicationDispenseByCriteria(criteria).isEmpty();
+		// the check must see every dispense, whether or not the current user may view them
+		Context.addProxyPrivilege(PrivilegeConstants.GET_MEDICATION_DISPENSE);
+		try {
+			return !Context.getMedicationDispenseService().getMedicationDispenseByCriteria(criteria).isEmpty();
+		} finally {
+			Context.removeProxyPrivilege(PrivilegeConstants.GET_MEDICATION_DISPENSE);
+		}
 	}
 
 	/**
