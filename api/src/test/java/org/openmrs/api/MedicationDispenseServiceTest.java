@@ -233,6 +233,33 @@ public class MedicationDispenseServiceTest extends BaseContextSensitiveTest {
 	}
 
 	/**
+	 * @see MedicationDispenseService#saveMedicationDispense(MedicationDispense)
+	 */
+	@Test
+	public void saveMedicationDispense_shouldFailToMoveAnExistingMedicationDispenseToAVoidedOrder() {
+		voidOrderWithoutCheckingDispenses(1);
+		MedicationDispense dispense = medicationDispenseService.getMedicationDispense(1);
+		dispense.setDrugOrder((DrugOrder) orderService.getOrder(1));
+
+		assertThrows(APIException.class, () -> medicationDispenseService.saveMedicationDispense(dispense));
+	}
+
+	/**
+	 * @see MedicationDispenseService#saveMedicationDispense(MedicationDispense)
+	 */
+	@Test
+	public void saveMedicationDispense_shouldFailToUnvoidAMedicationDispenseOnAVoidedOrderBySavingIt() {
+		voidOrderWithoutCheckingDispenses(2);
+		MedicationDispense voidedDispense = medicationDispenseService.getMedicationDispense(2);
+		voidedDispense.setVoided(false);
+		voidedDispense.setVoidReason(null);
+		voidedDispense.setVoidedBy(null);
+		voidedDispense.setDateVoided(null);
+
+		assertThrows(APIException.class, () -> medicationDispenseService.saveMedicationDispense(voidedDispense));
+	}
+
+	/**
 	 * Voids an order the way existing data was voided before dispensed orders could no longer be
 	 * voided, leaving any medication dispenses on it active.
 	 */

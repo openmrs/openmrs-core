@@ -65,12 +65,7 @@ public class MedicationDispenseServiceImpl extends BaseOpenmrsService implements
 
 	@Override
 	public MedicationDispense saveMedicationDispense(MedicationDispense medicationDispense) {
-		// a new active dispense cannot be created for a voided order, but an existing active dispense on a voided
-		// order (saved before this check existed) can still be updated, for example to void it or move it to
-		// another patient
-		if (medicationDispense.getMedicationDispenseId() == null) {
-			failIfDrugOrderIsVoided(medicationDispense);
-		}
+		failIfDrugOrderIsVoided(medicationDispense);
 		return medicationDispenseDAO.saveMedicationDispense(medicationDispense);
 	}
 
@@ -86,15 +81,21 @@ public class MedicationDispenseServiceImpl extends BaseOpenmrsService implements
 	@Override
 	public MedicationDispense unvoidMedicationDispense(MedicationDispense medicationDispense) {
 		// Actual un-voiding logic is done in the BaseUnvoidHandler
-		failIfDrugOrderIsVoided(medicationDispense);
 		return saveMedicationDispense(medicationDispense);
 	}
 
 	private void failIfDrugOrderIsVoided(MedicationDispense medicationDispense) {
 		DrugOrder drugOrder = medicationDispense.getDrugOrder();
-		if (!medicationDispense.getVoided() && drugOrder != null && drugOrder.getVoided()) {
-			throw new APIException("MedicationDispense.cannot.dispense.voidedOrder", new Object[0]);
+		if (medicationDispense.getVoided() || drugOrder == null || !drugOrder.getVoided()) {
+			return;
 		}
+		// an active dispense cannot be created for a voided order, moved to one, or unvoided while its order is
+		// voided, but an existing active dispense on a voided order (saved before this check existed) can still be
+		// updated, for example to void it or move it to another patient
+		if (medicationDispenseDAO.isSavedAsActiveDispenseOf(medicationDispense, drugOrder)) {
+			return;
+		}
+		throw new APIException("MedicationDispense.cannot.dispense.voidedOrder", new Object[0]);
 	}
 
 	@Override
