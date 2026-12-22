@@ -65,7 +65,9 @@ public class MedicationDispenseServiceImpl extends BaseOpenmrsService implements
 
 	@Override
 	public MedicationDispense saveMedicationDispense(MedicationDispense medicationDispense) {
-		// existing active dispenses on voided orders (from before voided orders were checked) can still be updated
+		// a new active dispense cannot be created for a voided order, but an existing active dispense on a voided
+		// order (saved before this check existed) can still be updated, for example to void it or move it to
+		// another patient
 		if (medicationDispense.getMedicationDispenseId() == null) {
 			failIfDrugOrderIsVoided(medicationDispense);
 		}
