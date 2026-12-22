@@ -190,6 +190,29 @@ public final class Authorize {
 	}
 
 	/**
+	 * Whether this installation has any {@link DomainObjectAuthorizationRule} at all, so a caller can
+	 * skip work that only a rule could make necessary.
+	 * <p>
+	 * The methods above already return early when nothing is registered, so this is not needed to use
+	 * them cheaply. It is for the work a caller does <em>around</em> them, which they cannot see: a
+	 * presentation layer that would otherwise render a record twice to find out whether any of it came
+	 * back masked, or read one before deleting it so there is still something to refuse. On an
+	 * installation with no rules - which is every installation that has not deployed a module providing
+	 * them - that work buys nothing, and this is how a caller can tell.
+	 * <p>
+	 * Not answerable from the Spring context instead: rules arrive as beans, but
+	 * {@code OpenmrsPermissionEvaluator} also accepts them directly, which is how a test registers one
+	 * for its own duration. A caller counting beans would take the no-rule path through every such test
+	 * while the rules were in force.
+	 *
+	 * @return true if at least one rule is registered
+	 * @since 3.0.0
+	 */
+	public static boolean hasRules() {
+		return evaluator().hasRules();
+	}
+
+	/**
 	 * The object itself, or what a lazily loaded association stands for, so the rules are asked about
 	 * the real thing. A proxy is typed by the association's declared class, so a {@code Patient} rule
 	 * is never matched to an {@code obs.getPerson()} proxy whose persistent class is {@code Person},

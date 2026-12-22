@@ -278,7 +278,12 @@ public class ObsValidator implements Validator {
 		} else if (obs.getId() == null) {
 			setObsReferenceRange(obs);
 		}
-		setObsInterpretation(obs);
+
+		// Setting the interpretation of a saved obs marks it as changed, so saving it would void it and create
+		// a new obs. Only set it on a new obs, or on a saved obs that is already being replaced.
+		if (obs.getId() == null || obs.isDirty()) {
+			setObsInterpretation(obs);
+		}
 	}
 
 	/**

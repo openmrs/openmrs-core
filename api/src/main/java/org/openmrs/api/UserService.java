@@ -534,7 +534,12 @@ public interface UserService extends OpenmrsService {
 	String getSecretQuestion(User user) throws APIException;
 
 	/**
-	 * Compares <code>answer</code> against the <code>user</code>'s secret answer.
+	 * Compares <code>answer</code> against the <code>user</code>'s secret answer. After
+	 * {@link org.openmrs.util.OpenmrsConstants#GP_ALLOWED_SECRET_ANSWER_ATTEMPTS} wrong answers in a
+	 * row, every answer, right or wrong, is refused until
+	 * {@link org.openmrs.util.OpenmrsConstants#GP_UNLOCK_ACCOUNT_WAITING_TIME} passes without one, the
+	 * user sets a new question and answer, or the user is unlocked with {@link #unlockUser(User)}.
+	 * Login lockouts are separate: neither affects the other.
 	 * <p>
 	 * <strong>Should</strong> return true when given answer matches stored secret answer<br/>
 	 * <strong>Should</strong> return false when given answer does not match the stored secret answer
@@ -735,6 +740,24 @@ public interface UserService extends OpenmrsService {
 	void changePasswordUsingSecretAnswer(String secretAnswer, String pw) throws APIException;
 
 	/**
+	 * Sets a user's password when the caller, typically not logged in, gives the correct answer to that
+	 * user's secret question. This is the forgot-password flow: unlike
+	 * {@link #changePasswordUsingSecretAnswer(String, String)}, which changes the authenticated user's
+	 * own password, it needs no privilege, because the answer is the proof of identity. Answers are
+	 * limited as described for {@link #isSecretAnswer(User, String)}.
+	 *
+	 * @param user the user whose password to set
+	 * @param secretAnswer the answer to the user's secret question
+	 * @param newPassword the new password, which must satisfy the password rules
+	 * @throws InvalidSecretAnswerException if there is no such user, the user has no secret question,
+	 *             the answer is wrong or too many wrong answers have been given
+	 * @throws APIException if the user is admin and {@link #ADMIN_PASSWORD_LOCKED_PROPERTY} is set
+	 * @since 2.6.18, 2.7.10, 2.8.11
+	 */
+	@Logging(ignoredArgumentIndexes = { 1, 2 })
+	void changePasswordUsingSecretAnswer(User user, String secretAnswer, String newPassword) throws APIException;
+
+	/**
 	 * Sets a user's activation key
 	 *
 	 * @param user The user for which the activation key will be set
@@ -779,7 +802,8 @@ public interface UserService extends OpenmrsService {
 
 	/**
 	 * Ends the login lockout of the given user, if any, and forgets their failed login attempts, so
-	 * that they can log in again without waiting for the lockout to expire. As with
+	 * that they can log in again without waiting for the lockout to expire. Also forgets the answers
+	 * given to their secret question (see {@link #isSecretAnswer(User, String)}). As with
 	 * {@link #saveUser(User)}, the current user must be allowed to assign every role the stored user
 	 * holds.
 	 * <p>

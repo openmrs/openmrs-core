@@ -610,6 +610,14 @@ public final class OpenmrsConstants {
 	public static final String GP_UNLOCK_ACCOUNT_WAITING_TIME = "security.unlockAccountWaitingTime";
 
 	/**
+	 * Global property naming how many wrong answers to a user's secret question in a row lock the
+	 * question out for {@link #GP_UNLOCK_ACCOUNT_WAITING_TIME}
+	 *
+	 * @since 2.8.11
+	 */
+	public static final String GP_ALLOWED_SECRET_ANSWER_ATTEMPTS = "security.allowedSecretAnswerAttempts";
+
+	/**
 	 * @since 1.9.9, 1.10.2, 1.11
 	 */
 	public static final String GP_CASE_SENSITIVE_DATABASE_STRING_COMPARISON = "search.caseSensitiveDatabaseStringComparison";
@@ -950,6 +958,10 @@ public final class OpenmrsConstants {
 		props.add(new GlobalProperty(GP_ALLOWED_FAILED_LOGINS_BEFORE_LOCKOUT, "7",
 		        "Maximum number of failed logins allowed after which username is locked out"));
 
+		props.add(new GlobalProperty(GP_ALLOWED_SECRET_ANSWER_ATTEMPTS, "5",
+		        "Number of wrong answers in a row to a user's secret question after which answers are refused "
+		                + "until the waiting time in security.unlockAccountWaitingTime has passed"));
+
 		props.add(new GlobalProperty(GP_UNLOCK_ACCOUNT_WAITING_TIME, "5",
 		        "Waiting time for account to get automatically unlocked after getting locked due to multiple invalid login tries"));
 
@@ -1157,6 +1169,25 @@ public final class OpenmrsConstants {
 	 * @since 3.0.0, 2.9.0
 	 */
 	public static final String USER_SECURITY_STATE_LOCKOUT_TIMESTAMP = "core.lockoutTimestamp";
+
+	/**
+	 * Key of the {@link org.openmrs.api.UserService#getSecurityState security state} entry that counts
+	 * the wrong answers given to a user's secret question since it was last answered correctly; cleared
+	 * by a correct answer, the end of a lockout, a new question and answer, and unlocking the user
+	 *
+	 * @see #GP_ALLOWED_SECRET_ANSWER_ATTEMPTS
+	 * @since 2.9.0
+	 */
+	public static final String USER_SECURITY_STATE_SECRET_ANSWER_ATTEMPTS = "core.secretAnswerAttempts";
+
+	/**
+	 * Key of the {@link org.openmrs.api.UserService#getSecurityState security state} entry holding when
+	 * a user's secret question was locked out, in milliseconds since the epoch
+	 *
+	 * @see #GP_ALLOWED_SECRET_ANSWER_ATTEMPTS
+	 * @since 2.9.0
+	 */
+	public static final String USER_SECURITY_STATE_SECRET_ANSWER_LOCKOUT_TIMESTAMP = "core.secretAnswerLockoutTimestamp";
 
 	/**
 	 * A user property name. The value should be a comma-separated ordered list of fully qualified
