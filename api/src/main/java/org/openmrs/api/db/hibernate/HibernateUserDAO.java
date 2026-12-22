@@ -24,6 +24,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 
 import org.apache.commons.collections.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
@@ -32,6 +33,7 @@ import org.hibernate.Session;
 import org.hibernate.SessionFactory;
 import org.hibernate.engine.spi.SharedSessionContractImplementor;
 import org.hibernate.persister.entity.EntityPersister;
+import org.hibernate.type.StandardBasicTypes;
 import org.openmrs.Person;
 import org.openmrs.PersonName;
 import org.openmrs.Privilege;
@@ -65,6 +67,10 @@ public class HibernateUserDAO implements UserDAO {
 	
 	private static final Logger log = LoggerFactory.getLogger(HibernateUserDAO.class);
 	
+	private static final long DEFAULT_UNLOCK_ACCOUNT_WAITING_TIME = TimeUnit.MINUTES.toMillis(5);
+
+	private static final long DEFAULT_ALLOWED_SECRET_ANSWER_ATTEMPTS = 5;
+
 	/**
 	 * Hibernate session factory
 	 */
@@ -494,6 +500,31 @@ public class HibernateUserDAO implements UserDAO {
 		        .getLockoutCount(userSecurityStateDao.getValue(userId, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_COUNT));
 	}
 	
+	private long getUnlockTimeMs() {
+		try {
+			Context.addProxyPrivilege(PrivilegeConstants.GET_GLOBAL_PROPERTIES);
+			String unlockTimeGPValue = Context.getAdministrationService()
+			        .getGlobalProperty(OpenmrsConstants.GP_UNLOCK_ACCOUNT_WAITING_TIME);
+			if (StringUtils.isNotBlank(unlockTimeGPValue)) {
+				return convertUnlockAccountWaitingTimeGP(unlockTimeGPValue);
+			} else {
+				return DEFAULT_UNLOCK_ACCOUNT_WAITING_TIME;
+			}
+		} finally {
+			Context.removeProxyPrivilege(PrivilegeConstants.GET_GLOBAL_PROPERTIES);
+		}
+	}
+
+	private long convertUnlockAccountWaitingTimeGP(String waitingTime) {
+		try {
+			return TimeUnit.MINUTES.toMillis(Long.parseLong(waitingTime));
+		} catch (Exception ex) {
+			log.error("Unable to convert the global property " + OpenmrsConstants.GP_UNLOCK_ACCOUNT_WAITING_TIME
+			        + "to a valid Long. Using default value of 5");
+			return DEFAULT_UNLOCK_ACCOUNT_WAITING_TIME;
+		}
+	}
+
 	/**
 	 * @see org.openmrs.api.UserService#changePassword(java.lang.String, java.lang.String)
 	 */
@@ -548,6 +579,7 @@ public class HibernateUserDAO implements UserDAO {
 		credentials.setChangedBy(u);
 
 		saveLoginCredential(credentials);
+		clearSecretAnswerAttempts(u.getUserId());
 	}
 	
 	/**
@@ -555,15 +587,92 @@ public class HibernateUserDAO implements UserDAO {
 	 */
 	@Override
 	public boolean isSecretAnswer(User u, String answer) throws DAOException {
-		
-		if (StringUtils.isEmpty(answer)) {
+
+		if (StringUtils.isEmpty(answer) || u == null || u.getUserId() == null) {
 			return false;
 		}
-		
+
+		// as for logins, the user's row is locked so that concurrent answers are checked one at a time
+		Integer userId = u.getUserId();
+		Session session = sessionFactory.getCurrentSession();
+		session.flush();
+		Integer lockedUserId = (Integer) session
+		        .createNativeQuery("select user_id from users where user_id = ?1 for update")
+		        .addScalar("user_id", StandardBasicTypes.INTEGER).setParameter(1, userId).uniqueResult();
+		if (lockedUserId == null) {
+			return false;
+		}
+
+		String lockoutTimeString = userSecurityStateDao.getValue(userId,
+		    OpenmrsConstants.USER_SECURITY_STATE_SECRET_ANSWER_LOCKOUT_TIMESTAMP);
+		long lockoutTime = -1;
+		if (StringUtils.isNotBlank(lockoutTimeString)) {
+			try {
+				lockoutTime = Long.parseLong(lockoutTimeString);
+			} catch (NumberFormatException e) {
+				log.warn("Removing the {} user security state of user {} because it does not hold a number: {}",
+				    OpenmrsConstants.USER_SECURITY_STATE_SECRET_ANSWER_LOCKOUT_TIMESTAMP, userId, lockoutTimeString);
+				userSecurityStateDao.delete(userId, OpenmrsConstants.USER_SECURITY_STATE_SECRET_ANSWER_LOCKOUT_TIMESTAMP);
+			}
+		}
+		if (lockoutTime > 0) {
+			if (System.currentTimeMillis() - lockoutTime <= getUnlockTimeMs()) {
+				// every answer while locked out restarts the wait
+				userSecurityStateDao.setValue(userId, OpenmrsConstants.USER_SECURITY_STATE_SECRET_ANSWER_LOCKOUT_TIMESTAMP,
+				    String.valueOf(System.currentTimeMillis()));
+				log.info("Refusing a secret answer for user {}: too many wrong answers", userId);
+				return false;
+			}
+			clearSecretAnswerAttempts(userId);
+		}
+
 		LoginCredential credentials = getLoginCredential(u);
 		String answerOnRecord = credentials.getSecretAnswer();
 		String hashedAnswer = Security.encodeString(answer.toLowerCase() + credentials.getSalt());
-		return (hashedAnswer.equals(answerOnRecord));
+		if (hashedAnswer.equals(answerOnRecord)) {
+			clearSecretAnswerAttempts(userId);
+			return true;
+		}
+
+		long attempts;
+		try {
+			attempts = userSecurityStateDao.increment(userId, OpenmrsConstants.USER_SECURITY_STATE_SECRET_ANSWER_ATTEMPTS);
+		} catch (DAOException e) {
+			log.warn("Resetting the {} user security state of user {} because it does not hold a number",
+			    OpenmrsConstants.USER_SECURITY_STATE_SECRET_ANSWER_ATTEMPTS, userId, e);
+			userSecurityStateDao.setValue(userId, OpenmrsConstants.USER_SECURITY_STATE_SECRET_ANSWER_ATTEMPTS, "1");
+			attempts = 1;
+		}
+		if (attempts >= getAllowedSecretAnswerAttempts()) {
+			userSecurityStateDao.setValue(userId, OpenmrsConstants.USER_SECURITY_STATE_SECRET_ANSWER_LOCKOUT_TIMESTAMP,
+			    String.valueOf(System.currentTimeMillis()));
+		}
+		return false;
+	}
+
+	private void clearSecretAnswerAttempts(Integer userId) {
+		userSecurityStateDao.delete(userId, OpenmrsConstants.USER_SECURITY_STATE_SECRET_ANSWER_ATTEMPTS);
+		userSecurityStateDao.delete(userId, OpenmrsConstants.USER_SECURITY_STATE_SECRET_ANSWER_LOCKOUT_TIMESTAMP);
+	}
+
+	private long getAllowedSecretAnswerAttempts() {
+		String value;
+		try {
+			Context.addProxyPrivilege(PrivilegeConstants.GET_GLOBAL_PROPERTIES);
+			value = Context.getAdministrationService().getGlobalProperty(OpenmrsConstants.GP_ALLOWED_SECRET_ANSWER_ATTEMPTS);
+		} finally {
+			Context.removeProxyPrivilege(PrivilegeConstants.GET_GLOBAL_PROPERTIES);
+		}
+		if (StringUtils.isBlank(value)) {
+			return DEFAULT_ALLOWED_SECRET_ANSWER_ATTEMPTS;
+		}
+		try {
+			return Long.parseLong(value.trim());
+		} catch (NumberFormatException e) {
+			log.error("Unable to convert the global property {} to a valid number. Using default value of {}.",
+			    OpenmrsConstants.GP_ALLOWED_SECRET_ANSWER_ATTEMPTS, DEFAULT_ALLOWED_SECRET_ANSWER_ATTEMPTS);
+			return DEFAULT_ALLOWED_SECRET_ANSWER_ATTEMPTS;
+		}
 	}
 	
 	/**

@@ -46,11 +46,10 @@ public class DatabaseIT implements LiquibaseProvider {
 	@BeforeEach
 	public void setup() throws Exception {
 		this.initializeDatabase();
-		this.dropAllDatabaseObjects();
 	}
 	
 	@AfterEach
-	public void tearDown() throws SQLException {
+	public final void tearDown() throws SQLException {
 		this.dropAllDatabaseObjects();
 	}
 	
