@@ -1310,6 +1310,7 @@ public final class OpenmrsConstants {
 	 * @since 2.9.0
 	 */
 	public static final String USER_SECURITY_STATE_SECRET_ANSWER_LOCKOUT_TIMESTAMP = "core.secretAnswerLockoutTimestamp";
+
 	/**
 	 * A user property name. The value should be a comma-separated ordered list of fully qualified
 	 * locales within which the user is a proficient speaker. The list should be ordered from the

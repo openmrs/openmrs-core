@@ -22,7 +22,8 @@ import org.slf4j.LoggerFactory;
  * Utility methods for the account lockout mechanism. The first lockout lasts the duration
  * configured in {@link OpenmrsConstants#GP_UNLOCK_ACCOUNT_WAITING_TIME}, and every consecutive
  * lockout doubles that duration up to
- * {@link OpenmrsConstants#GP_MAX_ACCOUNT_LOCKOUT_DURATION}.
+ * {@link OpenmrsConstants#GP_MAX_ACCOUNT_LOCKOUT_DURATION}; an initial duration configured above
+ * that maximum is honored as-is.
  */
 final class AccountLockoutUtil {
 	
