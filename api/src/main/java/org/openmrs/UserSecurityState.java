@@ -29,6 +29,7 @@ import javax.persistence.UniqueConstraint;
  * queries that name this entity as their synchronized query space, and never loads instances of it,
  * so that security state is never served from a cache; it fills the audit columns itself, with the
  * authenticated user of the calling thread, which is nobody while a login attempt is being counted.
+ * A row with an empty value stands for an entry that was removed.
  *
  * @since 3.0.0, 2.9.0
  */

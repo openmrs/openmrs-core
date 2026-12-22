@@ -424,6 +424,86 @@ public class UserServiceSecurityStateTest extends BaseContextSensitiveTest {
 	 * @see UserService#deleteSecurityState(User, String)
 	 */
 	@Test
+	public void deleteSecurityState_shouldReturnFalseWhenTheEntryWasAlreadyRemoved() {
+		service.saveSecurityState(admin(), PROPERTY, "value");
+
+		assertTrue(service.deleteSecurityState(admin(), PROPERTY));
+		assertFalse(service.deleteSecurityState(admin(), PROPERTY));
+	}
+
+	/**
+	 * A reference left in the row of a removed entry would prevent purging the user it points to.
+	 *
+	 * @see UserService#deleteSecurityState(User, String)
+	 */
+	@Test
+	public void deleteSecurityState_shouldNotLeaveReferencesToTheUsersWhoWroteTheEntry() {
+		service.saveSecurityState(admin(), PROPERTY, "value");
+		service.saveSecurityState(admin(), PROPERTY, "other");
+
+		service.deleteSecurityState(admin(), PROPERTY);
+
+		assertEquals(Arrays.asList(null, null), auditOf(PROPERTY));
+	}
+
+	/**
+	 * {@code auditOf} also fails if there is more than one row.
+	 *
+	 * @see UserService#saveSecurityState(User, String, String)
+	 */
+	@Test
+	public void setSecurityState_shouldRecordTheCallerAsTheCreatorWhenTheEntryWasRemovedBefore() {
+		User admin = admin();
+		service.saveSecurityState(admin, PROPERTY, "value");
+		service.deleteSecurityState(admin, PROPERTY);
+		User caller = authenticateAsTestUser();
+		Context.addProxyPrivilege(PrivilegeConstants.MANAGE_USER_SECURITY_STATE);
+
+		service.saveSecurityState(admin, PROPERTY, "other");
+
+		assertEquals("other", service.getSecurityState(admin, PROPERTY));
+		assertEquals(Arrays.asList(caller.getUserId(), null), auditOf(PROPERTY));
+	}
+
+	/**
+	 * @see UserService#saveSecurityStateIfValueMatches(User, String, String, String)
+	 */
+	@Test
+	public void compareAndSetSecurityState_shouldCreateTheEntryWhenExpectedValueIsNullAndTheEntryWasRemoved() {
+		service.saveSecurityState(admin(), PROPERTY, "value");
+		service.deleteSecurityState(admin(), PROPERTY);
+
+		assertTrue(service.saveSecurityStateIfValueMatches(admin(), PROPERTY, null, "other"));
+		assertEquals("other", service.getSecurityState(admin(), PROPERTY));
+	}
+
+	/**
+	 * @see UserService#saveSecurityStateIfValueMatches(User, String, String, String)
+	 */
+	@Test
+	public void compareAndSetSecurityState_shouldNotCreateTheEntryWhenExpectedValueIsEmptyAndTheEntryWasRemoved() {
+		service.saveSecurityState(admin(), PROPERTY, "value");
+		service.deleteSecurityState(admin(), PROPERTY);
+
+		assertFalse(service.saveSecurityStateIfValueMatches(admin(), PROPERTY, "", "other"));
+		assertNull(service.getSecurityState(admin(), PROPERTY));
+	}
+
+	/**
+	 * @see UserService#incrementSecurityState(User, String)
+	 */
+	@Test
+	public void incrementSecurityState_shouldStartAgainFromOneWhenTheEntryWasRemoved() {
+		service.saveSecurityState(admin(), PROPERTY, "41");
+		service.deleteSecurityState(admin(), PROPERTY);
+
+		assertEquals(1, service.incrementSecurityState(admin(), PROPERTY));
+	}
+
+	/**
+	 * @see UserService#deleteSecurityState(User, String)
+	 */
+	@Test
 	public void deleteSecurityState_shouldFailForANullUser() {
 		assertThrows(APIException.class, () -> service.deleteSecurityState(null, PROPERTY));
 	}

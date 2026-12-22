@@ -12,7 +12,8 @@ package org.openmrs.api.db;
 /**
  * Database access for the per-user security state kept in the user_security_state table. Every
  * method reads and writes the database directly; nothing is served from a cached
- * {@link org.openmrs.User}.
+ * {@link org.openmrs.User}. An empty value stands for an entry that was removed, so callers must
+ * not store one.
  *
  * @see org.openmrs.api.UserService#getSecurityState(org.openmrs.User, String)
  * @since 3.0.0, 2.9.0
@@ -31,7 +32,7 @@ public interface UserSecurityStateDAO {
 	 *
 	 * @param userId the id of the user
 	 * @param property the key of the entry
-	 * @param value the value to store, never null
+	 * @param value the value to store, never null or empty
 	 */
 	void setValue(Integer userId, String property, String value);
 	
@@ -42,7 +43,7 @@ public interface UserSecurityStateDAO {
 	 * @param userId the id of the user
 	 * @param property the key of the entry
 	 * @param expectedValue the value the entry must currently have, or null for "no entry"
-	 * @param newValue the value to store, never null
+	 * @param newValue the value to store, never null or empty
 	 * @return true if the entry was changed, false if its current value was not the expected one
 	 */
 	boolean compareAndSet(Integer userId, String property, String expectedValue, String newValue);
