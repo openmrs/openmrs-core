@@ -36,6 +36,7 @@ import org.springframework.test.context.TestContext;
 import org.springframework.test.context.TestExecutionListeners;
 import org.springframework.test.context.support.AbstractTestExecutionListener;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
@@ -161,8 +162,9 @@ public class UserServiceSecurityStateConcurrencyIT extends BaseContextSensitiveN
 	}
 
 	/**
-	 * Concurrent forgot-password requests for different users each write a user's first answer count.
-	 * Under REPEATABLE READ those first writes deadlock often enough to need many rounds to be sure.
+	 * Concurrent forgot-password requests for different users each write a user's answer count. The
+	 * first round inserts the counts, which can deadlock under REPEATABLE READ; later rounds create
+	 * them again after they were cleared.
 	 *
 	 * @see UserService#isSecretAnswer(User, String)
 	 */
@@ -197,6 +199,60 @@ public class UserServiceSecurityStateConcurrencyIT extends BaseContextSensitiveN
 		} finally {
 			pool.shutdownNow();
 		}
+	}
+
+	/**
+	 * InnoDB keeps a deleted row, marked as deleted, until no older snapshot can see it. Inserting the
+	 * same key again before then locks the gap up to the next user's entry, so two users whose counts
+	 * were just cleared could deadlock. The open snapshot here makes that state last.
+	 *
+	 * @see UserService#isSecretAnswer(User, String)
+	 */
+	@Test
+	void isSecretAnswer_shouldNotWaitForAnotherUserWhenBothCountsWereJustCleared() throws Exception {
+		int lowerUserId = 503;
+		int higherUserId = 504;
+		String property = OpenmrsConstants.USER_SECURITY_STATE_SECRET_ANSWER_ATTEMPTS;
+		for (int id : new int[] { lowerUserId, higherUserId }) {
+			Context.getUserService().saveSecurityState(new User(id), property, "1");
+		}
+		CountDownLatch snapshotTaken = new CountDownLatch(1);
+		CountDownLatch higherUserCounted = new CountDownLatch(1);
+		CountDownLatch finish = new CountDownLatch(1);
+		ExecutorService pool = Executors.newFixedThreadPool(3);
+		try {
+			Future<?> snapshot = pool.submit(() -> inTransaction(TransactionDefinition.ISOLATION_REPEATABLE_READ, () -> {
+				applicationContext.getBean("sessionFactory", SessionFactory.class).getCurrentSession()
+				        .createNativeQuery("select count(*) from user_security_state").getSingleResult();
+				snapshotTaken.countDown();
+				await(finish);
+			}));
+			await(snapshotTaken);
+			for (int id : new int[] { lowerUserId, higherUserId }) {
+				assertTrue(Context.getUserService().deleteSecurityState(new User(id), property));
+			}
+
+			Future<?> higherUser = pool.submit(() -> inTransaction(TransactionDefinition.ISOLATION_READ_COMMITTED, () -> {
+				assertFalse(Context.getUserService().isSecretAnswer(new User(higherUserId), "wrong answer"));
+				higherUserCounted.countDown();
+				await(finish);
+			}));
+			await(higherUserCounted);
+			Future<?> lowerUser = pool.submit(() -> inTransaction(TransactionDefinition.ISOLATION_READ_COMMITTED,
+			    () -> assertFalse(Context.getUserService().isSecretAnswer(new User(lowerUserId), "wrong answer"))));
+
+			lowerUser.get(10, TimeUnit.SECONDS);
+			finish.countDown();
+			higherUser.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+			snapshot.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+		} finally {
+			finish.countDown();
+			pool.shutdown();
+			pool.awaitTermination(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+		}
+
+		assertEquals("1", Context.getUserService().getSecurityState(new User(lowerUserId), property));
+		assertEquals("1", Context.getUserService().getSecurityState(new User(higherUserId), property));
 	}
 
 	/**
@@ -306,6 +362,23 @@ public class UserServiceSecurityStateConcurrencyIT extends BaseContextSensitiveN
 			Context.authenticate("admin", "test");
 			Context.addProxyPrivilege(PrivilegeConstants.MANAGE_USER_SECURITY_STATE);
 			return call.call();
+		} finally {
+			Context.closeSession();
+		}
+	}
+
+	/**
+	 * Runs {@code work} in its own unauthenticated session, in one transaction.
+	 */
+	private void inTransaction(int isolationLevel, Runnable work) {
+		Context.openSession();
+		try {
+			TransactionTemplate template = transactionTemplate();
+			template.setIsolationLevel(isolationLevel);
+			template.execute(status -> {
+				work.run();
+				return null;
+			});
 		} finally {
 			Context.closeSession();
 		}

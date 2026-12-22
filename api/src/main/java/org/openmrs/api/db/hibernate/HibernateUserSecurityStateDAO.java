@@ -33,6 +33,12 @@ import org.springframework.stereotype.Repository;
  * conditional write then compares the current value in Java (so the comparison is exact on every
  * database, whatever the column's collation), which serializes the writes for one user without
  * blocking other users.
+ * <p>
+ * Removing an entry empties its value and keeps the row, and an entry with an empty value is
+ * treated as missing. Deleting the row instead would let failed logins of different users deadlock:
+ * InnoDB keeps a deleted row for a while, and inserting the same key again before it is gone locks
+ * the gap up to the next user's entry. Only {@link #deleteAll(Integer)} deletes rows, because it is
+ * followed by the deletion of the user.
  *
  * @since 3.0.0, 2.9.0
  */
@@ -51,8 +57,9 @@ public class HibernateUserSecurityStateDAO implements UserSecurityStateDAO {
 	 */
 	@Override
 	public String getValue(Integer userId, String property) {
-		return select("select property_value from user_security_state where user_id = ?1 and property = ?2", userId,
+		String value = select("select property_value from user_security_state where user_id = ?1 and property = ?2", userId,
 		    property);
+		return isMissing(value) ? null : value;
 	}
 
 	/**
@@ -61,8 +68,9 @@ public class HibernateUserSecurityStateDAO implements UserSecurityStateDAO {
 	@Override
 	public void setValue(Integer userId, String property, String value) {
 		lockUser(userId);
-		if (getValueForUpdate(userId, property) == null) {
-			insert(userId, property, value);
+		String current = getValueForUpdate(userId, property);
+		if (isMissing(current)) {
+			create(userId, property, current, value);
 		} else {
 			update(userId, property, value);
 		}
@@ -76,13 +84,13 @@ public class HibernateUserSecurityStateDAO implements UserSecurityStateDAO {
 		lockUser(userId);
 		String current = getValueForUpdate(userId, property);
 		if (expectedValue == null) {
-			if (current != null) {
+			if (!isMissing(current)) {
 				return false;
 			}
-			insert(userId, property, newValue);
+			create(userId, property, current, newValue);
 			return true;
 		}
-		if (!expectedValue.equals(current)) {
+		if (isMissing(current) || !expectedValue.equals(current)) {
 			return false;
 		}
 		update(userId, property, newValue);
@@ -95,10 +103,12 @@ public class HibernateUserSecurityStateDAO implements UserSecurityStateDAO {
 	@Override
 	public boolean deleteIfValueMatches(Integer userId, String property, String expectedValue) {
 		lockUser(userId);
-		if (!expectedValue.equals(getValueForUpdate(userId, property))) {
+		String current = getValueForUpdate(userId, property);
+		if (isMissing(current) || !expectedValue.equals(current)) {
 			return false;
 		}
-		return deleteEntry(userId, property);
+		clear(userId, property);
+		return true;
 	}
 
 	/**
@@ -107,7 +117,11 @@ public class HibernateUserSecurityStateDAO implements UserSecurityStateDAO {
 	@Override
 	public boolean delete(Integer userId, String property) {
 		lockUser(userId);
-		return deleteEntry(userId, property);
+		if (isMissing(getValueForUpdate(userId, property))) {
+			return false;
+		}
+		clear(userId, property);
+		return true;
 	}
 
 	/**
@@ -117,8 +131,8 @@ public class HibernateUserSecurityStateDAO implements UserSecurityStateDAO {
 	public long increment(Integer userId, String property) {
 		lockUser(userId);
 		String current = getValueForUpdate(userId, property);
-		if (current == null) {
-			insert(userId, property, "1");
+		if (isMissing(current)) {
+			create(userId, property, current, "1");
 			return 1;
 		}
 		long next;
@@ -166,14 +180,44 @@ public class HibernateUserSecurityStateDAO implements UserSecurityStateDAO {
 		}
 	}
 
+	/**
+	 * @return the stored value, empty when the entry was removed, or null when there is no row
+	 */
 	private String getValueForUpdate(Integer userId, String property) {
 		return select("select property_value from user_security_state where user_id = ?1 and property = ?2 for update",
 		    userId, property);
 	}
 
-	private boolean deleteEntry(Integer userId, String property) {
-		return mutation("delete from user_security_state where user_id = ?1 and property = ?2").setParameter(1, userId)
-		        .setParameter(2, property).executeUpdate() > 0;
+	private static boolean isMissing(String value) {
+		return value == null || value.isEmpty();
+	}
+
+	/**
+	 * Creates an entry that is missing, reusing the row of a removed one.
+	 */
+	private void create(Integer userId, String property, String current, String value) {
+		if (current == null) {
+			insert(userId, property, value);
+		} else {
+			restore(userId, property, value);
+		}
+	}
+
+	/**
+	 * Removes the entry but keeps its row. The row must not go on referencing the users who wrote the
+	 * entry, or the foreign keys would prevent purging them.
+	 */
+	private void clear(Integer userId, String property) {
+		mutation("update user_security_state set property_value = '', creator = null, changed_by = null, date_changed = ?1 "
+		        + "where user_id = ?2 and property = ?3").setParameter(1, now()).setParameter(2, userId)
+		        .setParameter(3, property).executeUpdate();
+	}
+
+	private void restore(Integer userId, String property, String value) {
+		mutation("update user_security_state set property_value = ?1, creator = ?2, date_created = ?3, changed_by = null, "
+		        + "date_changed = null where user_id = ?4 and property = ?5").setParameter(1, value)
+		        .setParameter(2, actorUserId(), StandardBasicTypes.INTEGER).setParameter(3, now()).setParameter(4, userId)
+		        .setParameter(5, property).executeUpdate();
 	}
 
 	private void insert(Integer userId, String property, String value) {
