@@ -17,7 +17,11 @@ import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
 
+import org.hibernate.FlushMode;
+import org.hibernate.Session;
 import org.hibernate.SessionFactory;
+import org.hibernate.query.NativeQuery;
+import org.openmrs.DrugOrder;
 import org.openmrs.MedicationDispense;
 import org.openmrs.api.db.MedicationDispenseDAO;
 import org.openmrs.parameter.MedicationDispenseCriteria;
@@ -78,6 +82,29 @@ public class HibernateMedicationDispenseDAO implements MedicationDispenseDAO {
 	@Override
 	public MedicationDispense saveMedicationDispense(MedicationDispense medicationDispense) {
 		return HibernateUtil.saveOrUpdate(sessionFactory.getCurrentSession(), medicationDispense);
+	}
+
+	@Override
+	public boolean isSavedAsActiveDispenseOf(MedicationDispense medicationDispense, DrugOrder drugOrder) {
+		if (medicationDispense.getMedicationDispenseId() == null || drugOrder.getOrderId() == null) {
+			return false;
+		}
+		// avoid premature flushes when this internal method is called from inside a service method
+		Session session = sessionFactory.getCurrentSession();
+		FlushMode flushMode = session.getHibernateFlushMode();
+		session.setHibernateFlushMode(FlushMode.MANUAL);
+		try {
+			NativeQuery<Long> sql = session.createNativeQuery(
+			    "select count(*) from medication_dispense "
+			            + "where medication_dispense_id = :id and drug_order_id = :orderId and voided = :voided",
+			    Long.class);
+			sql.setParameter("id", medicationDispense.getMedicationDispenseId());
+			sql.setParameter("orderId", drugOrder.getOrderId());
+			sql.setParameter("voided", false);
+			return sql.uniqueResult() > 0;
+		} finally {
+			session.setHibernateFlushMode(flushMode);
+		}
 	}
 
 	@Override

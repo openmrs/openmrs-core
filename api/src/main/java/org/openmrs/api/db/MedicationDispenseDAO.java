@@ -11,6 +11,7 @@ package org.openmrs.api.db;
 
 import java.util.List;
 
+import org.openmrs.DrugOrder;
 import org.openmrs.MedicationDispense;
 import org.openmrs.parameter.MedicationDispenseCriteria;
 
@@ -51,6 +52,17 @@ public interface MedicationDispenseDAO {
 	 * @param medicationDispense - the MedicationDispense to be saved
 	 */
 	MedicationDispense saveMedicationDispense(MedicationDispense medicationDispense);
+
+	/**
+	 * Checks what is currently saved in the database for the given dispense, ignoring any unsaved
+	 * changes to it.
+	 *
+	 * @param medicationDispense the dispense to check
+	 * @param drugOrder the drug order to compare with
+	 * @return true if the dispense is saved as not voided and for the given drug order
+	 * @since 3.0.0
+	 */
+	boolean isSavedAsActiveDispenseOf(MedicationDispense medicationDispense, DrugOrder drugOrder);
 
 	/**
 	 * Remove a MedicationDispense from the database.

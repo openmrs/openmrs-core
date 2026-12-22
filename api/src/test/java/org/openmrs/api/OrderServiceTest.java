@@ -109,6 +109,8 @@ import static org.openmrs.test.TestUtil.containsId;
  */
 public class OrderServiceTest extends BaseContextSensitiveTest {
 
+	private static final String MEDICATION_DISPENSE_DATA = "org/openmrs/api/include/MedicationDispenseServiceTest-initialData.xml";
+
 	private static final String OTHER_ORDER_FREQUENCIES_XML = "org/openmrs/api/include/OrderServiceTest-otherOrderFrequencies.xml";
 
 	protected static final String ORDER_SET = "org/openmrs/api/include/OrderSetServiceTest-general.xml";
@@ -3056,6 +3058,34 @@ public class OrderServiceTest extends BaseContextSensitiveTest {
 		assertNotNull(order.getDateVoided());
 		assertNotNull(order.getVoidedBy());
 		assertNotNull(order.getVoidReason());
+	}
+
+	/**
+	 * @see OrderService#voidOrder(org.openmrs.Order, String)
+	 */
+	@Test
+	public void voidOrder_shouldFailIfTheDrugOrderHasANonVoidedMedicationDispense() {
+		executeDataSet(MEDICATION_DISPENSE_DATA);
+		Order order = orderService.getOrder(2);
+
+		CannotVoidDispensedOrderException exception = assertThrows(CannotVoidDispensedOrderException.class,
+		    () -> orderService.voidOrder(order, "None"));
+		assertThat(exception.getMessage(), is(messageSourceService.getMessage("Order.cannot.void.dispensed", null, null)));
+	}
+
+	/**
+	 * @see OrderService#voidOrder(org.openmrs.Order, String)
+	 */
+	@Test
+	public void voidOrder_shouldVoidADrugOrderWhoseMedicationDispensesAreAllVoided() {
+		executeDataSet(MEDICATION_DISPENSE_DATA);
+		MedicationDispenseService medicationDispenseService = Context.getMedicationDispenseService();
+		medicationDispenseService.voidMedicationDispense(medicationDispenseService.getMedicationDispense(1), "None");
+		Order order = orderService.getOrder(2);
+
+		orderService.voidOrder(order, "None");
+
+		assertTrue(order.getVoided());
 	}
 
 	/**

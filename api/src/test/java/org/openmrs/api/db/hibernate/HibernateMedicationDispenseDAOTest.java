@@ -18,6 +18,7 @@ import org.openmrs.Encounter;
 import org.openmrs.MedicationDispense;
 import org.openmrs.Patient;
 import org.openmrs.api.builder.MedicationDispenseBuilder;
+import org.openmrs.api.context.Context;
 import org.openmrs.api.db.AdministrationDAO;
 import org.openmrs.api.db.MedicationDispenseDAO;
 import org.openmrs.parameter.MedicationDispenseCriteria;
@@ -27,8 +28,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.is;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Unit tests for the HibernateMedicationDispenseDAO
@@ -44,6 +47,36 @@ public class HibernateMedicationDispenseDAOTest extends BaseContextSensitiveTest
 	@BeforeEach
 	public void setUp() {
 		executeDataSet("org/openmrs/api/include/MedicationDispenseServiceTest-initialData.xml");
+	}
+
+	/**
+	 * @see MedicationDispenseDAO#isSavedAsActiveDispenseOf(MedicationDispense, DrugOrder)
+	 */
+	@Test
+	public void isSavedAsActiveDispenseOf_shouldReturnTrueOnlyForASavedActiveDispenseOfTheDrugOrder() {
+		DrugOrder order1 = (DrugOrder) Context.getOrderService().getOrder(1);
+		DrugOrder order2 = (DrugOrder) Context.getOrderService().getOrder(2);
+		MedicationDispense activeOnOrder2 = medicationDispenseDAO.getMedicationDispense(1);
+		MedicationDispense voidedOnOrder2 = medicationDispenseDAO.getMedicationDispense(2);
+
+		assertTrue(medicationDispenseDAO.isSavedAsActiveDispenseOf(activeOnOrder2, order2));
+		assertFalse(medicationDispenseDAO.isSavedAsActiveDispenseOf(activeOnOrder2, order1));
+		assertFalse(medicationDispenseDAO.isSavedAsActiveDispenseOf(voidedOnOrder2, order2));
+		assertFalse(medicationDispenseDAO.isSavedAsActiveDispenseOf(new MedicationDispense(), order2));
+	}
+
+	/**
+	 * @see MedicationDispenseDAO#isSavedAsActiveDispenseOf(MedicationDispense, DrugOrder)
+	 */
+	@Test
+	public void isSavedAsActiveDispenseOf_shouldIgnoreUnsavedChanges() {
+		DrugOrder order1 = (DrugOrder) Context.getOrderService().getOrder(1);
+		DrugOrder order2 = (DrugOrder) Context.getOrderService().getOrder(2);
+		MedicationDispense dispense = medicationDispenseDAO.getMedicationDispense(1);
+		dispense.setDrugOrder(order1);
+
+		assertTrue(medicationDispenseDAO.isSavedAsActiveDispenseOf(dispense, order2));
+		assertFalse(medicationDispenseDAO.isSavedAsActiveDispenseOf(dispense, order1));
 	}
 
 	/**

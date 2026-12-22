@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.openmrs.DrugOrder;
 import org.openmrs.MedicationDispense;
 import org.openmrs.api.builder.MedicationDispenseBuilder;
+import org.openmrs.api.context.Context;
 import org.openmrs.api.db.hibernate.HibernateMedicationDispenseDAOTest;
 import org.openmrs.parameter.MedicationDispenseCriteria;
 import org.openmrs.parameter.MedicationDispenseCriteriaBuilder;
@@ -174,6 +175,101 @@ public class MedicationDispenseServiceTest extends BaseContextSensitiveTest {
 		assertThat(saved.getFormNamespaceAndPath(), is("newNamespace^newPath"));
 		List<MedicationDispense> allAfter = medicationDispenseService.getMedicationDispenseByCriteria(criteria);
 		assertThat(allAfter.size(), is(allBefore.size()));
+	}
+
+	/**
+	 * @see MedicationDispenseService#saveMedicationDispense(MedicationDispense)
+	 */
+	@Test
+	public void saveMedicationDispense_shouldFailForANewMedicationDispenseOnAVoidedOrder() {
+		voidOrderWithoutCheckingDispenses(1);
+		MedicationDispenseBuilder b = new MedicationDispenseBuilder();
+		b.withPatient(7).withConcept(88).withStatus(11111, 11210).withDrugOrder(1);
+		MedicationDispense dispense = b.build();
+
+		APIException exception = assertThrows(APIException.class,
+		    () -> medicationDispenseService.saveMedicationDispense(dispense));
+		assertThat(exception.getMessage(),
+		    is(Context.getMessageSourceService().getMessage("MedicationDispense.cannot.dispense.voidedOrder", null, null)));
+	}
+
+	/**
+	 * @see MedicationDispenseService#unvoidMedicationDispense(MedicationDispense)
+	 */
+	@Test
+	public void unvoidMedicationDispense_shouldFailIfTheDrugOrderIsVoided() {
+		voidOrderWithoutCheckingDispenses(2);
+		MedicationDispense voidedDispense = medicationDispenseService.getMedicationDispense(2);
+		assertTrue(voidedDispense.getVoided());
+
+		assertThrows(APIException.class, () -> medicationDispenseService.unvoidMedicationDispense(voidedDispense));
+	}
+
+	/**
+	 * @see MedicationDispenseService#voidMedicationDispense(MedicationDispense, String)
+	 */
+	@Test
+	public void voidMedicationDispense_shouldVoidADispenseWhoseDrugOrderIsVoided() {
+		voidOrderWithoutCheckingDispenses(2);
+		MedicationDispense dispense = medicationDispenseService.getMedicationDispense(1);
+
+		dispense = medicationDispenseService.voidMedicationDispense(dispense, "Order was voided");
+
+		assertTrue(dispense.getVoided());
+	}
+
+	/**
+	 * @see MedicationDispenseService#saveMedicationDispense(MedicationDispense)
+	 */
+	@Test
+	public void saveMedicationDispense_shouldUpdateAnExistingMedicationDispenseWhoseDrugOrderIsVoided() {
+		voidOrderWithoutCheckingDispenses(2);
+		MedicationDispense dispense = medicationDispenseService.getMedicationDispense(1);
+		dispense.setFormNamespaceAndPath("newNamespace^newPath");
+
+		MedicationDispense saved = medicationDispenseService.saveMedicationDispense(dispense);
+
+		assertThat(saved.getFormNamespaceAndPath(), is("newNamespace^newPath"));
+	}
+
+	/**
+	 * @see MedicationDispenseService#saveMedicationDispense(MedicationDispense)
+	 */
+	@Test
+	public void saveMedicationDispense_shouldFailToMoveAnExistingMedicationDispenseToAVoidedOrder() {
+		voidOrderWithoutCheckingDispenses(1);
+		MedicationDispense dispense = medicationDispenseService.getMedicationDispense(1);
+		dispense.setDrugOrder((DrugOrder) orderService.getOrder(1));
+
+		assertThrows(APIException.class, () -> medicationDispenseService.saveMedicationDispense(dispense));
+	}
+
+	/**
+	 * @see MedicationDispenseService#saveMedicationDispense(MedicationDispense)
+	 */
+	@Test
+	public void saveMedicationDispense_shouldFailToUnvoidAMedicationDispenseOnAVoidedOrderBySavingIt() {
+		voidOrderWithoutCheckingDispenses(2);
+		MedicationDispense voidedDispense = medicationDispenseService.getMedicationDispense(2);
+		voidedDispense.setVoided(false);
+		voidedDispense.setVoidReason(null);
+		voidedDispense.setVoidedBy(null);
+		voidedDispense.setDateVoided(null);
+
+		assertThrows(APIException.class, () -> medicationDispenseService.saveMedicationDispense(voidedDispense));
+	}
+
+	/**
+	 * Voids an order the way existing data was voided before dispensed orders could no longer be
+	 * voided, leaving any medication dispenses on it active.
+	 */
+	private void voidOrderWithoutCheckingDispenses(Integer orderId) {
+		DrugOrder order = (DrugOrder) orderService.getOrder(orderId);
+		order.setVoided(true);
+		order.setVoidReason("Testing");
+		order.setVoidedBy(Context.getAuthenticatedUser());
+		order.setDateVoided(new Date());
+		Context.flushSession();
 	}
 
 	/**

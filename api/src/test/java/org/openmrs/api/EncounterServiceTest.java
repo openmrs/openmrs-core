@@ -1041,6 +1041,20 @@ public class EncounterServiceTest extends BaseContextSensitiveTest {
 	 * @see EncounterService#voidEncounter(Encounter,String)
 	 */
 	@Test
+	public void voidEncounter_shouldFailIfTheEncounterHasADispensedDrugOrder() {
+		executeDataSet("org/openmrs/api/include/MedicationDispenseServiceTest-initialData.xml");
+		EncounterService encounterService = Context.getEncounterService();
+		// encounter 6 has drug order 2, which has a non-voided medication dispense
+		Encounter encounter = encounterService.getEncounter(6);
+
+		assertThrows(CannotVoidDispensedOrderException.class,
+		    () -> encounterService.voidEncounter(encounter, "Just Testing"));
+	}
+
+	/**
+	 * @see EncounterService#voidEncounter(Encounter,String)
+	 */
+	@Test
 	public void voidEncounter_shouldCascadeToOrders() {
 		EncounterService encounterService = Context.getEncounterService();
 
