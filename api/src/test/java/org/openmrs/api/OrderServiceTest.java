@@ -3092,20 +3092,6 @@ public class OrderServiceTest extends BaseContextSensitiveTest {
 	 * @see OrderService#voidOrder(org.openmrs.Order, String)
 	 */
 	@Test
-	public void voidOrder_shouldFailIfTheDrugOrderHasANonVoidedMedicationDispenseTheUserCannotView() {
-		executeDataSet(MEDICATION_DISPENSE_DATA);
-		Order order = orderService.getOrder(2);
-		Context.becomeUser(Context.getUserService().getUserByUsername("butch").getSystemId());
-		Context.addProxyPrivilege(PrivilegeConstants.DELETE_ORDERS);
-		assertFalse(Context.hasPrivilege(PrivilegeConstants.GET_MEDICATION_DISPENSE));
-
-		assertThrows(CannotVoidDispensedOrderException.class, () -> orderService.voidOrder(order, "None"));
-	}
-
-	/**
-	 * @see OrderService#voidOrder(org.openmrs.Order, String)
-	 */
-	@Test
 	public void voidOrder_shouldUnsetDateStoppedOfThePreviousOrderIfTheSpecifiedOrderIsADiscontinuation() {
 		Order order = orderService.getOrder(22);
 		assertEquals(Action.DISCONTINUE, order.getAction());

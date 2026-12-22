@@ -68,7 +68,6 @@ import org.openmrs.parameter.OrderSearchCriteria;
 import org.openmrs.util.ConfigUtil;
 import org.openmrs.util.OpenmrsConstants;
 import org.openmrs.util.OpenmrsUtil;
-import org.openmrs.util.PrivilegeConstants;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -545,13 +544,9 @@ public class OrderServiceImpl extends BaseOpenmrsService implements OrderService
 		}
 		MedicationDispenseCriteria criteria = new MedicationDispenseCriteriaBuilder().setDrugOrder((DrugOrder) realOrder)
 		        .build();
-		// the check must see every dispense, whether or not the current user may view them
-		Context.addProxyPrivilege(PrivilegeConstants.GET_MEDICATION_DISPENSE);
-		try {
-			return !Context.getMedicationDispenseService().getMedicationDispenseByCriteria(criteria).isEmpty();
-		} finally {
-			Context.removeProxyPrivilege(PrivilegeConstants.GET_MEDICATION_DISPENSE);
-		}
+		// note: this requires the current user to have the Get Medication Dispense privilege, so voiding a drug order
+		// also requires it
+		return !Context.getMedicationDispenseService().getMedicationDispenseByCriteria(criteria).isEmpty();
 	}
 
 	/**
