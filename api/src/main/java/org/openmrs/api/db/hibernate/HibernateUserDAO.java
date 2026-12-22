@@ -480,21 +480,24 @@ public class HibernateUserDAO implements UserDAO {
 	 */
 	@Override
 	public boolean isLockedOut(User user) {
-		String lockoutTime = userSecurityStateDao.getValue(user.getUserId(),
-		    OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP);
-		if (lockoutTime == null) {
+		Long lockoutStart = AccountLockoutUtil.getLockoutStartMs(userSecurityStateDao.getValue(user.getUserId(),
+		    OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP));
+		if (lockoutStart == null) {
 			return false;
 		}
-		try {
-			return System.currentTimeMillis() - Long.parseLong(lockoutTime) <= getUnlockTimeMs();
-		} catch (NumberFormatException e) {
-			return false;
-		}
+		long lockoutEnd = AccountLockoutUtil.getLockoutEndTimeMs(lockoutStart, getLockoutCount(user.getUserId()));
+		return System.currentTimeMillis() < lockoutEnd;
 	}
 
 	private void unlock(Integer userId) {
 		userSecurityStateDao.delete(userId, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS);
 		userSecurityStateDao.delete(userId, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP);
+		userSecurityStateDao.delete(userId, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_COUNT);
+	}
+
+	private long getLockoutCount(Integer userId) {
+		return AccountLockoutUtil
+		        .getLockoutCount(userSecurityStateDao.getValue(userId, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_COUNT));
 	}
 
 	private long getUnlockTimeMs() {
@@ -521,7 +524,7 @@ public class HibernateUserDAO implements UserDAO {
 			return DEFAULT_UNLOCK_ACCOUNT_WAITING_TIME;
 		}
 	}
-	
+
 	/**
 	 * @see org.openmrs.api.UserService#changePassword(java.lang.String, java.lang.String)
 	 */
