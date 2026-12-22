@@ -276,6 +276,32 @@ public class ConceptServiceImplTest extends BaseContextSensitiveTest {
 	 * @see ConceptServiceImpl#saveConcept(Concept)
 	 */
 	@Test
+	public void saveConcept_shouldPersistCaseOnlyNameChange() {
+		//Given
+		Concept concept = new Concept();
+		concept.addName(new ConceptName("hiv test", new Locale("en", "US")));
+		concept.addDescription(new ConceptDescription("some description", null));
+		concept.setDatatype(new ConceptDatatype(1));
+		concept.setConceptClass(new ConceptClass(1));
+		Integer conceptId = conceptService.saveConcept(concept).getConceptId();
+		Context.flushSession();
+
+		//When
+		Concept toRename = conceptService.getConcept(conceptId);
+		toRename.getName().setName("HIV test");
+		conceptService.saveConcept(toRename);
+		Context.flushSession();
+		Context.clearSession();
+
+		//Then
+		Concept reloaded = conceptService.getConcept(conceptId);
+		assertEquals("HIV test", reloaded.getName().getName());
+	}
+
+	/**
+	 * @see ConceptServiceImpl#saveConcept(Concept)
+	 */
+	@Test
 	public void saveConcept_shouldForceSetFlagIfSetMembersExist() {
 		//Given
 		Concept concept = new Concept();
