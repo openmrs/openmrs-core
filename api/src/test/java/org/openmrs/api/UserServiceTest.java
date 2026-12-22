@@ -710,6 +710,13 @@ public class UserServiceTest extends BaseContextSensitiveTest {
 	 * @see UserService#isLockedOut(User)
 	 */
 	@Test
+	public void isLockedOut_shouldDoubleForRepeatedLockouts() {
+		User user = setLockoutState(System.currentTimeMillis() - TimeUnit.MINUTES.toMillis(15), "2");
+
+		assertTrue(userService.isLockedOut(user));
+	}
+
+	@Test
 	public void isLockedOut_shouldFailWithoutTheGetUsersPrivilege() {
 		executeDataSet(XML_FILENAME_WITH_DATA_FOR_CHANGE_PASSWORD_ACTION);
 		User user = userService.getUser(6001);

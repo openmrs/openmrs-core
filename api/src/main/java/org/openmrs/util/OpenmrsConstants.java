@@ -609,7 +609,7 @@ public final class OpenmrsConstants {
 	 * {@link #GP_MAX_ACCOUNT_LOCKOUT_DURATION}; a value configured above that maximum is honored
 	 * as-is. The default is ten minutes.
 	 *
-	 * @since 2.7.0
+	 * @since 2.9.0
 	 */
 	public static final String GP_UNLOCK_ACCOUNT_WAITING_TIME  = "security.unlockAccountWaitingTime";
 
@@ -1285,9 +1285,10 @@ public final class OpenmrsConstants {
 	/**
 	 * Key of the security state entry that stores the number of consecutive lockouts this user has had.
 	 * The value determines the lockout duration and is reset after a successful login, any password
-	 * change or an administrative unlock.
+	 * change or an administrative unlock through
+	 * {@link org.openmrs.api.UserService#unlockUser(org.openmrs.User)}.
 	 *
-	 * @since 3.0.0, 2.9.0
+	 * @since 2.9.0
 	 */
 	public static final String USER_SECURITY_STATE_LOCKOUT_COUNT = "core.lockoutCount";
 

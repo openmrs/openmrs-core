@@ -499,7 +499,7 @@ public class HibernateUserDAO implements UserDAO {
 		return AccountLockoutUtil
 		        .getLockoutCount(userSecurityStateDao.getValue(userId, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_COUNT));
 	}
-	
+
 	private long getUnlockTimeMs() {
 		try {
 			Context.addProxyPrivilege(PrivilegeConstants.GET_GLOBAL_PROPERTIES);
