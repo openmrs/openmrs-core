@@ -544,8 +544,6 @@ public class OrderServiceImpl extends BaseOpenmrsService implements OrderService
 		}
 		MedicationDispenseCriteria criteria = new MedicationDispenseCriteriaBuilder().setDrugOrder((DrugOrder) realOrder)
 		        .build();
-		// note: this requires the current user to have the Get Medication Dispense privilege, so voiding a drug order
-		// also requires it
 		return !Context.getMedicationDispenseService().getMedicationDispenseByCriteria(criteria).isEmpty();
 	}
 
