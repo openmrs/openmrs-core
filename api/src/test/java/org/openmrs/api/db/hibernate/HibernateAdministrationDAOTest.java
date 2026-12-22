@@ -220,4 +220,28 @@ public class HibernateAdministrationDAOTest extends BaseContextSensitiveTest {
 	public void getStoredGlobalPropertyName_shouldReturnNullIfNoPropertyMatches() {
 		assertNull(dao.getStoredGlobalPropertyName("no.such.property"));
 	}
+
+	@Test
+	public void getGlobalPropertyValue_shouldReturnTheValueOfAProperty() {
+		executeDataSet(ADMIN_GLOBAL_PROPERTIES_XML);
+
+		assertEquals("anothervalue", dao.getGlobalPropertyValue("another-global-property"));
+	}
+
+	@Test
+	public void getGlobalPropertyValue_shouldReturnAValueSavedEarlierInTheTransaction() {
+		dao.saveGlobalProperty(new GlobalProperty("module.testmodule.version", "1.0.0"));
+
+		assertEquals("1.0.0", dao.getGlobalPropertyValue("module.testmodule.version"));
+	}
+
+	@Test
+	public void getGlobalPropertyValue_shouldReturnNullIfNoPropertyMatches() {
+		assertNull(dao.getGlobalPropertyValue("no.such.property"));
+	}
+
+	@Test
+	public void getGlobalPropertyValue_shouldFailGivenANullPropertyName() {
+		assertThrows(IllegalArgumentException.class, () -> dao.getGlobalPropertyValue(null));
+	}
 }

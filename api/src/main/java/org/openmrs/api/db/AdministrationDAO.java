@@ -46,6 +46,18 @@ public interface AdministrationDAO {
 	public String getStoredGlobalPropertyName(String propertyName);
 
 	/**
+	 * Gets the value of the global property stored under <code>propertyName</code>, reading only the
+	 * name and value columns of global_property. Unlike {@link #getGlobalProperty(String)} it does not
+	 * load a {@link GlobalProperty}, so it works before Liquibase has added the other columns that the
+	 * mapping expects, which is when startup reads the stored core and module versions.
+	 *
+	 * @param propertyName the name to look up, compared by the database as given, not null
+	 * @return the value, or null if no property is found
+	 * @since 2.9.0, 3.0.0
+	 */
+	public String getGlobalPropertyValue(String propertyName);
+
+	/**
 	 * @see org.openmrs.api.AdministrationService#getAllGlobalProperties()
 	 */
 	public List<GlobalProperty> getAllGlobalProperties() throws DAOException;
