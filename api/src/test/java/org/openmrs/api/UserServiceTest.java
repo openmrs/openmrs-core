@@ -19,8 +19,11 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 
+import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.reflect.FieldUtils;
 import org.hibernate.FlushMode;
 import org.hibernate.Hibernate;
@@ -30,6 +33,7 @@ import org.hibernate.collection.spi.PersistentCollection;
 import org.hibernate.stat.CollectionStatistics;
 import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
@@ -41,6 +45,7 @@ import org.openmrs.Privilege;
 import org.openmrs.PrivilegeListener;
 import org.openmrs.Role;
 import org.openmrs.User;
+import org.openmrs.api.cache.RolePrivilegeCacheTestUtil;
 import org.openmrs.api.context.Context;
 import org.openmrs.api.context.ContextAuthenticationException;
 import org.openmrs.api.context.Credentials;
@@ -80,6 +85,7 @@ import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.startsWith;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -142,12 +148,18 @@ public class UserServiceTest extends BaseContextSensitiveTest {
 	public void setup() {
 		userService = Context.getUserService();
 		messages = Context.getMessageSourceService();
+		Context.addProxyPrivilege(PrivilegeConstants.MANAGE_USER_SECURITY_STATE);
 	}
 
 	/**
 	 * Methods in this class might authenticate with a different user, so log that user out after this
 	 * whole junit class is done.
 	 */
+	@AfterEach
+	public void removeProxyPrivilege() {
+		Context.removeProxyPrivilege(PrivilegeConstants.MANAGE_USER_SECURITY_STATE);
+	}
+
 	@AfterAll
 	public static void logOutAfterThisTest() {
 		Context.logout();
@@ -470,6 +482,251 @@ public class UserServiceTest extends BaseContextSensitiveTest {
 		User u2 = userService.getUserByUsername("admin2");
 
 		assertEquals(u, u2, "The fetched user should equal the user we tried to update");
+	}
+
+	/**
+	 * @see UserService#changePassword(User,String)
+	 */
+	@Test
+	public void changePassword_shouldClearTheUsersLockout() {
+		User user = userService.getUser(502);
+		Context.getUserService().saveSecurityState(user, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP,
+		    String.valueOf(System.currentTimeMillis()));
+
+		userService.changePassword(user, "Tester12");
+
+		assertNull(Context.getUserService().getSecurityState(user, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP));
+	}
+
+	/**
+	 * @see UserService#changePassword(User,String)
+	 */
+	@Test
+	public void changePassword_shouldResetTheUsersLoginAttempts() {
+		User user = userService.getUser(502);
+		Context.getUserService().saveSecurityState(user, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS, "8");
+
+		userService.changePassword(user, "Tester12");
+
+		assertNull(Context.getUserService().getSecurityState(user, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS));
+	}
+
+	/**
+	 * @see UserService#unlockUser(User)
+	 */
+	@Test
+	public void unlockUser_shouldRemoveTheUsersLockoutTimestamp() {
+		User user = userService.getUser(502);
+		Context.getUserService().saveSecurityState(user, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP,
+		    String.valueOf(System.currentTimeMillis()));
+
+		userService.unlockUser(user);
+
+		assertNull(Context.getUserService().getSecurityState(user, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP));
+	}
+
+	/**
+	 * @see UserService#unlockUser(User)
+	 */
+	@Test
+	public void unlockUser_shouldResetTheUsersLoginAttempts() {
+		User user = userService.getUser(502);
+		Context.getUserService().saveSecurityState(user, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS, "8");
+
+		userService.unlockUser(user);
+
+		assertNull(Context.getUserService().getSecurityState(user, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS));
+	}
+
+	/**
+	 * @see UserService#unlockUser(User)
+	 */
+	@Test
+	public void unlockUser_shouldFailWithoutTheEditUsersPrivilege() {
+		executeDataSet(XML_FILENAME_WITH_DATA_FOR_CHANGE_PASSWORD_ACTION);
+		User user = userService.getUser(6001);
+		Context.authenticate(user.getUsername(), "userServiceTest");
+
+		AccessDeniedException exception = assertThrows(AccessDeniedException.class, () -> userService.unlockUser(user));
+
+		assertThat(exception.getMessage(),
+		    is(messages.getMessage("error.privilegesRequired", new Object[] { PrivilegeConstants.EDIT_USERS }, null)));
+	}
+
+	/**
+	 * @see UserService#unlockUser(User)
+	 */
+	@Test
+	public void unlockUser_shouldFailForASystemDeveloperWhenTheCurrentUserCannotAssignThatRole() {
+		User admin = userService.getUser(1);
+		User currentUser = new User();
+		currentUser.addRole(new Role(RoleConstants.AUTHENTICATED));
+		Context.addProxyPrivilege(PrivilegeConstants.EDIT_USERS);
+
+		try {
+			assertThrows(APIException.class, () -> withCurrentUserAs(currentUser, () -> userService.unlockUser(admin)));
+		} finally {
+			Context.removeProxyPrivilege(PrivilegeConstants.EDIT_USERS);
+		}
+	}
+
+	/**
+	 * @see UserService#unlockUser(User)
+	 */
+	@Test
+	public void unlockUser_shouldKeepTheLockoutOfASystemDeveloperWhenTheCurrentUserCannotAssignThatRole() {
+		User admin = userService.getUser(1);
+		Context.getUserService().saveSecurityState(admin, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP,
+		    String.valueOf(System.currentTimeMillis()));
+		User currentUser = new User();
+		currentUser.addRole(new Role(RoleConstants.AUTHENTICATED));
+		Context.addProxyPrivilege(PrivilegeConstants.EDIT_USERS);
+
+		try {
+			assertThrows(APIException.class, () -> withCurrentUserAs(currentUser, () -> userService.unlockUser(admin)));
+		} finally {
+			Context.removeProxyPrivilege(PrivilegeConstants.EDIT_USERS);
+		}
+
+		assertTrue(userService.isLockedOut(admin));
+	}
+
+	/**
+	 * @see UserService#unlockUser(User)
+	 */
+	@Test
+	public void unlockUser_shouldCheckTheRolesOfTheStoredUserNotOfTheGivenObject() {
+		User admin = userService.getUser(1);
+		Context.getUserService().saveSecurityState(admin, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP,
+		    String.valueOf(System.currentTimeMillis()));
+		User currentUser = new User();
+		currentUser.addRole(new Role(RoleConstants.AUTHENTICATED));
+		Context.addProxyPrivilege(PrivilegeConstants.EDIT_USERS);
+
+		try {
+			assertThrows(APIException.class,
+			    () -> withCurrentUserAs(currentUser, () -> userService.unlockUser(new User(1))));
+		} finally {
+			Context.removeProxyPrivilege(PrivilegeConstants.EDIT_USERS);
+		}
+
+		assertTrue(userService.isLockedOut(admin));
+	}
+
+	/**
+	 * @see UserService#unlockUser(User)
+	 */
+	@Test
+	public void unlockUser_shouldCheckTheRolesAsStoredNotAsLoadedInTheSession() {
+		User user = userService.getUser(502);
+		user.getRoles().size();
+		Context.getUserService().saveSecurityState(user, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP,
+		    String.valueOf(System.currentTimeMillis()));
+		sessionFactory.getCurrentSession()
+		        .createNativeQuery("insert into user_role (user_id, role) values (502, 'System Developer')").executeUpdate();
+		User currentUser = new User();
+		currentUser.addRole(new Role(RoleConstants.AUTHENTICATED));
+		Context.addProxyPrivilege(PrivilegeConstants.EDIT_USERS);
+
+		try {
+			assertThrows(APIException.class, () -> withCurrentUserAs(currentUser, () -> userService.unlockUser(user)));
+		} finally {
+			Context.removeProxyPrivilege(PrivilegeConstants.EDIT_USERS);
+		}
+
+		assertTrue(userService.isLockedOut(user));
+	}
+
+	/**
+	 * @see UserService#unlockUser(User)
+	 * @see UserService#isLockedOut(User)
+	 */
+	@Test
+	public void unlockUser_shouldNotNeedTheManageUserSecurityStateProxyPrivilege() {
+		User user = userService.getUser(502);
+		Context.getUserService().saveSecurityState(user, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP,
+		    String.valueOf(System.currentTimeMillis()));
+		Context.removeProxyPrivilege(PrivilegeConstants.MANAGE_USER_SECURITY_STATE);
+
+		assertTrue(userService.isLockedOut(user));
+		userService.unlockUser(user);
+		assertFalse(userService.isLockedOut(user));
+	}
+
+	/**
+	 * @see UserService#isLockedOut(User)
+	 */
+	@Test
+	public void isLockedOut_shouldReturnTrueWhileTheLockoutIsActive() {
+		User user = userService.getUser(502);
+		Context.getUserService().saveSecurityState(user, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP,
+		    String.valueOf(System.currentTimeMillis()));
+
+		assertTrue(userService.isLockedOut(user));
+	}
+
+	/**
+	 * @see UserService#isLockedOut(User)
+	 */
+	@Test
+	public void isLockedOut_shouldReturnFalseAfterTheLockoutExpires() {
+		User user = userService.getUser(502);
+		Context.getUserService().saveSecurityState(user, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP,
+		    String.valueOf(System.currentTimeMillis() - TimeUnit.MINUTES.toMillis(6)));
+
+		assertFalse(userService.isLockedOut(user));
+	}
+
+	/**
+	 * @see UserService#isLockedOut(User)
+	 */
+	@Test
+	public void isLockedOut_shouldUseTheConfiguredWaitingTime() {
+		User user = userService.getUser(502);
+		Context.getAdministrationService().setGlobalProperty(OpenmrsConstants.GP_UNLOCK_ACCOUNT_WAITING_TIME, "10");
+		Context.getUserService().saveSecurityState(user, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP,
+		    String.valueOf(System.currentTimeMillis() - TimeUnit.MINUTES.toMillis(6)));
+
+		assertTrue(userService.isLockedOut(user));
+
+		Context.getUserService().saveSecurityState(user, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP,
+		    String.valueOf(System.currentTimeMillis() - TimeUnit.MINUTES.toMillis(11)));
+
+		assertFalse(userService.isLockedOut(user));
+	}
+
+	/**
+	 * @see UserService#isLockedOut(User)
+	 */
+	@Test
+	public void isLockedOut_shouldReturnFalseWhenTheUserHasNoLockout() {
+		assertFalse(userService.isLockedOut(userService.getUser(502)));
+	}
+
+	/**
+	 * @see UserService#isLockedOut(User)
+	 */
+	@Test
+	public void isLockedOut_shouldReturnFalseWhenTheLockoutTimestampIsNotANumber() {
+		User user = userService.getUser(502);
+		Context.getUserService().saveSecurityState(user, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP, "junk");
+
+		assertFalse(userService.isLockedOut(user));
+	}
+
+	/**
+	 * @see UserService#isLockedOut(User)
+	 */
+	@Test
+	public void isLockedOut_shouldFailWithoutTheGetUsersPrivilege() {
+		executeDataSet(XML_FILENAME_WITH_DATA_FOR_CHANGE_PASSWORD_ACTION);
+		User user = userService.getUser(6001);
+		Context.authenticate(user.getUsername(), "userServiceTest");
+
+		AccessDeniedException exception = assertThrows(AccessDeniedException.class, () -> userService.isLockedOut(user));
+
+		assertThat(exception.getMessage(),
+		    is(messages.getMessage("error.privilegesRequired", new Object[] { PrivilegeConstants.GET_USERS }, null)));
 	}
 
 	/**
@@ -810,7 +1067,6 @@ public class UserServiceTest extends BaseContextSensitiveTest {
 	 * @see UserService#getAllUsers()
 	 */
 	@Test
-	@Disabled("Failing on CI in docker build for some reason - TRUNK-6083")
 	public void getAllUsers_shouldNotContainsAnyDuplicateUsers() {
 		executeDataSet(XML_FILENAME);
 		List<User> users = userService.getAllUsers();
@@ -1102,6 +1358,19 @@ public class UserServiceTest extends BaseContextSensitiveTest {
 		User user = userService.getUser(502);
 		userService.purgeUser(user);
 		assertNull(userService.getUser(2));
+	}
+
+	/**
+	 * @see UserService#purgeUser(User)
+	 */
+	@Test
+	public void purgeUser_shouldRemoveTheUsersSecurityState() {
+		User user = userService.getUser(502);
+		Context.getUserService().saveSecurityState(user, "test.secret", "value");
+
+		userService.purgeUser(user);
+
+		assertNull(Context.getUserService().getSecurityState(user, "test.secret"));
 	}
 
 	/**
@@ -2567,6 +2836,345 @@ public class UserServiceTest extends BaseContextSensitiveTest {
 	}
 
 	@Test
+	public void changePassword_shouldNotAcceptAProxiedPrivilegeFromAnAnonymousCaller() {
+		executeDataSet(XML_FILENAME_WITH_DATA_FOR_CHANGE_PASSWORD_ACTION);
+		User user = userService.getUser(6001);
+		Context.logout();
+
+		Context.addProxyPrivilege(PrivilegeConstants.EDIT_USER_PASSWORDS);
+		try {
+			APIException exception = assertThrows(APIException.class,
+			    () -> userService.changePassword(user, null, "NewPassw0rd"));
+			assertThat(exception.getMessage(), is(messages.getMessage("null.old.password.privilege.required")));
+		} finally {
+			Context.removeProxyPrivilege(PrivilegeConstants.EDIT_USER_PASSWORDS);
+		}
+		assertTrue(dao.getLoginCredential(user).checkPassword("userServiceTest"));
+	}
+
+	@Test
+	public void changePassword_shouldNotAcceptAProxiedPrivilegeFromAnAuthenticatedCaller() {
+		executeDataSet(XML_FILENAME);
+		executeDataSet(XML_FILENAME_WITH_DATA_FOR_CHANGE_PASSWORD_ACTION);
+		User other = userService.getUser(5505);
+		User caller = userService.getUser(6001);
+		assertFalse(caller.hasPrivilege(PrivilegeConstants.EDIT_USER_PASSWORDS));
+		Context.authenticate(caller.getUsername(), "userServiceTest");
+
+		Context.addProxyPrivilege(PrivilegeConstants.EDIT_USER_PASSWORDS);
+		try {
+			APIException exception = assertThrows(APIException.class,
+			    () -> userService.changePassword(other, null, "NewPassw0rd"));
+			assertThat(exception.getMessage(), is(messages.getMessage("null.old.password.privilege.required")));
+		} finally {
+			Context.removeProxyPrivilege(PrivilegeConstants.EDIT_USER_PASSWORDS);
+		}
+	}
+
+	@Test
+	public void changePassword_shouldNotLetAnAnonymousCallerResetASuperusersPassword() {
+		executeDataSet(XML_FILENAME_WITH_DATA_FOR_CHANGE_PASSWORD_ACTION);
+		User admin = userService.getUserByUsername(ADMIN_USERNAME);
+		User user = userService.getUser(6001);
+		Context.logout();
+		// a site that grants the privilege to everyone still must not expose superusers
+		RolePrivilegeCacheTestUtil.seed(RoleConstants.ANONYMOUS, PrivilegeConstants.EDIT_USER_PASSWORDS);
+		try {
+			APIException exception = assertThrows(APIException.class,
+			    () -> userService.changePassword(admin, null, "NewPassw0rd"));
+			assertThat(exception.getMessage(), containsString(PrivilegeConstants.ASSIGN_SYSTEM_DEVELOPER_ROLE));
+
+			// the privilege itself was granted: an ordinary user's password can be changed
+			userService.changePassword(user, null, "NewPassw0rd");
+			assertTrue(dao.getLoginCredential(user).checkPassword("NewPassw0rd"));
+		} finally {
+			RolePrivilegeCacheTestUtil.clear();
+		}
+	}
+
+	@Test
+	public void changePassword_shouldRejectACallerOnAnotherThreadOfASessionWhileAProxyIsHeld() throws Exception {
+		executeDataSet(XML_FILENAME_WITH_DATA_FOR_CHANGE_PASSWORD_ACTION);
+		User user = userService.getUser(6001);
+		Context.logout();
+		UserContext shared = Context.getUserContext();
+
+		AtomicReference<Throwable> thrown = new AtomicReference<>();
+		Context.addProxyPrivilege(PrivilegeConstants.EDIT_USER_PASSWORDS);
+		try {
+			Thread other = new Thread(() -> {
+				Context.setUserContext(shared);
+				try {
+					Context.getUserService().changePassword(user, "NewPassw0rd");
+				} catch (Throwable t) {
+					thrown.set(t);
+				} finally {
+					Context.clearUserContext();
+				}
+			});
+			other.start();
+			other.join();
+		} finally {
+			Context.removeProxyPrivilege(PrivilegeConstants.EDIT_USER_PASSWORDS);
+		}
+
+		assertInstanceOf(APIAuthenticationException.class, thrown.get());
+		assertTrue(dao.getLoginCredential(user).checkPassword("userServiceTest"));
+	}
+
+	@Test
+	public void changePasswordUsingSecretAnswer_shouldLetAnAnonymousCallerWithTheRightAnswerSetThePassword() {
+		executeDataSet(XML_FILENAME_WITH_DATA_FOR_CHANGE_PASSWORD_ACTION);
+		User user = userService.getUser(6001);
+		Context.logout();
+
+		userService.changePasswordUsingSecretAnswer(user, "answer", "NewPassw0rd");
+
+		assertTrue(dao.getLoginCredential(user).checkPassword("NewPassw0rd"));
+	}
+
+	@Test
+	public void changePasswordUsingSecretAnswer_shouldLetASuperuserResetTheirPasswordWithTheRightAnswer() {
+		User admin = userService.getUserByUsername(ADMIN_USERNAME);
+		userService.changeQuestionAnswer(admin, "question", "answer");
+		Context.logout();
+
+		userService.changePasswordUsingSecretAnswer(admin, "answer", "NewPassw0rd");
+
+		assertTrue(dao.getLoginCredential(admin).checkPassword("NewPassw0rd"));
+	}
+
+	@Test
+	public void changePasswordUsingSecretAnswer_shouldRejectAWrongAnswer() {
+		executeDataSet(XML_FILENAME_WITH_DATA_FOR_CHANGE_PASSWORD_ACTION);
+		User user = userService.getUser(6001);
+		Context.logout();
+
+		APIException exception = assertThrows(APIException.class,
+		    () -> userService.changePasswordUsingSecretAnswer(user, "wrong answer", "NewPassw0rd"));
+		assertThat(exception.getMessage(), is(messages.getMessage("secret.answer.not.correct")));
+		assertThrows(APIException.class, () -> userService.changePasswordUsingSecretAnswer(user, "", "NewPassw0rd"));
+		assertThrows(APIException.class, () -> userService.changePasswordUsingSecretAnswer(user, null, "NewPassw0rd"));
+		assertTrue(dao.getLoginCredential(user).checkPassword("userServiceTest"));
+	}
+
+	@Test
+	public void changePasswordUsingSecretAnswer_shouldRespectTheAdminPasswordLock() {
+		User admin = userService.getUserByUsername(ADMIN_USERNAME);
+		userService.changeQuestionAnswer(admin, "question", "answer");
+		Properties props = Context.getRuntimeProperties();
+		props.setProperty(UserService.ADMIN_PASSWORD_LOCKED_PROPERTY, "true");
+		Context.setRuntimeProperties(props);
+		try {
+			Context.logout();
+			APIException exception = assertThrows(APIException.class,
+			    () -> userService.changePasswordUsingSecretAnswer(admin, "answer", "NewPassw0rd"));
+			assertThat(exception.getMessage(), is("admin.password.is.locked"));
+		} finally {
+			props.remove(UserService.ADMIN_PASSWORD_LOCKED_PROPERTY);
+			Context.setRuntimeProperties(props);
+		}
+	}
+
+	@Test
+	public void changePasswordUsingSecretAnswer_shouldCheckThePasswordAgainstTheStoredUser() {
+		executeDataSet(XML_FILENAME_WITH_DATA_FOR_CHANGE_PASSWORD_ACTION);
+		Context.getAdministrationService().setGlobalProperty(OpenmrsConstants.GP_PASSWORD_REQUIRES_DIGIT, "false");
+		Context.getAdministrationService().setGlobalProperty(OpenmrsConstants.GP_PASSWORD_REQUIRES_UPPER_AND_LOWER_CASE,
+		    "false");
+		Context.logout();
+		User crafted = new User(6001);
+		crafted.setUsername("somethingElse");
+		crafted.setSystemId("zzz");
+
+		assertThrows(PasswordException.class,
+		    () -> userService.changePasswordUsingSecretAnswer(crafted, "answer", "userForChangePasswordChange"));
+	}
+
+	@Test
+	public void changePasswordUsingSecretAnswer_shouldRejectAnUnknownUserLikeAWrongAnswer() {
+		Context.logout();
+
+		assertThrows(InvalidSecretAnswerException.class,
+		    () -> userService.changePasswordUsingSecretAnswer(new User(987654), "answer", "NewPassw0rd"));
+	}
+
+	@Test
+	public void changePasswordUsingSecretAnswer_shouldRejectAUserWithoutASecretQuestion() {
+		executeDataSet(XML_FILENAME);
+		User user = userService.getUser(5505);
+		assertTrue(StringUtils.isBlank(userService.getSecretQuestion(user)));
+		Context.logout();
+
+		assertThrows(APIException.class, () -> userService.changePasswordUsingSecretAnswer(user, "", "NewPassw0rd"));
+		assertThrows(APIException.class, () -> userService.changePasswordUsingSecretAnswer(user, "anything", "NewPassw0rd"));
+	}
+
+	@Test
+	public void isSecretAnswer_shouldRefuseEvenTheRightAnswerOnceTooManyWrongAnswersWereGiven() {
+		executeDataSet(XML_FILENAME_WITH_DATA_FOR_CHANGE_PASSWORD_ACTION);
+		User user = userService.getUser(6001);
+
+		giveWrongSecretAnswers(user, 5);
+
+		assertFalse(userService.isSecretAnswer(user, "answer"));
+		assertThrows(InvalidSecretAnswerException.class,
+		    () -> userService.changePasswordUsingSecretAnswer(user, "answer", "NewPassw0rd"));
+	}
+
+	@Test
+	public void isSecretAnswer_shouldStartCountingAgainAfterARightAnswer() {
+		executeDataSet(XML_FILENAME_WITH_DATA_FOR_CHANGE_PASSWORD_ACTION);
+		User user = userService.getUser(6001);
+
+		giveWrongSecretAnswers(user, 4);
+		assertTrue(userService.isSecretAnswer(user, "answer"));
+		assertNull(secretAnswerAttempts(user));
+
+		giveWrongSecretAnswers(user, 4);
+		assertTrue(userService.isSecretAnswer(user, "answer"));
+	}
+
+	@Test
+	public void isSecretAnswer_shouldAcceptTheRightAnswerAgainOnceTheWaitingTimeHasPassed() {
+		executeDataSet(XML_FILENAME_WITH_DATA_FOR_CHANGE_PASSWORD_ACTION);
+		User user = userService.getUser(6001);
+		giveWrongSecretAnswers(user, 5);
+
+		setSecretAnswerLockoutTimestamp(user, System.currentTimeMillis() - TimeUnit.MINUTES.toMillis(6));
+
+		assertTrue(userService.isSecretAnswer(user, "answer"));
+		assertNull(secretAnswerAttempts(user));
+	}
+
+	@Test
+	public void isSecretAnswer_shouldRestartTheWaitForEveryAnswerGivenWhileLockedOut() {
+		executeDataSet(XML_FILENAME_WITH_DATA_FOR_CHANGE_PASSWORD_ACTION);
+		User user = userService.getUser(6001);
+		giveWrongSecretAnswers(user, 5);
+		setSecretAnswerLockoutTimestamp(user, System.currentTimeMillis() - TimeUnit.MINUTES.toMillis(4));
+		long beforeAnswer = System.currentTimeMillis();
+
+		assertFalse(userService.isSecretAnswer(user, "answer"));
+
+		assertTrue(Long.parseLong(
+		    securityState(user, OpenmrsConstants.USER_SECURITY_STATE_SECRET_ANSWER_LOCKOUT_TIMESTAMP)) >= beforeAnswer);
+	}
+
+	@Test
+	public void isSecretAnswer_shouldNotBeLockedOutByALoginLockout() {
+		executeDataSet(XML_FILENAME_WITH_DATA_FOR_CHANGE_PASSWORD_ACTION);
+		User user = userService.getUser(6001);
+		Context.addProxyPrivilege(PrivilegeConstants.MANAGE_USER_SECURITY_STATE);
+		try {
+			userService.saveSecurityState(user, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP,
+			    String.valueOf(System.currentTimeMillis()));
+		} finally {
+			Context.removeProxyPrivilege(PrivilegeConstants.MANAGE_USER_SECURITY_STATE);
+		}
+
+		assertTrue(userService.isSecretAnswer(user, "answer"));
+	}
+
+	@Test
+	public void isSecretAnswer_shouldNotCountAnEmptyAnswer() {
+		executeDataSet(XML_FILENAME_WITH_DATA_FOR_CHANGE_PASSWORD_ACTION);
+		User user = userService.getUser(6001);
+
+		for (int i = 0; i < 6; i++) {
+			assertFalse(userService.isSecretAnswer(user, ""));
+		}
+
+		assertTrue(userService.isSecretAnswer(user, "answer"));
+	}
+
+	@Test
+	public void changeQuestionAnswer_shouldLiftTheSecretAnswerLimit() {
+		executeDataSet(XML_FILENAME_WITH_DATA_FOR_CHANGE_PASSWORD_ACTION);
+		User user = userService.getUser(6001);
+		giveWrongSecretAnswers(user, 5);
+
+		userService.changeQuestionAnswer(user, "new question", "new answer");
+
+		assertTrue(userService.isSecretAnswer(user, "new answer"));
+	}
+
+	@Test
+	public void unlockUser_shouldLiftTheSecretAnswerLimit() {
+		executeDataSet(XML_FILENAME_WITH_DATA_FOR_CHANGE_PASSWORD_ACTION);
+		User user = userService.getUser(6001);
+		giveWrongSecretAnswers(user, 5);
+
+		userService.unlockUser(user);
+
+		assertTrue(userService.isSecretAnswer(user, "answer"));
+	}
+
+	@Test
+	public void isSecretAnswer_shouldNotLiftTheLimitWhenThePasswordIsChanged() {
+		executeDataSet(XML_FILENAME_WITH_DATA_FOR_CHANGE_PASSWORD_ACTION);
+		User user = userService.getUser(6001);
+		giveWrongSecretAnswers(user, 5);
+
+		userService.changePassword(user, null, "NewPassw0rd");
+
+		assertFalse(userService.isSecretAnswer(user, "answer"));
+	}
+
+	@Test
+	public void isSecretAnswer_shouldTakeTheLimitFromTheGlobalProperty() {
+		executeDataSet(XML_FILENAME_WITH_DATA_FOR_CHANGE_PASSWORD_ACTION);
+		User user = userService.getUser(6001);
+		Context.getAdministrationService().setGlobalProperty(OpenmrsConstants.GP_ALLOWED_SECRET_ANSWER_ATTEMPTS, "2");
+
+		giveWrongSecretAnswers(user, 2);
+
+		assertFalse(userService.isSecretAnswer(user, "answer"));
+	}
+
+	@Test
+	public void isSecretAnswer_shouldAllowFiveAnswersWhenTheGlobalPropertyIsNotANumber() {
+		executeDataSet(XML_FILENAME_WITH_DATA_FOR_CHANGE_PASSWORD_ACTION);
+		User user = userService.getUser(6001);
+		Context.getAdministrationService().setGlobalProperty(OpenmrsConstants.GP_ALLOWED_SECRET_ANSWER_ATTEMPTS, "lots");
+
+		giveWrongSecretAnswers(user, 4);
+		assertTrue(userService.isSecretAnswer(user, "answer"));
+
+		giveWrongSecretAnswers(user, 5);
+		assertFalse(userService.isSecretAnswer(user, "answer"));
+	}
+
+	private void giveWrongSecretAnswers(User user, int count) {
+		for (int i = 0; i < count; i++) {
+			assertFalse(userService.isSecretAnswer(user, "wrong answer " + i));
+		}
+	}
+
+	private String secretAnswerAttempts(User user) {
+		return securityState(user, OpenmrsConstants.USER_SECURITY_STATE_SECRET_ANSWER_ATTEMPTS);
+	}
+
+	private String securityState(User user, String property) {
+		Context.addProxyPrivilege(PrivilegeConstants.MANAGE_USER_SECURITY_STATE);
+		try {
+			return userService.getSecurityState(user, property);
+		} finally {
+			Context.removeProxyPrivilege(PrivilegeConstants.MANAGE_USER_SECURITY_STATE);
+		}
+	}
+
+	private void setSecretAnswerLockoutTimestamp(User user, long timestamp) {
+		Context.addProxyPrivilege(PrivilegeConstants.MANAGE_USER_SECURITY_STATE);
+		try {
+			userService.saveSecurityState(user, OpenmrsConstants.USER_SECURITY_STATE_SECRET_ANSWER_LOCKOUT_TIMESTAMP,
+			    String.valueOf(timestamp));
+		} finally {
+			Context.removeProxyPrivilege(PrivilegeConstants.MANAGE_USER_SECURITY_STATE);
+		}
+	}
+
+	@Test
 	public void hasPrivilege_shouldNotBeGrantedByRenamingTheImplicitAuthenticatedRole() throws Exception {
 		executeDataSet(XML_FILENAME);
 		executeDataSet(ROLE_ASSIGNMENT_XML);
@@ -3280,22 +3888,6 @@ public class UserServiceTest extends BaseContextSensitiveTest {
 			}
 		}
 		assertNotNull(dao.getLoginCredential(admin).getActivationKey());
-	}
-
-	@Test
-	public void changePassword_shouldLetAnAnonymousCallerResetASuperusersPassword() {
-		User admin = userService.getUserByUsername(ADMIN_USERNAME);
-		Context.logout();
-
-		// as the forgot-password flow does once the secret answer is checked
-		Context.addProxyPrivilege(PrivilegeConstants.EDIT_USER_PASSWORDS);
-		try {
-			userService.changePassword(admin, "NewPassw0rd");
-		} finally {
-			Context.removeProxyPrivilege(PrivilegeConstants.EDIT_USER_PASSWORDS);
-		}
-
-		assertTrue(dao.getLoginCredential(admin).checkPassword("NewPassw0rd"));
 	}
 
 	@Test

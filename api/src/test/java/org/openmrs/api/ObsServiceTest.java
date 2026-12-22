@@ -69,6 +69,7 @@ import static org.hamcrest.core.Is.is;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -2108,6 +2109,41 @@ public class ObsServiceTest extends BaseContextSensitiveTest {
 	 * @see ObsService#saveObs(Obs,String)
 	 */
 	@Test
+	public void saveObs_shouldNotVoidAnUnchangedNumericObsThatHasNoInterpretation() {
+		ObsService obsService = Context.getObsService();
+		Obs obs = new Obs();
+		obs.setConcept(Context.getConceptService().getConcept(5089));
+		obs.setPerson(new Patient(7));
+		obs.setEncounter(new Encounter(3));
+		obs.setObsDatetime(new Date());
+		obs.setLocation(new Location(1));
+		obs.setValueNumeric(50d);
+		obsService.saveObs(obs, null);
+		Integer obsId = obs.getObsId();
+		assertNotNull(obs.getReferenceRange());
+		assertEquals(Obs.Interpretation.NORMAL, obs.getInterpretation());
+
+		// an obs saved before interpretations were set on save has none
+		Context.flushSession();
+		Context.getAdministrationService().executeSQL("update obs set interpretation = null where obs_id = " + obsId, false);
+		Context.clearSession();
+
+		obs = obsService.getObs(obsId);
+		assertNull(obs.getInterpretation());
+		Obs savedObs = obsService.saveObs(obs, "re-saved without changes");
+		Context.flushSession();
+		Context.clearSession();
+
+		assertEquals(obsId, savedObs.getObsId());
+		Obs reloadedObs = obsService.getObs(obsId);
+		assertFalse(reloadedObs.getVoided());
+		assertNull(reloadedObs.getInterpretation());
+	}
+
+	/**
+	 * @see ObsService#saveObs(Obs,String)
+	 */
+	@Test
 	public void saveObs_shouldReturnADifferentObjectWhenUpdatingAnObs() {
 		ObsService obsService = Context.getObsService();
 
@@ -2943,6 +2979,48 @@ public class ObsServiceTest extends BaseContextSensitiveTest {
 		obsService.saveObs(obs, null);
 
 		assertNotNull(obs.getReferenceRange());
+	}
+
+	/**
+	 * @see ObsService#saveObs(Obs,String)
+	 */
+	@Test
+	public void saveObs_shouldSetANewInterpretationOnTheNewObsAndKeepTheOldOneOnTheVoidedObsWhenTheValueIsEdited() {
+		Obs obs = buildObservation();
+		obsService.saveObs(obs, null);
+		Integer originalObsId = obs.getObsId();
+		assertEquals(118.0, obs.getReferenceRange().getHiNormal());
+		assertEquals(Obs.Interpretation.NORMAL, obs.getInterpretation());
+		Context.flushSession();
+		Context.clearSession();
+
+		// the concept's range changes after the obs was recorded: 119 would now be normal
+		Context.getAdministrationService().executeSQL(
+		    "UPDATE concept_reference_range SET hi_normal = 125 WHERE uuid = 'd8ad3ceb-00a4-4484-a1ff-700f7ac3d10d'", false);
+		Context.flushSession();
+		Context.clearSession();
+
+		Obs savedObs = obsService.getObs(originalObsId);
+		savedObs.setValueNumeric(119.0);
+		Obs newObs = obsService.saveObs(savedObs, "corrected value");
+		Integer newObsId = newObs.getObsId();
+		Context.flushSession();
+		Context.clearSession();
+
+		assertNotEquals(originalObsId, newObsId);
+		Obs originalObs = obsService.getObs(originalObsId);
+		assertTrue(originalObs.getVoided());
+		assertEquals(90.0, originalObs.getValueNumeric());
+		assertEquals(Obs.Interpretation.NORMAL, originalObs.getInterpretation());
+
+		Obs replacementObs = obsService.getObs(newObsId);
+		assertFalse(replacementObs.getVoided());
+		assertEquals(originalObsId, replacementObs.getPreviousVersion().getObsId());
+		assertEquals(119.0, replacementObs.getValueNumeric());
+		// the range stored when the value was first recorded is carried forward, and the interpretation is
+		// computed from it, not from the concept's current range
+		assertEquals(118.0, replacementObs.getReferenceRange().getHiNormal());
+		assertEquals(Obs.Interpretation.HIGH, replacementObs.getInterpretation());
 	}
 
 	private void setReferenceRangeCriteriaForConcept4089(String criteria) {

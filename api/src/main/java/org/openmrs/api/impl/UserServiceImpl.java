@@ -33,19 +33,23 @@ import org.openmrs.Person;
 import org.openmrs.Privilege;
 import org.openmrs.Role;
 import org.openmrs.User;
+import org.openmrs.UserSecurityState;
 import org.openmrs.annotation.Logging;
 import org.openmrs.api.APIException;
 import org.openmrs.api.AdministrationService;
 import org.openmrs.api.CannotDeleteRoleWithChildrenException;
 import org.openmrs.api.InvalidActivationKeyException;
+import org.openmrs.api.InvalidSecretAnswerException;
 import org.openmrs.api.RefByUuid;
 import org.openmrs.api.UserService;
 import org.openmrs.api.cache.RolePrivilegeCache;
 import org.openmrs.api.context.Context;
+import org.openmrs.api.context.Daemon;
 import org.openmrs.api.db.DAOException;
 import org.openmrs.api.db.LoginCredential;
 import org.openmrs.api.db.StoredRole;
 import org.openmrs.api.db.UserDAO;
+import org.openmrs.api.db.UserSecurityStateDAO;
 import org.openmrs.messagesource.MessageSourceService;
 import org.openmrs.notification.MessageException;
 import org.openmrs.patient.impl.LuhnIdentifierValidator;
@@ -55,11 +59,14 @@ import org.openmrs.util.OpenmrsUtil;
 import org.openmrs.util.PrivilegeConstants;
 import org.openmrs.util.RoleConstants;
 import org.openmrs.util.Security;
+import org.openmrs.validator.ValidateUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -79,6 +86,9 @@ public class UserServiceImpl extends BaseOpenmrsService implements UserService, 
 
 	@Autowired
 	protected UserDAO dao;
+
+	@Autowired
+	private UserSecurityStateDAO userSecurityStateDao;
 
 	@Autowired
 	private RolePrivilegeCache rolePrivilegeCache;
@@ -510,7 +520,8 @@ public class UserServiceImpl extends BaseOpenmrsService implements UserService, 
 	 * @see org.openmrs.api.UserService#isSecretAnswer(org.openmrs.User, java.lang.String)
 	 */
 	@Override
-	@Transactional(readOnly = true)
+	// writes the answer count; see the class Javadoc of UserService on isolation for security state
+	@Transactional(isolation = Isolation.READ_COMMITTED)
 	public boolean isSecretAnswer(User u, String answer) {
 		return dao.isSecretAnswer(u, answer);
 	}
@@ -548,8 +559,16 @@ public class UserServiceImpl extends BaseOpenmrsService implements UserService, 
 	 * @param user user that has privileges
 	 */
 	private void checkPrivileges(User user) {
-		List<String> requiredPrivs = new ArrayList<>(
-		        RoleAssignments.missingPrivileges(roleNames(user.getRoles()), dao::getStoredRole));
+		checkPrivileges(roleNames(user.getRoles()));
+	}
+
+	/**
+	 * Checks that the authenticated user may hand out the named roles (see {@link RoleAssignments}).
+	 *
+	 * @param roleNames names of roles
+	 */
+	private void checkPrivileges(Collection<String> roleNames) {
+		List<String> requiredPrivs = new ArrayList<>(RoleAssignments.missingPrivileges(roleNames, dao::getStoredRole));
 		if (requiredPrivs.size() == 1) {
 			throw new APIException("User.you.must.have.privilege", new Object[] { requiredPrivs.get(0) });
 		} else if (requiredPrivs.size() > 1) {
@@ -933,13 +952,12 @@ public class UserServiceImpl extends BaseOpenmrsService implements UserService, 
 		}
 
 		if (oldPassword == null) {
-			if (!Context.hasPrivilege(PrivilegeConstants.EDIT_USER_PASSWORDS)) {
+			// without the old password only a privilege granted through the caller's roles will do: a
+			// proxy is added by code for its own purposes and says nothing about who is calling
+			if (!Context.hasPrivilege(PrivilegeConstants.EDIT_USER_PASSWORDS, false)) {
 				throw new APIException("null.old.password.privilege.required", (Object[]) null);
 			}
-			// an anonymous caller is the forgot-password flow, which has already checked the secret answer
-			if (Context.isAuthenticated()) {
-				requireCanChangeSuperUser(user.getUserId());
-			}
+			requireCanChangeSuperUser(user.getUserId());
 		} else if (!dao.getLoginCredential(user).checkPassword(oldPassword)) {
 			throw new APIException("old.password.not.correct", (Object[]) null);
 
@@ -947,12 +965,16 @@ public class UserServiceImpl extends BaseOpenmrsService implements UserService, 
 			throw new APIException("new.password.equal.to.old", (Object[]) null);
 		}
 
+		requireAdminPasswordNotLocked(user);
+
+		updatePassword(user, newPassword);
+	}
+
+	private static void requireAdminPasswordNotLocked(User user) {
 		if (("admin".equals(user.getSystemId()) || "admin".equals(user.getUsername())) && Boolean
 		        .parseBoolean(Context.getRuntimeProperties().getProperty(ADMIN_PASSWORD_LOCKED_PROPERTY, "false"))) {
 			throw new APIException("admin.password.is.locked");
 		}
-
-		updatePassword(user, newPassword);
 	}
 
 	@Override
@@ -961,16 +983,146 @@ public class UserServiceImpl extends BaseOpenmrsService implements UserService, 
 		Context.getUserService().changePassword(user, null, newPassword);
 	}
 
+	/**
+	 * @see UserService#unlockUser(User)
+	 */
+	@Override
+	public void unlockUser(User user) {
+		User account = user.getUserId() == null ? null : dao.getUser(user.getUserId());
+		if (account != null) {
+			checkPrivileges(dao.getStoredRoleNames(account.getUserId()));
+			dao.unlockUser(account);
+			// not in the DAO's unlockUser, which a successful login also calls
+			userSecurityStateDao.delete(account.getUserId(), OpenmrsConstants.USER_SECURITY_STATE_SECRET_ANSWER_ATTEMPTS);
+			userSecurityStateDao.delete(account.getUserId(),
+			    OpenmrsConstants.USER_SECURITY_STATE_SECRET_ANSWER_LOCKOUT_TIMESTAMP);
+		}
+	}
+
+	/**
+	 * @see UserService#isLockedOut(User)
+	 */
+	@Override
+	@Transactional(readOnly = true)
+	public boolean isLockedOut(User user) {
+		return dao.isLockedOut(user);
+	}
+
+	/**
+	 * @see org.openmrs.api.UserService#getSecurityState(User, String)
+	 */
+	@Override
+	@Transactional(readOnly = true)
+	public String getSecurityState(User user, String property) {
+		requireSecurityStateAccess();
+		if (user == null || user.getUserId() == null) {
+			throw new APIException("error.null", (Object[]) null);
+		}
+		return userSecurityStateDao.getValue(user.getUserId(), property);
+	}
+
+	/**
+	 * @see org.openmrs.api.UserService#saveSecurityState(User, String, String)
+	 */
+	@Override
+	@Transactional(isolation = Isolation.READ_COMMITTED)
+	public void saveSecurityState(User user, String property, String value) {
+		requireSecurityStateAccess();
+		UserSecurityState entry = validatedSecurityState(user, property, value);
+		userSecurityStateDao.setValue(entry.getUserId(), entry.getProperty(), entry.getValue());
+	}
+
+	/**
+	 * @see org.openmrs.api.UserService#saveSecurityStateIfValueMatches(User, String, String, String)
+	 */
+	@Override
+	@Transactional(isolation = Isolation.READ_COMMITTED)
+	public boolean saveSecurityStateIfValueMatches(User user, String property, String expectedValue, String newValue) {
+		requireSecurityStateAccess();
+		UserSecurityState entry = validatedSecurityState(user, property, newValue);
+		return userSecurityStateDao.compareAndSet(entry.getUserId(), entry.getProperty(), expectedValue, entry.getValue());
+	}
+
+	/**
+	 * @see org.openmrs.api.UserService#deleteSecurityStateIfValueMatches(User, String, String)
+	 */
+	@Override
+	@Transactional(isolation = Isolation.READ_COMMITTED)
+	public boolean deleteSecurityStateIfValueMatches(User user, String property, String expectedValue) {
+		requireSecurityStateAccess();
+		UserSecurityState entry = validatedSecurityState(user, property, expectedValue);
+		return userSecurityStateDao.deleteIfValueMatches(entry.getUserId(), entry.getProperty(), entry.getValue());
+	}
+
+	/**
+	 * @see org.openmrs.api.UserService#deleteSecurityState(User, String)
+	 */
+	@Override
+	@Transactional(isolation = Isolation.READ_COMMITTED)
+	public boolean deleteSecurityState(User user, String property) {
+		requireSecurityStateAccess();
+		if (user == null || user.getUserId() == null) {
+			throw new APIException("error.null", (Object[]) null);
+		}
+		return userSecurityStateDao.delete(user.getUserId(), property);
+	}
+
+	/**
+	 * @see org.openmrs.api.UserService#incrementSecurityState(User, String)
+	 */
+	@Override
+	@Transactional(isolation = Isolation.READ_COMMITTED)
+	public long incrementSecurityState(User user, String property) {
+		requireSecurityStateAccess();
+		UserSecurityState entry = validatedSecurityState(user, property, "1");
+		return userSecurityStateDao.increment(entry.getUserId(), entry.getProperty());
+	}
+
+	private static void requireSecurityStateAccess() {
+		if (!Daemon.isDaemonThread() && Context.getUserContext().getProxyPrivileges().stream()
+		        .noneMatch(PrivilegeConstants.MANAGE_USER_SECURITY_STATE::equalsIgnoreCase)) {
+			throw new AccessDeniedException("Security state may be accessed only from a daemon thread or under the "
+			        + PrivilegeConstants.MANAGE_USER_SECURITY_STATE + " proxy privilege");
+		}
+	}
+
+	private static UserSecurityState validatedSecurityState(User user, String property, String value) {
+		UserSecurityState entry = new UserSecurityState();
+		entry.setUserId(user == null ? null : user.getUserId());
+		entry.setProperty(property);
+		entry.setValue(value);
+		ValidateUtil.validate(entry);
+		return entry;
+	}
+
 	@Override
 	@Logging(ignoredArgumentIndexes = { 1, 2 })
+	@Transactional(noRollbackFor = InvalidSecretAnswerException.class, isolation = Isolation.READ_COMMITTED)
 	public void changePasswordUsingSecretAnswer(String secretAnswer, String pw) throws APIException {
 		User user = Context.getAuthenticatedUser();
 
 		if (!isSecretAnswer(user, secretAnswer)) {
-			throw new APIException("secret.answer.not.correct", (Object[]) null);
+			throw new InvalidSecretAnswerException("secret.answer.not.correct");
 		}
 
 		updatePassword(user, pw);
+	}
+
+	/**
+	 * @see UserService#changePasswordUsingSecretAnswer(User, String, String)
+	 */
+	@Override
+	// a wrong answer must still be counted towards the limit isSecretAnswer enforces
+	@Transactional(noRollbackFor = InvalidSecretAnswerException.class, isolation = Isolation.READ_COMMITTED)
+	public void changePasswordUsingSecretAnswer(User user, String secretAnswer, String newPassword) throws APIException {
+		// the caller is anonymous, so only the id of the given object is trusted
+		User stored = user == null || user.getUserId() == null ? null : dao.getUser(user.getUserId());
+		if (stored == null || !isSecretAnswer(stored, secretAnswer)) {
+			throw new InvalidSecretAnswerException("secret.answer.not.correct");
+		}
+
+		requireAdminPasswordNotLocked(stored);
+		updatePassword(stored, newPassword);
 	}
 
 	private void updatePassword(User user, String newPassword) {

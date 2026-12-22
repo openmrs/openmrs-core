@@ -9,6 +9,8 @@
  */
 package org.openmrs.api.context;
 
+import java.util.Collections;
+
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -16,10 +18,13 @@ import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 import org.openmrs.Person;
 import org.openmrs.PersonName;
+import org.openmrs.PrivilegeListener;
 import org.openmrs.User;
+import org.openmrs.UserSessionListener;
 import org.openmrs.api.APIAuthenticationException;
 import org.openmrs.api.PersonService;
 import org.openmrs.api.UserService;
+import org.openmrs.api.cache.RegisteredComponentsCache;
 import org.openmrs.security.UserKeyGenerator;
 import org.openmrs.test.jupiter.BaseContextSensitiveTest;
 import org.openmrs.util.OpenmrsConstants;
@@ -39,7 +44,10 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 public class UserContextTest extends BaseContextSensitiveTest {
 
@@ -320,6 +328,31 @@ public class UserContextTest extends BaseContextSensitiveTest {
 	}
 
 	/**
+	 * @see org.openmrs.api.context.UserContext#hasPrivilege(java.lang.String)
+	 */
+	@Test
+	void hasPrivilege_shouldCachePrivilegeListeners() {
+		try (MockedStatic<Context> contextMock = Mockito.mockStatic(Context.class)) {
+			RegisteredComponentsCache.clearAll();
+			PrivilegeListener privilegeListener = mock(PrivilegeListener.class);
+
+			contextMock.when(() -> Context.getRegisteredComponents(PrivilegeListener.class))
+			        .thenReturn(Collections.singletonList(privilegeListener));
+
+			UserContext userContext = new UserContext(new TestUsernameAuthenticationScheme());
+			userContext.addProxyPrivilege("Some Privilege");
+
+			userContext.hasPrivilege("Some Privilege");
+			userContext.hasPrivilege("Some Privilege");
+
+			// The listener lookup should happen only once because the result is cached.
+			contextMock.verify(() -> Context.getRegisteredComponents(PrivilegeListener.class), times(1));
+		} finally {
+			RegisteredComponentsCache.clearAll();
+		}
+	}
+
+	/**
 	 * A separate context logged in as {@link #testUser}, whose user is detached as a web session's is
 	 * on every request after login.
 	 */
@@ -396,6 +429,33 @@ public class UserContextTest extends BaseContextSensitiveTest {
 			session.getAuthenticatedUser().setUuid(testUser.getUuid());
 			Context.evictFromSession(session.getAuthenticatedUser());
 			authenticate();
+		}
+	}
+
+	/**
+	 * @see org.openmrs.api.context.UserContext#logout()
+	 */
+	@Test
+	void logout_shouldCacheAndNotifyUserSessionListeners() {
+		try (MockedStatic<Context> contextMock = Mockito.mockStatic(Context.class)) {
+			RegisteredComponentsCache.clearAll();
+
+			UserSessionListener listener = mock(UserSessionListener.class);
+			contextMock.when(() -> Context.getRegisteredComponents(UserSessionListener.class))
+			        .thenReturn(Collections.singletonList(listener));
+
+			UserContext userContext = new UserContext(new TestUsernameAuthenticationScheme());
+
+			userContext.logout();
+			userContext.logout();
+
+			// Repeated session events should reuse the cached listener list.
+			contextMock.verify(() -> Context.getRegisteredComponents(UserSessionListener.class), times(1));
+
+			verify(listener, times(2)).loggedInOrOut(null, UserSessionListener.Event.LOGOUT,
+			    UserSessionListener.Status.SUCCESS);
+		} finally {
+			RegisteredComponentsCache.clearAll();
 		}
 	}
 }

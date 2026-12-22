@@ -26,6 +26,7 @@ import jakarta.persistence.OneToMany;
 import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
 
+import org.hibernate.annotations.BatchSize;
 import org.hibernate.envers.Audited;
 import org.openmrs.customdatatype.Customizable;
 import org.openmrs.util.CollectionUtil;
@@ -70,6 +71,7 @@ public class Visit extends BaseCustomizableData<VisitAttribute> implements Audit
 
 	@OneToMany(mappedBy = "visit")
 	@OrderBy("encounter_datetime desc, encounter_id desc")
+	@BatchSize(size = 100)
 	private Set<Encounter> encounters;
 
 	/**

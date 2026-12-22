@@ -127,6 +127,16 @@ public interface VisitDAO {
 	public List<Visit> getVisits(VisitSearchCriteria criteria) throws DAOException;
 
 	/**
+	 * Counts the visits matching the specified search criteria, ignoring its paging
+	 *
+	 * @param criteria the search criteria
+	 * @return the number of matching visits
+	 * @throws DAOException
+	 * @since 2.9.0
+	 */
+	public Long getVisitCount(VisitSearchCriteria criteria) throws DAOException;
+
+	/**
 	 * @see VisitService#getAllVisitAttributeTypes()
 	 */
 	List<VisitAttributeType> getAllVisitAttributeTypes();
