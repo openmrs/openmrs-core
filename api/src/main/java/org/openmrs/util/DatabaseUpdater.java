@@ -25,13 +25,13 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Calendar;
+import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Properties;
 import java.util.Set;
 
@@ -214,9 +214,6 @@ public class DatabaseUpdater {
 		log.debug("Setting up liquibase object to run changelog: {}", changeLogFile);
 		Liquibase liquibase = getLiquibase(changeLogFile, cl);
 
-		int numChangeSetsToRun = new StatusCommandStep().listUnrunChangeSets(contexts, new LabelExpression(),
-		    liquibase.getDatabaseChangeLog(), liquibase.getDatabase()).size();
-
 		Database database = null;
 		LockService lockHandler = null;
 
@@ -230,6 +227,13 @@ public class DatabaseUpdater {
 			String scopeId = null;
 			try {
 				scopeId = Scope.enter(scopeValues);
+
+				// counted inside the scope: for already-run runOnChange changesets the status check recomputes
+				// checksums, which reads files such as <sqlFile> through the scope's resource accessor
+				int numChangeSetsToRun = new StatusCommandStep()
+				        .listUnrunChangeSets(contexts, new LabelExpression(), liquibase.getDatabaseChangeLog(), database)
+				        .size();
+
 				DatabaseChangeLog changeLog = liquibase.getDatabaseChangeLog();
 				changeLog.setChangeLogParameters(liquibase.getChangeLogParameters());
 				changeLog.validate(database);
@@ -272,8 +276,9 @@ public class DatabaseUpdater {
 	}
 
 	/**
-	 * Determine if Liquibase updates are required. If OpenMRS Core version did not change, then do not
-	 * run any checks unless <b>optimized.startup</b> runtime property is set to <b>false</b>.
+	 * Determine if Liquibase updates are required. If the stored core.version names this build of
+	 * OpenMRS Core (see {@link OpenmrsConstants#isCoreVersionChanged(String)}), then do not run any
+	 * checks unless <b>optimized.startup</b> runtime property is set to <b>false</b>.
 	 *
 	 * @return true/false whether database updates are required
 	 * @throws Exception when an exception is raised while processing Liquibase changelog files
@@ -291,10 +296,9 @@ public class DatabaseUpdater {
 				}
 			}
 		}
-		String currentCoreVersion = OpenmrsConstants.OPENMRS_VERSION_SHORT;
 		boolean optimizedStartup = Context.isOptimizedStartup();
 
-		if (optimizedStartup && Objects.equals(storedCoreVersion, currentCoreVersion)) {
+		if (optimizedStartup && !OpenmrsConstants.isCoreVersionChanged(storedCoreVersion)) {
 			log.info("No core version changed. Skipping database updates.");
 			return false;
 		}
@@ -483,7 +487,7 @@ public class DatabaseUpdater {
 		String url = props.getProperty("hibernate.connection.url");
 
 		// hack for mysql to make sure innodb tables are created
-		if (url.contains("jdbc:mysql") && !url.contains("InnoDB")) {
+		if ((url.contains("jdbc:mysql") || url.contains("jdbc:mariadb")) && !url.contains("InnoDB")) {
 			url = url + "&sessionVariables=default_storage_engine=InnoDB";
 		}
 
@@ -706,8 +710,11 @@ public class DatabaseUpdater {
 				Liquibase liquibase = getLiquibase(changelogFile, null);
 				database = liquibase.getDatabase();
 
-				List<ChangeSet> changeSets = new StatusCommandStep().listUnrunChangeSets(new Contexts(CONTEXT),
-				    new LabelExpression(), liquibase.getDatabaseChangeLog(), liquibase.getDatabase());
+				// same resource accessor as executeChangelog, so files read for checksums resolve the same way
+				List<ChangeSet> changeSets = Scope.child(
+				    Collections.singletonMap(Scope.Attr.resourceAccessor.name(), getCompositeResourceAccessor(null)),
+				    () -> new StatusCommandStep().listUnrunChangeSets(new Contexts(CONTEXT), new LabelExpression(),
+				        liquibase.getDatabaseChangeLog(), liquibase.getDatabase()));
 
 				for (ChangeSet changeSet : changeSets) {
 					OpenMRSChangeSet omrschangeset = new OpenMRSChangeSet(changeSet, database);

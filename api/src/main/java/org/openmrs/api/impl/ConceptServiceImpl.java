@@ -9,7 +9,6 @@
  */
 package org.openmrs.api.impl;
 
-import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -23,12 +22,11 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
+import java.util.stream.Collectors;
 
 import org.apache.commons.beanutils.BeanUtils;
 import org.apache.commons.collections.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
-import org.apache.commons.lang3.math.NumberUtils;
 import org.apache.commons.text.StringEscapeUtils;
 import org.hibernate.Hibernate;
 import org.openmrs.Concept;
@@ -70,9 +68,12 @@ import org.openmrs.api.db.ConceptDAO;
 import org.openmrs.api.db.DAOException;
 import org.openmrs.api.db.hibernate.HibernateUtil;
 import org.openmrs.customdatatype.CustomDatatypeUtil;
+import org.openmrs.parameter.ConceptSearchCriteria;
+import org.openmrs.parameter.ConceptSearchCriteriaBuilder;
 import org.openmrs.util.ConceptReferenceRangeUtility;
 import org.openmrs.util.OpenmrsConstants;
 import org.openmrs.util.OpenmrsUtil;
+import org.openmrs.util.UuidUtil;
 import org.openmrs.validator.ValidateUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -182,7 +183,7 @@ public class ConceptServiceImpl extends BaseOpenmrsService implements ConceptSer
 				// create a new concept name from the matching cloned
 				// conceptName
 				ConceptName clone = uuidClonedConceptNameMap.get(changedName.getUuid());
-				clone.setUuid(UUID.randomUUID().toString());
+				clone.setUuid(UuidUtil.newUuidString());
 				clone.setDateCreated(null);
 				clone.setCreator(null);
 				concept.addName(clone);
@@ -279,6 +280,7 @@ public class ConceptServiceImpl extends BaseOpenmrsService implements ConceptSer
 	 * @see org.openmrs.api.ConceptService#purgeConcept(Concept)
 	 */
 	@Override
+	@CacheEvict(value = CONCEPT_IDS_BY_MAPPING_CACHE_NAME, allEntries = true)
 	public void purgeConcept(Concept concept) throws APIException {
 		checkIfLocked();
 
@@ -360,47 +362,10 @@ public class ConceptServiceImpl extends BaseOpenmrsService implements ConceptSer
 		if (StringUtils.isBlank(conceptRef)) {
 			return null;
 		}
-		Concept cpt = null;
-		//check if input is a valid Uuid
-		if (isValidUuidFormat(conceptRef)) {
-			cpt = Context.getConceptService().getConceptByUuid(conceptRef);
-			if (cpt != null) {
-				return cpt;
-			}
-		}
-		//handle mapping
-		int idx = conceptRef.indexOf(":");
-		if (idx >= 0 && idx < conceptRef.length() - 1) {
-			String conceptSource = conceptRef.substring(0, idx);
-			String conceptCode = conceptRef.substring(idx + 1);
-			cpt = Context.getConceptService().getConceptByMapping(conceptCode, conceptSource);
-			if (cpt != null) {
-				return cpt;
-			}
-		}
-		//handle id
-		int conceptId = NumberUtils.toInt(conceptRef, -1);
-		if (conceptId >= 0) {
-			cpt = Context.getConceptService().getConcept(conceptId);
-			if (cpt != null) {
-				return cpt;
-			}
-		} else {
-			//handle name
-			cpt = Context.getConceptService().getConceptByName(conceptRef);
-			if (cpt != null) {
-				return cpt;
-			}
-		}
-		//handle static constant
-		if (conceptRef.contains(".")) {
-			try {
-				return getConceptByReference(evaluateStaticConstant(conceptRef));
-			} catch (APIException e) {
-				log.warn("Unable to translate '{}' into a concept", conceptRef, e);
-			}
-		}
-		return cpt == null ? null : cpt;
+		ConceptSearchCriteria criteria = new ConceptSearchCriteriaBuilder().addConceptReference(conceptRef)
+		        .includeRetired(true).build();
+		List<Concept> concepts = getConcepts(criteria);
+		return concepts.isEmpty() ? null : concepts.get(0);
 	}
 
 	/**
@@ -639,8 +604,8 @@ public class ConceptServiceImpl extends BaseOpenmrsService implements ConceptSer
 	 */
 	@Override
 	@Transactional(readOnly = true)
-	public ConceptClass getConceptClass(Integer i) {
-		return dao.getConceptClass(i);
+	public ConceptClass getConceptClass(Integer conceptClassId) {
+		return dao.getConceptClass(conceptClassId);
 	}
 
 	/**
@@ -742,10 +707,10 @@ public class ConceptServiceImpl extends BaseOpenmrsService implements ConceptSer
 	 */
 	@Override
 	@Transactional(readOnly = true)
-	public List<Concept> getConceptsByConceptSet(Concept c) {
+	public List<Concept> getConceptsByConceptSet(Concept concept) {
 		Set<Integer> alreadySeen = new HashSet<>();
 		List<Concept> ret = new ArrayList<>();
-		explodeConceptSetHelper(c, ret, alreadySeen);
+		explodeConceptSetHelper(concept, ret, alreadySeen);
 		return ret;
 	}
 
@@ -847,7 +812,7 @@ public class ConceptServiceImpl extends BaseOpenmrsService implements ConceptSer
 			conceptName.setCreator(Context.getAuthenticatedUser());
 			//If this is pre 1.9
 			if (conceptName.getUuid() == null) {
-				conceptName.setUuid(UUID.randomUUID().toString());
+				conceptName.setUuid(UuidUtil.newUuidString());
 			}
 			mappedConcept.addName(conceptName);
 			mappedConcept.setChangedBy(Context.getAuthenticatedUser());
@@ -872,7 +837,7 @@ public class ConceptServiceImpl extends BaseOpenmrsService implements ConceptSer
 			ob.setLocation(cp.getEncounter().getLocation());
 			ob.setPerson(cp.getEncounter().getPatient());
 			if (ob.getUuid() == null) {
-				ob.setUuid(UUID.randomUUID().toString());
+				ob.setUuid(UuidUtil.newUuidString());
 			}
 			Context.getObsService().saveObs(ob, null);
 			cp.setObs(ob);
@@ -908,8 +873,8 @@ public class ConceptServiceImpl extends BaseOpenmrsService implements ConceptSer
 	 */
 	@Override
 	@Transactional(readOnly = true)
-	public Concept getPrevConcept(Concept c) {
-		return dao.getPrevConcept(c);
+	public Concept getPrevConcept(Concept concept) {
+		return dao.getPrevConcept(concept);
 	}
 
 	/**
@@ -917,8 +882,8 @@ public class ConceptServiceImpl extends BaseOpenmrsService implements ConceptSer
 	 */
 	@Override
 	@Transactional(readOnly = true)
-	public Concept getNextConcept(Concept c) {
-		return dao.getNextConcept(c);
+	public Concept getNextConcept(Concept concept) {
+		return dao.getNextConcept(concept);
 	}
 
 	/**
@@ -1065,6 +1030,15 @@ public class ConceptServiceImpl extends BaseOpenmrsService implements ConceptSer
 	@Transactional(readOnly = true)
 	public Concept getConceptByUuid(String uuid) {
 		return dao.getConceptByUuid(uuid);
+	}
+
+	/**
+	 * @see org.openmrs.api.ConceptService#getConcepts(ConceptSearchCriteria)
+	 */
+	@Override
+	@Transactional(readOnly = true)
+	public List<Concept> getConcepts(ConceptSearchCriteria conceptSearchCriteria) {
+		return dao.getConcepts(conceptSearchCriteria);
 	}
 
 	/**
@@ -1461,12 +1435,6 @@ public class ConceptServiceImpl extends BaseOpenmrsService implements ConceptSer
 		ConceptName copy = new ConceptName();
 		try {
 			copy = (ConceptName) BeanUtils.cloneBean(conceptName);
-			// Create a new tags collection to avoid sharing the same Hibernate
-			// PersistentSet between the original and the clone, which causes
-			// "shared references to a collection" errors in Hibernate 7
-			if (conceptName.getTags() != null) {
-				copy.setTags(new HashSet<>(conceptName.getTags()));
-			}
 		} catch (IllegalAccessException | NoSuchMethodException | InvocationTargetException | InstantiationException e) {
 
 			log.warn(ERROR_MESSAGE, e);
@@ -2139,7 +2107,40 @@ public class ConceptServiceImpl extends BaseOpenmrsService implements ConceptSer
 			return null;
 		}
 
-		return findStrictestReferenceRange(validRanges);
+		return selectReferenceRange(validRanges);
+	}
+
+	/**
+	 * Selects the applicable reference range from the list of matching ranges.
+	 * <p>
+	 * Selection rules (per TRUNK-6510):
+	 * <ol>
+	 * <li>If all matching ranges have a null priority, the legacy "strictest bounds" merging is used
+	 * (backward compatible).</li>
+	 * <li>If any matching range has a priority set, only the ranges with the highest priority value are
+	 * considered (null-priority ranges are ignored in this case). If several ranges share the same
+	 * highest priority, the strictest bounds are applied among them.</li>
+	 * </ol>
+	 */
+	private static ConceptReferenceRange selectReferenceRange(List<ConceptReferenceRange> conceptReferenceRanges) {
+		List<ConceptReferenceRange> prioritizedRanges = conceptReferenceRanges.stream().filter(r -> r.getPriority() != null)
+		        .collect(Collectors.toList());
+
+		if (prioritizedRanges.isEmpty()) {
+			// All priorities are null — use legacy strictest-bounds logic
+			return findStrictestReferenceRange(conceptReferenceRanges);
+		}
+
+		int maxPriority = prioritizedRanges.stream().mapToInt(ConceptReferenceRange::getPriority).max().getAsInt();
+
+		List<ConceptReferenceRange> highestPriorityRanges = prioritizedRanges.stream()
+		        .filter(r -> r.getPriority().equals(maxPriority)).collect(Collectors.toList());
+
+		ConceptReferenceRange selectedRange = findStrictestReferenceRange(highestPriorityRanges);
+		// A merged result of tied ranges is a new instance with a null priority; keep the priority that
+		// governed the selection so callers can tell an explicit priority was applied.
+		selectedRange.setPriority(maxPriority);
+		return selectedRange;
 	}
 
 	/**
@@ -2210,42 +2211,6 @@ public class ConceptServiceImpl extends BaseOpenmrsService implements ConceptSer
 		}
 
 		return strictestRange;
-	}
-
-	/***
-	 * Determines if the passed string is in valid uuid format By OpenMRS standards, a uuid must be 36
-	 * characters in length and not contain whitespace, but we do not enforce that a uuid be in the
-	 * "canonical" form, with alphanumerics seperated by dashes, since the MVP dictionary does not use
-	 * this format (We also are being slightly lenient and accepting uuids that are 37 or 38 characters
-	 * in length, since the uuid data field is 38 characters long)
-	 */
-	public static boolean isValidUuidFormat(String uuid) {
-		if (uuid.length() < 36 || uuid.length() > 38 || uuid.contains(" ") || uuid.contains(".")) {
-			return false;
-		}
-		return true;
-	}
-
-	/**
-	 * Evaluates the specified Java constant using reflection: if input is
-	 * org.openmrs.CLASS_NAME.CONSTANT_NAME then, output will be CONSTANT_NAME
-	 *
-	 * @param fqn the fully qualified name of the constant
-	 * @return the constant value or null
-	 */
-	private static String evaluateStaticConstant(String fqn) {
-		int lastPeriod = fqn.lastIndexOf(".");
-		String clazzName = fqn.substring(0, lastPeriod);
-		String constantName = fqn.substring(lastPeriod + 1);
-		try {
-			Class<?> clazz = Context.loadClass(clazzName);
-			Field constantField = clazz.getDeclaredField(constantName);
-			constantField.setAccessible(true);
-			Object val = constantField.get(null);
-			return val != null ? String.valueOf(val) : null;
-		} catch (Exception ex) {
-			throw new APIException("Error while evaluating " + fqn + " as a constant", ex);
-		}
 	}
 
 	private List<ConceptClass> getConceptClassesOfOrderTypes() {
