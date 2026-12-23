@@ -42,14 +42,34 @@ public class OpenmrsJspServlet extends JspServlet {
 
 	@Override
 	public void init(ServletConfig config) throws ServletException {
-		Thread.currentThread().setContextClassLoader(OpenmrsClassLoader.getInstance());
-		super.init(config);
+		try {
+			Thread.currentThread().setContextClassLoader(OpenmrsClassLoader.getInstance());
+			super.init(config);
+		} catch (ServletException e) {
+			log.error("Unexpected error during OpenmrsJspServlet initialization", e);
+			throw e;
+		} catch (Exception e) {
+			log.error("Unexpected error during OpenmrsJspServlet initialization", e);
+			throw new ServletException("Failed to initialize OpenmrsJspServlet", e);
+		}
 	}
 
 	@Override
 	public void service(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException {
-		rescanTldsIfNeeded();
-		super.service(request, response);
+		try {
+			rescanTldsIfNeeded();
+			super.service(request, response);
+		} catch (Exception e) {
+			log.error("An unexpected error occurred while processing a request for {}", request.getRequestURI(), e);
+			try {
+				if (!response.isCommitted()) {
+					response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR,
+					    "An unexpected error occurred while processing the request.");
+				}
+			} catch (IOException ioException) {
+				log.warn("Failed to send error response", ioException);
+			}
+		}
 	}
 
 	protected synchronized void rescanTldsIfNeeded() throws ServletException {
