@@ -71,13 +71,13 @@ public class JobRunrSchedulerService extends BaseOpenmrsService implements Sched
 
 	private static final Logger log = LoggerFactory.getLogger(JobRunrSchedulerService.class);
 
-	private JobRequestScheduler jobRequestScheduler;
+	private final JobRequestScheduler jobRequestScheduler;
 
-	private JobScheduler jobScheduler;
+	private final JobScheduler jobScheduler;
 
-	private StorageProvider storageProvider;
+	private final StorageProvider storageProvider;
 
-	private SchedulerDAO schedulerDAO;
+	private final SchedulerDAO schedulerDAO;
 
 	private JobRunrServerLifecycle jobRunrServerLifecycle;
 
@@ -102,7 +102,7 @@ public class JobRunrSchedulerService extends BaseOpenmrsService implements Sched
 				String scheduledBy = taskDefinition.getCreator() != null ? taskDefinition.getCreator().getSystemId()
 				        : "daemon";
 				JobId jobId = jobRequestScheduler.enqueue(UUID.fromString(taskDefinition.getUuid()),
-				    new JobRequestAdapter(taskDefinition, taskDefinition.getCreator().getSystemId()));
+				    new JobRequestAdapter(taskDefinition, scheduledBy));
 				String name = taskDefinition.getName();
 				if (name == null) {
 					name = taskDefinition.getTaskClass();
