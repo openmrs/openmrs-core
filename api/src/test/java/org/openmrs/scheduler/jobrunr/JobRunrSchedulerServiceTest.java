@@ -9,6 +9,13 @@
  */
 package org.openmrs.scheduler.jobrunr;
 
+import java.util.Collections;
+import java.util.Optional;
+import java.util.UUID;
+
+import org.jobrunr.jobs.Job;
+import org.jobrunr.jobs.JobId;
+import org.jobrunr.jobs.lambdas.JobRequest;
 import org.jobrunr.scheduling.JobRequestScheduler;
 import org.jobrunr.scheduling.JobScheduler;
 import org.jobrunr.server.BackgroundJobServer;
@@ -16,11 +23,20 @@ import org.jobrunr.storage.StorageProvider;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.openmrs.scheduler.RecurringTaskDetails;
+import org.openmrs.scheduler.TaskDefinition;
 import org.openmrs.scheduler.db.SchedulerDAO;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 public class JobRunrSchedulerServiceTest {
 
@@ -59,5 +75,47 @@ public class JobRunrSchedulerServiceTest {
 
 		verify(server).stop();
 		assertFalse(lifecycle.isRunning());
+	}
+
+	@Test
+	public void onStartup_shouldUseDaemonWhenTaskCreatorIsNull() {
+
+		StorageProvider storageProvider = mock(StorageProvider.class);
+		JobRequestScheduler jobRequestScheduler = mock(JobRequestScheduler.class);
+		JobScheduler jobScheduler = mock(JobScheduler.class);
+		SchedulerDAO schedulerDAO = mock(SchedulerDAO.class);
+
+		JobRunrSchedulerService service = spy(
+		    new JobRunrSchedulerService(storageProvider, jobRequestScheduler, jobScheduler, schedulerDAO));
+
+		service.setJobRunrServerLifecycle(lifecycle);
+
+		String uuid = UUID.randomUUID().toString();
+		JobId jobId = JobId.parse(uuid);
+
+		TaskDefinition task = mock(TaskDefinition.class);
+
+		when(task.getStartOnStartup()).thenReturn(true);
+		when(task.getUuid()).thenReturn(uuid);
+		when(task.getName()).thenReturn("Test task");
+		when(task.getCreator()).thenReturn(null);
+
+		when(schedulerDAO.getTasks()).thenReturn(Collections.singletonList(task));
+
+		when(jobRequestScheduler.enqueue(eq(UUID.fromString(uuid)), any(JobRequest.class))).thenReturn(jobId);
+
+		when(storageProvider.getJobById(jobId)).thenReturn(mock(Job.class));
+
+		doReturn(Optional.of(mock(RecurringTaskDetails.class))).when(service).getRecurringTask(uuid);
+
+		service.onStartup();
+
+		ArgumentCaptor<JobRequest> captor = ArgumentCaptor.forClass(JobRequest.class);
+
+		verify(jobRequestScheduler).enqueue(eq(UUID.fromString(uuid)), captor.capture());
+
+		JobRequestAdapter adapter = (JobRequestAdapter) captor.getValue();
+
+		assertEquals("daemon", adapter.getUserSystemId());
 	}
 }
