@@ -60,8 +60,7 @@ public class HibernateHL7DAO implements HL7DAO {
 	 */
 	@Override
 	public HL7Source saveHL7Source(HL7Source hl7Source) throws DAOException {
-		sessionFactory.getCurrentSession().merge(hl7Source);
-		return hl7Source;
+		return HibernateUtil.saveOrUpdate(sessionFactory.getCurrentSession(), hl7Source);
 	}
 
 	/**
