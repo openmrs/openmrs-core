@@ -10,20 +10,27 @@
 package org.openmrs.module;
 
 import java.io.File;
+import java.io.FileOutputStream;
 import java.lang.reflect.Field;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URL;
 import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Collections;
+import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Properties;
+import java.util.jar.JarEntry;
+import java.util.jar.JarOutputStream;
 
 import org.apache.commons.io.FileUtils;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openmrs.api.context.Context;
@@ -32,7 +39,9 @@ import org.openmrs.util.OpenmrsClassLoader;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.is;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -611,5 +620,58 @@ public class ModuleClassLoaderTest extends BaseContextSensitiveTest {
 		final URL fileUrl = URI.create("file:/atomfeed/lib/jackson-mapper-asl-1.9.13.jar").toURL();
 		assertFalse(
 		    ModuleClassLoader.isMatchingConditionalResource(moduleWithNullConfigVersions, fileUrl, conditionalResource));
+	}
+
+	@Test
+	public void findResources_shouldReturnJarUrlsWithoutExpandingIntoLibCache(@TempDir Path tempDir) throws Exception {
+		File tempLibCache = Files.createDirectories(tempDir.resolve("libcache")).toFile();
+		File jarFile = tempDir.resolve("testmodule.jar").toFile();
+		String resourceName = "test/resource.txt";
+		try (JarOutputStream jos = new JarOutputStream(new FileOutputStream(jarFile))) {
+			jos.putNextEntry(new JarEntry(resourceName));
+			jos.write("hello".getBytes(StandardCharsets.UTF_8));
+			jos.closeEntry();
+		}
+
+		Field libCacheFolderField = OpenmrsClassLoader.class.getDeclaredField("libCacheFolder");
+		libCacheFolderField.setAccessible(true);
+		File savedLibCacheFolder = (File) libCacheFolderField.get(null);
+		libCacheFolderField.set(null, tempLibCache);
+
+		Field libCacheFoldersField = ModuleClassLoader.class.getDeclaredField("libCacheFolders");
+		libCacheFoldersField.setAccessible(true);
+		@SuppressWarnings("unchecked")
+		Map<String, File> libCacheFolders = (Map<String, File>) libCacheFoldersField.get(null);
+
+		String moduleId = "testfindresources";
+		try {
+			Module module = new Module("testfindresources", moduleId, "org.openmrs.module.testfindresources", "author",
+			        "description", "1.0", "1.0");
+			module.setFile(jarFile);
+			module.setRequiredModulesMap(Collections.emptyMap());
+			module.setAwareOfModulesMap(Collections.emptyMap());
+
+			try (ModuleClassLoader classLoader = new ModuleClassLoader(module,
+			        Collections.singletonList(jarFile.toURI().toURL()), ModuleClassLoaderTest.class.getClassLoader())) {
+				Enumeration<URL> urls = classLoader.findResources(resourceName);
+				assertTrue(urls.hasMoreElements(), "findResources should return the jar resource URL");
+				URL resourceUrl = urls.nextElement();
+				assertEquals("jar", resourceUrl.getProtocol());
+				assertFalse(urls.hasMoreElements());
+
+				File moduleCacheDir = new File(tempLibCache, moduleId);
+				File expandedResource = new File(moduleCacheDir, resourceName);
+				assertFalse(expandedResource.exists(), "findResources should not expand jar entries into lib cache");
+				assertFalse(moduleCacheDir.exists(), "findResources should not create module lib cache directory");
+
+				URL singleResourceUrl = classLoader.findResource(resourceName);
+				assertNotNull(singleResourceUrl);
+				assertEquals("file", singleResourceUrl.getProtocol());
+				assertTrue(expandedResource.exists(), "findResource should still expand jar entries into lib cache");
+			}
+		} finally {
+			libCacheFolderField.set(null, savedLibCacheFolder);
+			libCacheFolders.remove(moduleId);
+		}
 	}
 }
