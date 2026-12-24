@@ -10,6 +10,8 @@
 package org.openmrs.api;
 
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Set;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -467,6 +469,45 @@ public class PatientServiceAllergyTest extends BaseContextSensitiveTest {
 
 		//the edited allergy should have been voided
 		assertFalse(allergies.contains(editedAllergy));
+	}
+
+	/**
+	 * @see PatientService#setAllergies(Patient,Allergies)
+	 */
+	@Test
+	public void setAllergies_shouldKeepTheReactionsOfAnEditedAllergy() {
+
+		Patient patient = allergyService.getPatient(2);
+		Allergies allergies = allergyService.getAllergies(patient);
+
+		Allergy editedAllergy = getAllergy(allergies, 1);
+		assertEquals(2, editedAllergy.getReactions().size());
+		//clear any cache for this object such that the next calls fetch it from the database
+		Context.evictFromSession(editedAllergy);
+		editedAllergy.setComments("edited comment");
+
+		allergyService.setAllergies(patient, allergies);
+
+		//make sure that what we check below comes from the database
+		Context.flushSession();
+		Context.clearSession();
+
+		Allergy newAllergy = null;
+		for (Allergy allergy : allergyService.getAllergies(allergyService.getPatient(2))) {
+			if ("edited comment".equals(allergy.getComments())) {
+				newAllergy = allergy;
+			}
+		}
+		assertNotNull(newAllergy);
+
+		Set<Integer> reactionConceptIds = new HashSet<>();
+		for (AllergyReaction reaction : newAllergy.getReactions()) {
+			reactionConceptIds.add(reaction.getReaction().getConceptId());
+		}
+		assertEquals(Set.of(3, 4), reactionConceptIds);
+
+		//the voided allergy should still have just its original reactions
+		assertEquals(2, allergyService.getAllergyByUuid(editedAllergy.getUuid()).getReactions().size());
 	}
 
 	@Test
