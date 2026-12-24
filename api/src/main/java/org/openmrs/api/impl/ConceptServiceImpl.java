@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import org.apache.commons.beanutils.BeanUtils;
 import org.apache.commons.collections.CollectionUtils;
@@ -279,6 +280,7 @@ public class ConceptServiceImpl extends BaseOpenmrsService implements ConceptSer
 	 * @see org.openmrs.api.ConceptService#purgeConcept(Concept)
 	 */
 	@Override
+	@CacheEvict(value = CONCEPT_IDS_BY_MAPPING_CACHE_NAME, allEntries = true)
 	public void purgeConcept(Concept concept) throws APIException {
 		checkIfLocked();
 
@@ -602,8 +604,8 @@ public class ConceptServiceImpl extends BaseOpenmrsService implements ConceptSer
 	 */
 	@Override
 	@Transactional(readOnly = true)
-	public ConceptClass getConceptClass(Integer i) {
-		return dao.getConceptClass(i);
+	public ConceptClass getConceptClass(Integer conceptClassId) {
+		return dao.getConceptClass(conceptClassId);
 	}
 
 	/**
@@ -705,10 +707,10 @@ public class ConceptServiceImpl extends BaseOpenmrsService implements ConceptSer
 	 */
 	@Override
 	@Transactional(readOnly = true)
-	public List<Concept> getConceptsByConceptSet(Concept c) {
+	public List<Concept> getConceptsByConceptSet(Concept concept) {
 		Set<Integer> alreadySeen = new HashSet<>();
 		List<Concept> ret = new ArrayList<>();
-		explodeConceptSetHelper(c, ret, alreadySeen);
+		explodeConceptSetHelper(concept, ret, alreadySeen);
 		return ret;
 	}
 
@@ -871,8 +873,8 @@ public class ConceptServiceImpl extends BaseOpenmrsService implements ConceptSer
 	 */
 	@Override
 	@Transactional(readOnly = true)
-	public Concept getPrevConcept(Concept c) {
-		return dao.getPrevConcept(c);
+	public Concept getPrevConcept(Concept concept) {
+		return dao.getPrevConcept(concept);
 	}
 
 	/**
@@ -880,8 +882,8 @@ public class ConceptServiceImpl extends BaseOpenmrsService implements ConceptSer
 	 */
 	@Override
 	@Transactional(readOnly = true)
-	public Concept getNextConcept(Concept c) {
-		return dao.getNextConcept(c);
+	public Concept getNextConcept(Concept concept) {
+		return dao.getNextConcept(concept);
 	}
 
 	/**
@@ -1433,12 +1435,6 @@ public class ConceptServiceImpl extends BaseOpenmrsService implements ConceptSer
 		ConceptName copy = new ConceptName();
 		try {
 			copy = (ConceptName) BeanUtils.cloneBean(conceptName);
-			// Create a new tags collection to avoid sharing the same Hibernate
-			// PersistentSet between the original and the clone, which causes
-			// "shared references to a collection" errors in Hibernate 7
-			if (conceptName.getTags() != null) {
-				copy.setTags(new HashSet<>(conceptName.getTags()));
-			}
 		} catch (IllegalAccessException | NoSuchMethodException | InvocationTargetException | InstantiationException e) {
 
 			log.warn(ERROR_MESSAGE, e);
@@ -2111,7 +2107,40 @@ public class ConceptServiceImpl extends BaseOpenmrsService implements ConceptSer
 			return null;
 		}
 
-		return findStrictestReferenceRange(validRanges);
+		return selectReferenceRange(validRanges);
+	}
+
+	/**
+	 * Selects the applicable reference range from the list of matching ranges.
+	 * <p>
+	 * Selection rules (per TRUNK-6510):
+	 * <ol>
+	 * <li>If all matching ranges have a null priority, the legacy "strictest bounds" merging is used
+	 * (backward compatible).</li>
+	 * <li>If any matching range has a priority set, only the ranges with the highest priority value are
+	 * considered (null-priority ranges are ignored in this case). If several ranges share the same
+	 * highest priority, the strictest bounds are applied among them.</li>
+	 * </ol>
+	 */
+	private static ConceptReferenceRange selectReferenceRange(List<ConceptReferenceRange> conceptReferenceRanges) {
+		List<ConceptReferenceRange> prioritizedRanges = conceptReferenceRanges.stream().filter(r -> r.getPriority() != null)
+		        .collect(Collectors.toList());
+
+		if (prioritizedRanges.isEmpty()) {
+			// All priorities are null — use legacy strictest-bounds logic
+			return findStrictestReferenceRange(conceptReferenceRanges);
+		}
+
+		int maxPriority = prioritizedRanges.stream().mapToInt(ConceptReferenceRange::getPriority).max().getAsInt();
+
+		List<ConceptReferenceRange> highestPriorityRanges = prioritizedRanges.stream()
+		        .filter(r -> r.getPriority().equals(maxPriority)).collect(Collectors.toList());
+
+		ConceptReferenceRange selectedRange = findStrictestReferenceRange(highestPriorityRanges);
+		// A merged result of tied ranges is a new instance with a null priority; keep the priority that
+		// governed the selection so callers can tell an explicit priority was applied.
+		selectedRange.setPriority(maxPriority);
+		return selectedRange;
 	}
 
 	/**

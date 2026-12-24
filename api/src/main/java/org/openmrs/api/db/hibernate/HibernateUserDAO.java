@@ -17,7 +17,9 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 
+import jakarta.persistence.LockModeType;
 import jakarta.persistence.Query;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
@@ -27,6 +29,7 @@ import jakarta.persistence.criteria.Root;
 
 import org.apache.commons.collections.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
+import org.hibernate.Hibernate;
 import org.hibernate.Session;
 import org.hibernate.SessionFactory;
 import org.openmrs.Person;
@@ -38,10 +41,13 @@ import org.openmrs.api.context.Context;
 import org.openmrs.api.context.Daemon;
 import org.openmrs.api.db.DAOException;
 import org.openmrs.api.db.LoginCredential;
+import org.openmrs.api.db.StoredRole;
 import org.openmrs.api.db.UserDAO;
+import org.openmrs.api.db.UserSecurityStateDAO;
 import org.openmrs.api.impl.UserServiceImpl;
 import org.openmrs.patient.impl.LuhnIdentifierValidator;
 import org.openmrs.util.OpenmrsConstants;
+import org.openmrs.util.PrivilegeConstants;
 import org.openmrs.util.Security;
 import org.openmrs.util.UserByNameComparator;
 import org.slf4j.Logger;
@@ -61,16 +67,36 @@ public class HibernateUserDAO implements UserDAO {
 
 	private static final Logger log = LoggerFactory.getLogger(HibernateUserDAO.class);
 
-	private static final StackWalker STACK_WALKER = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE);
+	private static final long DEFAULT_UNLOCK_ACCOUNT_WAITING_TIME = TimeUnit.MINUTES.toMillis(5);
+
+	private static final long DEFAULT_ALLOWED_SECRET_ANSWER_ATTEMPTS = 5;
 
 	/**
 	 * Hibernate session factory
 	 */
 	private final SessionFactory sessionFactory;
 
+	private final UserSecurityStateDAO userSecurityStateDao;
+
 	@Autowired
-	public HibernateUserDAO(SessionFactory sessionFactory) {
+	public HibernateUserDAO(SessionFactory sessionFactory, UserSecurityStateDAO userSecurityStateDao) {
 		this.sessionFactory = sessionFactory;
+		this.userSecurityStateDao = userSecurityStateDao;
+	}
+
+	/**
+	 * Rejects any call that did not arrive via {@link org.openmrs.api.UserService}, which is the only
+	 * supported way to change a user's password or login credential. The permit the service raises
+	 * covers the whole of the single DAO call it brackets, so a guarded method reached from within
+	 * another one is allowed.
+	 *
+	 * @param message the message for the {@link DAOException} thrown when the permit is absent
+	 * @see UserServiceImpl.UserPasswordGuard
+	 */
+	private static void requireUserService(String message) {
+		if (!UserServiceImpl.UserPasswordGuard.isPermitted()) {
+			throw new DAOException(message);
+		}
 	}
 
 	/**
@@ -78,18 +104,7 @@ public class HibernateUserDAO implements UserDAO {
 	 */
 	@Override
 	public User saveUser(User user, String password) {
-		var possibleFrame = STACK_WALKER
-		        .walk(s -> s.skip(1).limit(1).map(StackWalker.StackFrame::getDeclaringClass).findFirst());
-
-		if (possibleFrame.isEmpty()) {
-			throw new DAOException("Could not determine if saveUser() was called from appropriate place");
-		} else {
-			var callerClass = possibleFrame.get();
-			if (!UserServiceImpl.class.equals(callerClass) && !HibernateUserDAO.class.equals(callerClass)
-			        && !"org.openmrs.api.db.UserDAOTest".equals(callerClass.getName())) {
-				throw new DAOException("Illegal attempt to save user from unknown caller");
-			}
-		}
+		requireUserService("Illegal attempt to save user from unknown caller");
 
 		// only change the user's password when creating a new user
 		boolean isNewUser = user.getUserId() == null;
@@ -104,19 +119,23 @@ public class HibernateUserDAO implements UserDAO {
 			}
 		}
 
-		// Ensure referenced Roles are managed. The User->Role cascade includes
-		// PERSIST, so detached Roles would cause constraint violations in Hibernate 7.
-		if (user.getRoles() != null) {
+		// Attach only stored Roles. User->Role has no cascade, so saving a user never creates or
+		// rewrites a role; a role name that isn't stored is dropped. The set is left alone when every
+		// role is already managed, so Hibernate doesn't rewrite an unchanged user_role collection.
+		if (user.getRoles() != null && !user.getRoles().stream().allMatch(currentSession::contains)) {
 			Set<Role> managedRoles = new LinkedHashSet<>();
 			for (Role role : user.getRoles()) {
 				if (!currentSession.contains(role)) {
 					Role managedRole = currentSession.get(Role.class, role.getRole());
-					managedRoles.add(managedRole != null ? managedRole : role);
+					if (managedRole != null) {
+						managedRoles.add(managedRole);
+					}
 				} else {
 					managedRoles.add(role);
 				}
 			}
-			user.setRoles(managedRoles);
+			user.getRoles().clear();
+			user.getRoles().addAll(managedRoles);
 		}
 
 		user = HibernateUtil.saveOrUpdate(currentSession, user);
@@ -134,8 +153,7 @@ public class HibernateUserDAO implements UserDAO {
 			String salt = Security.getRandomToken();
 			String hashedPassword = Security.encodePassword(password + salt);
 
-			updateUserPassword(hashedPassword, salt, Context.getAuthenticatedUser().getUserId(), new Date(),
-			    user.getUserId());
+			updateUserPassword(hashedPassword, salt, Context.getAuthenticatedUserId(), new Date(), user.getUserId());
 		}
 
 		return user;
@@ -261,6 +279,7 @@ public class HibernateUserDAO implements UserDAO {
 	 */
 	@Override
 	public void deleteUser(User user) {
+		userSecurityStateDao.deleteAll(user.getUserId());
 		sessionFactory.getCurrentSession().remove(user);
 	}
 
@@ -349,26 +368,44 @@ public class HibernateUserDAO implements UserDAO {
 	}
 
 	/**
+	 * @see org.openmrs.api.db.UserDAO#getStoredRole(String)
+	 */
+	@Override
+	public StoredRole getStoredRole(String roleName) throws DAOException {
+		return StoredRoleReader.read(sessionFactory.getCurrentSession(), roleName);
+	}
+
+	/**
+	 * @see org.openmrs.api.db.UserDAO#getStoredRoleNames(Integer)
+	 */
+	@Override
+	public Set<String> getStoredRoleNames(Integer userId) throws DAOException {
+		return StoredRoleReader.readUserRoleNames(sessionFactory.getCurrentSession(), userId);
+	}
+
+	/**
+	 * @see org.openmrs.api.db.UserDAO#getStoredUserId(User)
+	 */
+	@Override
+	public Integer getStoredUserId(User user) throws DAOException {
+		Session session = sessionFactory.getCurrentSession();
+		if (!session.contains(user)) {
+			return user.getUserId();
+		}
+		// a proxy's own id follows setUserId, so read the id recorded for the entity behind it
+		return (Integer) session.getIdentifier(Hibernate.unproxy(user));
+	}
+
+	/**
 	 * @see org.openmrs.api.db.UserDAO#changePassword(org.openmrs.User, java.lang.String)
 	 */
 	public void changePassword(User u, String pw) throws DAOException {
-		var possibleFrame = STACK_WALKER
-		        .walk(s -> s.skip(1).limit(1).map(StackWalker.StackFrame::getDeclaringClass).findFirst());
+		requireUserService("Illegal attempt to change user password from unknown caller");
 
-		if (possibleFrame.isEmpty()) {
-			throw new DAOException("Could not determine if saveUser() was called from appropriate place");
-		} else {
-			var callerClass = possibleFrame.get();
-			if (!UserServiceImpl.class.equals(callerClass)
-			        && !"org.openmrs.api.db.UserDAOTest".equals(callerClass.getName())) {
-				throw new DAOException("Illegal attempt to change user password from unknown caller");
-			}
-		}
-
-		User authUser = Context.getAuthenticatedUser();
-
-		if (authUser == null) {
-			authUser = u;
+		// an anonymous caller is the forgot-password flow, in which the user changes their own password
+		Integer changedBy = Context.getAuthenticatedUserId();
+		if (changedBy == null) {
+			changedBy = u.getUserId();
 		}
 
 		String salt = getLoginCredential(u).getSalt();
@@ -377,7 +414,7 @@ public class HibernateUserDAO implements UserDAO {
 		}
 		String newHashedPassword = Security.encodePassword(pw + salt);
 
-		updateUserPassword(newHashedPassword, salt, authUser.getUserId(), new Date(), u.getUserId());
+		updateUserPassword(newHashedPassword, salt, changedBy, new Date(), u.getUserId());
 	}
 
 	/**
@@ -385,21 +422,9 @@ public class HibernateUserDAO implements UserDAO {
 	 */
 	@Override
 	public void changeHashedPassword(User user, String hashedPassword, String salt) throws DAOException {
-		var possibleFrame = STACK_WALKER
-		        .walk(s -> s.skip(1).limit(1).map(StackWalker.StackFrame::getDeclaringClass).findFirst());
+		requireUserService("Illegal attempt to change user password from unknown caller");
 
-		if (possibleFrame.isEmpty()) {
-			throw new DAOException("Could not determine if saveUser() was called from appropriate place");
-		} else {
-			var callerClass = possibleFrame.get();
-			if (!UserServiceImpl.class.equals(callerClass)
-			        && !"org.openmrs.api.db.UserDAOTest".equals(callerClass.getName())) {
-				throw new DAOException("Illegal attempt to change user password from unknown caller");
-			}
-		}
-
-		User authUser = Context.getAuthenticatedUser();
-		updateUserPassword(hashedPassword, salt, authUser.getUserId(), new Date(), user.getUserId());
+		updateUserPassword(hashedPassword, salt, Context.getAuthenticatedUserId(), new Date(), user.getUserId());
 	}
 
 	/**
@@ -423,14 +448,66 @@ public class HibernateUserDAO implements UserDAO {
 		credentials.setChangedBy(changedByUser);
 		credentials.setDateChanged(dateChanged);
 		credentials.setUuid(changeForUser.getUuid());
+		credentials.setActivationKey(null);
 
-		HibernateUtil.saveOrUpdate(sessionFactory.getCurrentSession(), credentials);
+		saveLoginCredential(credentials);
 
-		// reset lockout
-		changeForUser.setUserProperty(OpenmrsConstants.USER_PROPERTY_LOCKOUT_TIMESTAMP, "");
-		changeForUser.setUserProperty(OpenmrsConstants.USER_PROPERTY_LOGIN_ATTEMPTS,
-		    OpenmrsConstants.ZERO_LOGIN_ATTEMPTS_VALUE);
-		saveUser(changeForUser, null);
+		unlock(userIdToChange);
+	}
+
+	/**
+	 * @see UserDAO#unlockUser(User)
+	 */
+	@Override
+	public void unlockUser(User user) {
+		unlock(user.getUserId());
+	}
+
+	/**
+	 * @see UserDAO#isLockedOut(User)
+	 */
+	@Override
+	public boolean isLockedOut(User user) {
+		String lockoutTime = userSecurityStateDao.getValue(user.getUserId(),
+		    OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP);
+		if (lockoutTime == null) {
+			return false;
+		}
+		try {
+			return System.currentTimeMillis() - Long.parseLong(lockoutTime) <= getUnlockTimeMs();
+		} catch (NumberFormatException e) {
+			return false;
+		}
+	}
+
+	private void unlock(Integer userId) {
+		userSecurityStateDao.delete(userId, OpenmrsConstants.USER_SECURITY_STATE_LOGIN_ATTEMPTS);
+		userSecurityStateDao.delete(userId, OpenmrsConstants.USER_SECURITY_STATE_LOCKOUT_TIMESTAMP);
+	}
+
+	private long getUnlockTimeMs() {
+		try {
+			Context.addProxyPrivilege(PrivilegeConstants.GET_GLOBAL_PROPERTIES);
+			String unlockTimeGPValue = Context.getAdministrationService()
+			        .getGlobalProperty(OpenmrsConstants.GP_UNLOCK_ACCOUNT_WAITING_TIME);
+			if (StringUtils.isNotBlank(unlockTimeGPValue)) {
+				return convertUnlockAccountWaitingTimeGP(unlockTimeGPValue);
+			} else {
+				return DEFAULT_UNLOCK_ACCOUNT_WAITING_TIME;
+			}
+		} finally {
+			Context.removeProxyPrivilege(PrivilegeConstants.GET_GLOBAL_PROPERTIES);
+		}
+	}
+
+	private long convertUnlockAccountWaitingTimeGP(String waitingTime) {
+		try {
+			return TimeUnit.MINUTES.toMillis(Long.parseLong(waitingTime));
+		} catch (Exception ex) {
+			log.error("Unable to convert the global property " + OpenmrsConstants.GP_UNLOCK_ACCOUNT_WAITING_TIME
+			        + "to a valid Long. Using default value of 5");
+			return DEFAULT_UNLOCK_ACCOUNT_WAITING_TIME;
+		}
 	}
 
 	/**
@@ -438,18 +515,7 @@ public class HibernateUserDAO implements UserDAO {
 	 */
 	@Override
 	public void changePassword(String oldPassword, String newPassword) throws DAOException {
-		var possibleFrame = STACK_WALKER
-		        .walk(s -> s.skip(1).limit(1).map(StackWalker.StackFrame::getDeclaringClass).findFirst());
-
-		if (possibleFrame.isEmpty()) {
-			throw new DAOException("Could not determine if saveUser() was called from appropriate place");
-		} else {
-			var callerClass = possibleFrame.get();
-			if (!UserServiceImpl.class.equals(callerClass)
-			        && !"org.openmrs.api.db.UserDAOTest".equals(callerClass.getName())) {
-				throw new DAOException("Illegal attempt to change user password from unknown caller");
-			}
-		}
+		requireUserService("Illegal attempt to change user password from unknown caller");
 
 		User u = Context.getAuthenticatedUser();
 		LoginCredential credentials = getLoginCredential(u);
@@ -497,7 +563,8 @@ public class HibernateUserDAO implements UserDAO {
 		credentials.setDateChanged(new Date());
 		credentials.setChangedBy(u);
 
-		updateLoginCredential(credentials);
+		saveLoginCredential(credentials);
+		clearSecretAnswerAttempts(u.getUserId());
 	}
 
 	/**
@@ -506,14 +573,91 @@ public class HibernateUserDAO implements UserDAO {
 	@Override
 	public boolean isSecretAnswer(User u, String answer) throws DAOException {
 
-		if (StringUtils.isEmpty(answer)) {
+		if (StringUtils.isEmpty(answer) || u == null || u.getUserId() == null) {
 			return false;
+		}
+
+		// as for logins, the user's row is locked so that concurrent answers are checked one at a time
+		Integer userId = u.getUserId();
+		Session session = sessionFactory.getCurrentSession();
+		session.flush();
+		Integer lockedUserId = session
+		        .createNativeQuery("select user_id from users where user_id = ?1 for update", Integer.class)
+		        .setParameter(1, userId).uniqueResult();
+		if (lockedUserId == null) {
+			return false;
+		}
+
+		String lockoutTimeString = userSecurityStateDao.getValue(userId,
+		    OpenmrsConstants.USER_SECURITY_STATE_SECRET_ANSWER_LOCKOUT_TIMESTAMP);
+		long lockoutTime = -1;
+		if (StringUtils.isNotBlank(lockoutTimeString)) {
+			try {
+				lockoutTime = Long.parseLong(lockoutTimeString);
+			} catch (NumberFormatException e) {
+				log.warn("Removing the {} user security state of user {} because it does not hold a number: {}",
+				    OpenmrsConstants.USER_SECURITY_STATE_SECRET_ANSWER_LOCKOUT_TIMESTAMP, userId, lockoutTimeString);
+				userSecurityStateDao.delete(userId, OpenmrsConstants.USER_SECURITY_STATE_SECRET_ANSWER_LOCKOUT_TIMESTAMP);
+			}
+		}
+		if (lockoutTime > 0) {
+			if (System.currentTimeMillis() - lockoutTime <= getUnlockTimeMs()) {
+				// every answer while locked out restarts the wait
+				userSecurityStateDao.setValue(userId, OpenmrsConstants.USER_SECURITY_STATE_SECRET_ANSWER_LOCKOUT_TIMESTAMP,
+				    String.valueOf(System.currentTimeMillis()));
+				log.info("Refusing a secret answer for user {}: too many wrong answers", userId);
+				return false;
+			}
+			clearSecretAnswerAttempts(userId);
 		}
 
 		LoginCredential credentials = getLoginCredential(u);
 		String answerOnRecord = credentials.getSecretAnswer();
 		String hashedAnswer = Security.encodeString(answer.toLowerCase() + credentials.getSalt());
-		return (hashedAnswer.equals(answerOnRecord));
+		if (hashedAnswer.equals(answerOnRecord)) {
+			clearSecretAnswerAttempts(userId);
+			return true;
+		}
+
+		long attempts;
+		try {
+			attempts = userSecurityStateDao.increment(userId, OpenmrsConstants.USER_SECURITY_STATE_SECRET_ANSWER_ATTEMPTS);
+		} catch (DAOException e) {
+			log.warn("Resetting the {} user security state of user {} because it does not hold a number",
+			    OpenmrsConstants.USER_SECURITY_STATE_SECRET_ANSWER_ATTEMPTS, userId, e);
+			userSecurityStateDao.setValue(userId, OpenmrsConstants.USER_SECURITY_STATE_SECRET_ANSWER_ATTEMPTS, "1");
+			attempts = 1;
+		}
+		if (attempts >= getAllowedSecretAnswerAttempts()) {
+			userSecurityStateDao.setValue(userId, OpenmrsConstants.USER_SECURITY_STATE_SECRET_ANSWER_LOCKOUT_TIMESTAMP,
+			    String.valueOf(System.currentTimeMillis()));
+		}
+		return false;
+	}
+
+	private void clearSecretAnswerAttempts(Integer userId) {
+		userSecurityStateDao.delete(userId, OpenmrsConstants.USER_SECURITY_STATE_SECRET_ANSWER_ATTEMPTS);
+		userSecurityStateDao.delete(userId, OpenmrsConstants.USER_SECURITY_STATE_SECRET_ANSWER_LOCKOUT_TIMESTAMP);
+	}
+
+	private long getAllowedSecretAnswerAttempts() {
+		String value;
+		try {
+			Context.addProxyPrivilege(PrivilegeConstants.GET_GLOBAL_PROPERTIES);
+			value = Context.getAdministrationService().getGlobalProperty(OpenmrsConstants.GP_ALLOWED_SECRET_ANSWER_ATTEMPTS);
+		} finally {
+			Context.removeProxyPrivilege(PrivilegeConstants.GET_GLOBAL_PROPERTIES);
+		}
+		if (StringUtils.isBlank(value)) {
+			return DEFAULT_ALLOWED_SECRET_ANSWER_ATTEMPTS;
+		}
+		try {
+			return Long.parseLong(value.trim());
+		} catch (NumberFormatException e) {
+			log.error("Unable to convert the global property {} to a valid number. Using default value of {}.",
+			    OpenmrsConstants.GP_ALLOWED_SECRET_ANSWER_ATTEMPTS, DEFAULT_ALLOWED_SECRET_ANSWER_ATTEMPTS);
+			return DEFAULT_ALLOWED_SECRET_ANSWER_ATTEMPTS;
+		}
 	}
 
 	/**
@@ -649,20 +793,17 @@ public class HibernateUserDAO implements UserDAO {
 	 */
 	@Override
 	public void updateLoginCredential(LoginCredential credential) {
-		var possibleFrame = STACK_WALKER
-		        .walk(s -> s.skip(1).limit(1).map(StackWalker.StackFrame::getDeclaringClass).findFirst());
+		requireUserService("Illegal attempt to change user password from unknown caller");
 
-		if (possibleFrame.isEmpty()) {
-			throw new DAOException("Could not determine if saveUser() was called from appropriate place");
-		} else {
-			var callerClass = possibleFrame.get();
-			if (!HibernateUserDAO.class.equals(callerClass)
-			        && !"org.openmrs.api.db.UserDAOTest".equals(callerClass.getName())
-			        && !"org.openmrs.api.UserServiceTest".equals(callerClass.getName())) {
-				throw new DAOException("Illegal attempt to change user password from unknown caller");
-			}
-		}
+		saveLoginCredential(credential);
+	}
 
+	/**
+	 * Persists a credential without the service-layer check
+	 * {@link #updateLoginCredential(LoginCredential)} applies, for the DAO methods that write a
+	 * credential as part of an operation of their own.
+	 */
+	private void saveLoginCredential(LoginCredential credential) {
 		HibernateUtil.saveOrUpdate(sessionFactory.getCurrentSession(), credential);
 	}
 
@@ -796,7 +937,17 @@ public class HibernateUserDAO implements UserDAO {
 	 */
 	@Override
 	public void setUserActivationKey(LoginCredential credentials) {
-		HibernateUtil.saveOrUpdate(sessionFactory.getCurrentSession(), credentials);
+		saveLoginCredential(credentials);
+	}
+
+	/**
+	 * @see org.openmrs.api.db.UserDAO#getLoginCredentialForUpdate(org.openmrs.User)
+	 */
+	@Override
+	public LoginCredential getLoginCredentialForUpdate(User user) {
+		LoginCredential credentials = getLoginCredential(user);
+		sessionFactory.getCurrentSession().refresh(credentials, LockModeType.PESSIMISTIC_WRITE);
+		return credentials;
 	}
 
 	/**

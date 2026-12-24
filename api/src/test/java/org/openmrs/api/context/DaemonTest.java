@@ -11,11 +11,13 @@ package org.openmrs.api.context;
 
 import java.lang.reflect.Constructor;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
@@ -27,6 +29,7 @@ import org.openmrs.api.APIAuthenticationException;
 import org.openmrs.api.APIException;
 import org.openmrs.scheduler.tasks.AbstractTask;
 import org.openmrs.test.jupiter.BaseContextSensitiveTest;
+import org.springframework.security.access.AccessDeniedException;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.hasItem;
@@ -81,11 +84,23 @@ public class DaemonTest extends BaseContextSensitiveTest {
 		// replay
 		User createdUser = Context.getContextDAO().createUser(u, "P@ssw0rd", Arrays.asList("Provider", "Foobar Role"));
 
-		// verify
-		assertThat(createdUser.getId(), notNullValue());
-		Set<String> roleNames = createdUser.getRoles().stream().map(Role::getName).collect(Collectors.toSet());
-		assertThat(roleNames, hasItem("Provider"));
-		assertThat(roleNames, not(hasItem("Foobar Role"))); // a bogus role name has just no impact on the created user
+		try {
+			// verify
+			assertThat(createdUser.getId(), notNullValue());
+			Set<String> roleNames = createdUser.getRoles().stream().map(Role::getName).collect(Collectors.toSet());
+			assertThat(roleNames, hasItem("Provider"));
+			assertThat(roleNames, not(hasItem("Foobar Role"))); // a bogus role name has just no impact on the created user
+		} finally {
+			// the user was committed in a daemon thread, which the test's rollback does not undo,
+			// so purge it the same way for the tests that run after this one (e.g. UserServiceTest)
+			Integer userId = createdUser.getUserId();
+			Daemon.runNewDaemonTask(() -> {
+				User user = Context.getUserService().getUser(userId);
+				Person person = user.getPerson();
+				Context.getUserService().purgeUser(user);
+				Context.getPersonService().purgePerson(person);
+			}, Daemon.callerKey()).get();
+		}
 	}
 
 	@Test
@@ -107,7 +122,7 @@ public class DaemonTest extends BaseContextSensitiveTest {
 		try {
 			Daemon.runInNewDaemonThread(() -> null);
 			fail("Should not hit this line, since the previous needed to throw an exception");
-		} catch (APIAuthenticationException ex) {
+		} catch (AccessDeniedException ex) {
 			assertThat(ex.getMessage(), is("Only daemon threads can spawn new daemon threads"));
 		}
 	}
@@ -117,9 +132,24 @@ public class DaemonTest extends BaseContextSensitiveTest {
 		try {
 			Daemon.runNewDaemonTask(() -> {});
 			fail("Should not hit this line, since the previous needed to throw an exception");
-		} catch (APIAuthenticationException ex) {
+		} catch (AccessDeniedException ex) {
 			assertThat(ex.getMessage(), is("Only daemon threads can spawn new daemon threads"));
 		}
+	}
+
+	@Test
+	public void runInNewDaemonThreadCallable_shouldDenyANonDaemonThreadWithAnAPIAuthenticationException() {
+		// what this threw before 3.0.0, which is now also an AccessDeniedException
+		APIAuthenticationException denial = assertThrows(APIAuthenticationException.class,
+		    () -> Daemon.runInNewDaemonThread(() -> null));
+		assertThat(denial.getMessage(), is("Only daemon threads can spawn new daemon threads"));
+	}
+
+	@Test
+	public void runNewDaemonTask_shouldDenyANonDaemonThreadWithAnAPIAuthenticationException() {
+		APIAuthenticationException denial = assertThrows(APIAuthenticationException.class,
+		    () -> Daemon.runNewDaemonTask(() -> {}));
+		assertThat(denial.getMessage(), is("Only daemon threads can spawn new daemon threads"));
 	}
 
 	@Test
@@ -143,6 +173,75 @@ public class DaemonTest extends BaseContextSensitiveTest {
 		AtomicBoolean wasRun = new AtomicBoolean(false);
 		Daemon.runNewDaemonTask(() -> wasRun.set(true), Daemon.callerKey()).get();
 		assertThat(wasRun.get(), is(true));
+	}
+
+	@Test
+	public void getAuthenticatedUserId_shouldReturnTheDaemonUsersIdOnADaemonThread() throws Exception {
+		AtomicReference<Integer> userContextId = new AtomicReference<>();
+		AtomicReference<Integer> daemonUserId = new AtomicReference<>();
+		Daemon.runNewDaemonTask(() -> {
+			userContextId.set(Context.getUserContext().getAuthenticatedUserId());
+			daemonUserId.set(Daemon.getDaemonThreadUser().getUserId());
+		}, Daemon.callerKey()).get();
+
+		assertThat(userContextId.get(), notNullValue());
+		assertThat(userContextId.get(), is(daemonUserId.get()));
+	}
+
+	@Test
+	public void saveUserProperty_shouldSaveTheDaemonUsersPropertyOnADaemonThread() throws Exception {
+		AtomicReference<String> saved = new AtomicReference<>();
+		Daemon.runNewDaemonTask(() -> {
+			Context.getUserService().saveUserProperty("daemonTest.key", "value");
+			try {
+				saved.set(
+				    Context.getUserService().getUser(Context.getAuthenticatedUserId()).getUserProperty("daemonTest.key"));
+			} finally {
+				// the daemon task commits its own transaction, which the test's rollback does not undo
+				Context.getUserService().removeUserProperty(
+				    Context.getUserService().getUser(Context.getAuthenticatedUserId()), "daemonTest.key");
+			}
+		}, Daemon.callerKey()).get();
+
+		assertThat(saved.get(), is("value"));
+	}
+
+	@Test
+	public void saveUserProperties_shouldSaveTheDaemonUsersPropertiesOnADaemonThread() throws Exception {
+		AtomicReference<String> saved = new AtomicReference<>();
+		Daemon.runNewDaemonTask(() -> {
+			Context.getUserService().saveUserProperties(Collections.singletonMap("daemonTest.key", "value"));
+			try {
+				saved.set(
+				    Context.getUserService().getUser(Context.getAuthenticatedUserId()).getUserProperty("daemonTest.key"));
+			} finally {
+				// the daemon task commits its own transaction, which the test's rollback does not undo
+				Context.getUserService().removeUserProperty(
+				    Context.getUserService().getUser(Context.getAuthenticatedUserId()), "daemonTest.key");
+			}
+		}, Daemon.callerKey()).get();
+
+		assertThat(saved.get(), is("value"));
+	}
+
+	/**
+	 * @see org.openmrs.api.UserService#saveSecurityState(User, String, String)
+	 */
+	@Test
+	public void setSecurityState_shouldAllowADaemonThread() throws Exception {
+		AtomicReference<String> saved = new AtomicReference<>();
+		Daemon.runNewDaemonTask(() -> {
+			User user = Context.getUserService().getUser(Context.getAuthenticatedUserId());
+			Context.getUserService().saveSecurityState(user, "daemonTest.key", "value");
+			try {
+				saved.set(Context.getUserService().getSecurityState(user, "daemonTest.key"));
+			} finally {
+				// the daemon task commits its own transaction, which the test's rollback does not undo
+				Context.getUserService().deleteSecurityState(user, "daemonTest.key");
+			}
+		}, Daemon.callerKey()).get();
+
+		assertThat(saved.get(), is("value"));
 	}
 
 	/**

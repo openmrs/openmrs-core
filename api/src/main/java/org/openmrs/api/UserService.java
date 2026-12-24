@@ -17,11 +17,13 @@ import org.openmrs.Person;
 import org.openmrs.Privilege;
 import org.openmrs.Role;
 import org.openmrs.User;
-import org.openmrs.annotation.Authorized;
 import org.openmrs.annotation.Logging;
 import org.openmrs.notification.MessageException;
 import org.openmrs.util.PersonByNameComparator;
 import org.openmrs.util.PrivilegeConstants;
+import org.springframework.security.access.prepost.PostAuthorize;
+import org.springframework.security.access.prepost.PostFilter;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 /**
  * Contains methods pertaining to Users in the system Use:<br>
@@ -30,6 +32,32 @@ import org.openmrs.util.PrivilegeConstants;
  *
  * List&lt;User&gt; users = Context.getUserService().getAllUsers();
  * </pre>
+ * <p>
+ * The security state methods, {@link #getSecurityState(User, String)} and the others that take a
+ * {@code property}, keep per-user security state: failed login counts, lockout timestamps,
+ * second-factor secrets, remember-me tokens and the like. Unlike user properties, entries are not
+ * part of {@link User}, are not returned with it (through REST or otherwise), are always read from
+ * the database rather than from a cached user, and can be changed atomically. Each of these methods
+ * may be called only from a daemon thread or under the
+ * {@link PrivilegeConstants#MANAGE_USER_SECURITY_STATE} proxy privilege; holding that privilege
+ * through a role, or being a superuser, gives no access, not even to the caller's own entries, and
+ * each method throws {@link org.springframework.security.access.AccessDeniedException} otherwise.
+ * Code adds the proxy privilege around the call and always removes it again: <pre>
+ * Context.addProxyPrivilege(PrivilegeConstants.MANAGE_USER_SECURITY_STATE);
+ * try {
+ *     Context.getUserService().getSecurityState(user, "mymodule.totpSecret");
+ * } finally {
+ *     Context.removeProxyPrivilege(PrivilegeConstants.MANAGE_USER_SECURITY_STATE);
+ * }
+ * </pre> Keys are namespaced by their owner, e.g. {@code core.loginAttempts} or
+ * {@code authentication.totpSecret}, and are at most 255 characters long. Values are of any length
+ * but never blank: the absence of an entry is the only representation of "no state". The methods
+ * that may store an entry throw {@link ValidationException} for a user without an id, a blank or
+ * over-long key, or a blank value; {@link #getSecurityState} and {@link #deleteSecurityState} throw
+ * {@link APIException} for a user without an id and find no entry for any other such arguments.
+ * Call the methods that may store an entry outside any transaction of your own, or from a READ
+ * COMMITTED one: in a REPEATABLE READ transaction, the default on MySQL and MariaDB, first entries
+ * written for different users at the same time can deadlock.
  *
  * @see org.openmrs.api.context.Context
  */
@@ -44,8 +72,10 @@ public interface UserService extends OpenmrsService {
 	 * @param password the password for created user
 	 * @return created user
 	 * @throws APIException
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
-	@Authorized({ PrivilegeConstants.ADD_USERS })
+	@PreAuthorize("hasPermission(#user, '" + PrivilegeConstants.ADD_USERS + "')")
 	@Logging(ignoredArgumentIndexes = { 1 })
 	User createUser(User user, String password) throws APIException;
 
@@ -66,9 +96,11 @@ public interface UserService extends OpenmrsService {
 	 * @param oldPassword the user password to update
 	 * @param newPassword the new user password
 	 * @throws APIException for not existing user and if old password is weak
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 * @since 1.12
 	 */
-	@Authorized({ PrivilegeConstants.EDIT_USER_PASSWORDS })
+	@PreAuthorize("hasPermission(#user, '" + PrivilegeConstants.EDIT_USER_PASSWORDS + "')")
 	@Logging(ignoredArgumentIndexes = { 1, 2 })
 	void changePassword(User user, String oldPassword, String newPassword) throws APIException;
 
@@ -80,8 +112,10 @@ public interface UserService extends OpenmrsService {
 	 * @param userId internal identifier
 	 * @return requested user
 	 * @throws APIException
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
-	@Authorized({ PrivilegeConstants.GET_USERS })
+	@PreAuthorize("hasPermission(#userId, 'User', '" + PrivilegeConstants.GET_USERS + "')")
 	User getUser(Integer userId) throws APIException;
 
 	/**
@@ -94,8 +128,10 @@ public interface UserService extends OpenmrsService {
 	 * @param uuid
 	 * @return user or null
 	 * @throws APIException
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
-	@Authorized({ PrivilegeConstants.GET_USERS })
+	@PreAuthorize("hasPermission(#uuid, 'User', '" + PrivilegeConstants.GET_USERS + "')")
 	User getUserByUuid(String uuid) throws APIException;
 
 	/**
@@ -105,8 +141,11 @@ public interface UserService extends OpenmrsService {
 	 *
 	 * @param username User's identifier used for authentication
 	 * @return requested user
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
-	@Authorized({ PrivilegeConstants.GET_USERS })
+	@PreAuthorize("hasAuthority('" + PrivilegeConstants.GET_USERS + "')")
+	@PostAuthorize("hasPermission(returnObject, '" + PrivilegeConstants.GET_USERS + "')")
 	User getUserByUsername(String username);
 
 	/**
@@ -114,8 +153,11 @@ public interface UserService extends OpenmrsService {
 	 *
 	 * @param usernameOrEmail User's email address or username
 	 * @return requested user or null if not found
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
-	@Authorized({ PrivilegeConstants.GET_USERS })
+	@PreAuthorize("hasAuthority('" + PrivilegeConstants.GET_USERS + "')")
+	@PostAuthorize("hasPermission(returnObject, '" + PrivilegeConstants.GET_USERS + "')")
 	User getUserByUsernameOrEmail(String usernameOrEmail);
 
 	/**
@@ -123,8 +165,11 @@ public interface UserService extends OpenmrsService {
 	 *
 	 * @param activationKey User's activation key for password reset
 	 * @return requested User with associated activation key
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
-	@Authorized({ PrivilegeConstants.GET_USERS })
+	@PreAuthorize("hasAuthority('" + PrivilegeConstants.GET_USERS + "')")
+	@PostAuthorize("hasPermission(returnObject, '" + PrivilegeConstants.GET_USERS + "')")
 	User getUserByActivationKey(String activationKey);
 
 	/**
@@ -135,8 +180,10 @@ public interface UserService extends OpenmrsService {
 	 * @param user User to compare
 	 * @return boolean
 	 * @throws APIException
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
-	@Authorized({ PrivilegeConstants.GET_USERS })
+	@PreAuthorize("hasPermission(#user, '" + PrivilegeConstants.GET_USERS + "')")
 	boolean hasDuplicateUsername(User user) throws APIException;
 
 	/**
@@ -148,8 +195,11 @@ public interface UserService extends OpenmrsService {
 	 * @param role Role that the Users must have to be returned
 	 * @return users with requested role
 	 * @throws APIException
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
-	@Authorized({ PrivilegeConstants.GET_USERS })
+	@PreAuthorize("hasPermission(#role, '" + PrivilegeConstants.GET_USERS + "')")
+	@PostFilter("hasPermission(filterObject, '" + PrivilegeConstants.GET_USERS + "')")
 	List<User> getUsersByRole(Role role) throws APIException;
 
 	/**
@@ -158,8 +208,10 @@ public interface UserService extends OpenmrsService {
 	 * @param user
 	 * @return the saved user
 	 * @throws APIException
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
-	@Authorized({ PrivilegeConstants.EDIT_USERS })
+	@PreAuthorize("hasPermission(#user, '" + PrivilegeConstants.EDIT_USERS + "')")
 	User saveUser(User user) throws APIException;
 
 	/**
@@ -170,8 +222,10 @@ public interface UserService extends OpenmrsService {
 	 * @param user
 	 * @param reason
 	 * @throws APIException
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
-	@Authorized({ PrivilegeConstants.EDIT_USERS })
+	@PreAuthorize("hasPermission(#user, '" + PrivilegeConstants.EDIT_USERS + "')")
 	User retireUser(User user, String reason) throws APIException;
 
 	/**
@@ -181,8 +235,10 @@ public interface UserService extends OpenmrsService {
 	 *
 	 * @param user
 	 * @throws APIException
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
-	@Authorized({ PrivilegeConstants.EDIT_USERS })
+	@PreAuthorize("hasPermission(#user, '" + PrivilegeConstants.EDIT_USERS + "')")
 	User unretireUser(User user) throws APIException;
 
 	/**
@@ -192,8 +248,10 @@ public interface UserService extends OpenmrsService {
 	 * <strong>Should</strong> delete given user
 	 *
 	 * @param user the User to remove from the database.
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
-	@Authorized({ PrivilegeConstants.PURGE_USERS })
+	@PreAuthorize("hasPermission(#user, '" + PrivilegeConstants.PURGE_USERS + "')")
 	void purgeUser(User user) throws APIException;
 
 	/**
@@ -211,8 +269,10 @@ public interface UserService extends OpenmrsService {
 	 * <strong>Should</strong> not delete user roles for given user when cascade equals false
 	 *
 	 * @param cascade <code>true</code> to delete associated content
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
-	@Authorized({ PrivilegeConstants.PURGE_USERS })
+	@PreAuthorize("hasPermission(#user, '" + PrivilegeConstants.PURGE_USERS + "')")
 	void purgeUser(User user, boolean cascade) throws APIException;
 
 	/**
@@ -222,8 +282,11 @@ public interface UserService extends OpenmrsService {
 	 *
 	 * @return Global list of privileges
 	 * @throws APIException
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
-	@Authorized(PrivilegeConstants.MANAGE_PRIVILEGES)
+	@PreAuthorize("hasAuthority('" + PrivilegeConstants.MANAGE_PRIVILEGES + "')")
+	@PostFilter("hasPermission(filterObject, '" + PrivilegeConstants.MANAGE_PRIVILEGES + "')")
 	List<Privilege> getAllPrivileges() throws APIException;
 
 	/**
@@ -233,8 +296,11 @@ public interface UserService extends OpenmrsService {
 	 *
 	 * @return Global list of roles
 	 * @throws APIException
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
-	@Authorized(PrivilegeConstants.MANAGE_ROLES)
+	@PreAuthorize("hasAuthority('" + PrivilegeConstants.MANAGE_ROLES + "')")
+	@PostFilter("hasPermission(filterObject, '" + PrivilegeConstants.MANAGE_ROLES + "')")
 	List<Role> getAllRoles() throws APIException;
 
 	/**
@@ -246,8 +312,10 @@ public interface UserService extends OpenmrsService {
 	 * @param role Role to update
 	 * @return the saved role
 	 * @throws APIException
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
-	@Authorized({ PrivilegeConstants.MANAGE_ROLES })
+	@PreAuthorize("hasPermission(#role, '" + PrivilegeConstants.MANAGE_ROLES + "')")
 	Role saveRole(Role role) throws APIException;
 
 	/**
@@ -259,8 +327,10 @@ public interface UserService extends OpenmrsService {
 	 *
 	 * @param role Role to delete from the database
 	 * @throws APIException
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
-	@Authorized({ PrivilegeConstants.PURGE_ROLES })
+	@PreAuthorize("hasPermission(#role, '" + PrivilegeConstants.PURGE_ROLES + "')")
 	void purgeRole(Role role) throws APIException;
 
 	/**
@@ -271,8 +341,10 @@ public interface UserService extends OpenmrsService {
 	 * @param privilege Privilege to update
 	 * @return the saved privilege
 	 * @throws APIException
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
-	@Authorized({ PrivilegeConstants.MANAGE_PRIVILEGES })
+	@PreAuthorize("hasPermission(#privilege, '" + PrivilegeConstants.MANAGE_PRIVILEGES + "')")
 	Privilege savePrivilege(Privilege privilege) throws APIException;
 
 	/**
@@ -283,8 +355,10 @@ public interface UserService extends OpenmrsService {
 	 *
 	 * @param privilege Privilege to delete
 	 * @throws APIException
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
-	@Authorized({ PrivilegeConstants.PURGE_PRIVILEGES })
+	@PreAuthorize("hasPermission(#privilege, '" + PrivilegeConstants.PURGE_PRIVILEGES + "')")
 	void purgePrivilege(Privilege privilege) throws APIException;
 
 	/**
@@ -294,8 +368,11 @@ public interface UserService extends OpenmrsService {
 	 *
 	 * @return Role object for specified string
 	 * @throws APIException
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
-	@Authorized(PrivilegeConstants.GET_ROLES)
+	@PreAuthorize("hasAuthority('" + PrivilegeConstants.GET_ROLES + "')")
+	@PostAuthorize("hasPermission(returnObject, '" + PrivilegeConstants.GET_ROLES + "')")
 	Role getRole(String r) throws APIException;
 
 	/**
@@ -306,8 +383,10 @@ public interface UserService extends OpenmrsService {
 	 *
 	 * @param uuid
 	 * @return role or null
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
-	@Authorized(PrivilegeConstants.GET_ROLES)
+	@PreAuthorize("hasPermission(#uuid, 'Role', '" + PrivilegeConstants.GET_ROLES + "')")
 	Role getRoleByUuid(String uuid) throws APIException;
 
 	/**
@@ -317,8 +396,11 @@ public interface UserService extends OpenmrsService {
 	 *
 	 * @return Privilege
 	 * @throws APIException
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
-	@Authorized(PrivilegeConstants.GET_PRIVILEGES)
+	@PreAuthorize("hasAuthority('" + PrivilegeConstants.GET_PRIVILEGES + "')")
+	@PostAuthorize("hasPermission(returnObject, '" + PrivilegeConstants.GET_PRIVILEGES + "')")
 	Privilege getPrivilege(String p) throws APIException;
 
 	/**
@@ -330,8 +412,10 @@ public interface UserService extends OpenmrsService {
 	 *
 	 * @param uuid
 	 * @return privilege or null
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
-	@Authorized(PrivilegeConstants.GET_PRIVILEGES)
+	@PreAuthorize("hasPermission(#uuid, 'Privilege', '" + PrivilegeConstants.GET_PRIVILEGES + "')")
 	Privilege getPrivilegeByUuid(String uuid) throws APIException;
 
 	/**
@@ -342,8 +426,11 @@ public interface UserService extends OpenmrsService {
 	 *
 	 * @return Global list of users
 	 * @throws APIException
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
-	@Authorized({ PrivilegeConstants.GET_USERS })
+	@PreAuthorize("hasAuthority('" + PrivilegeConstants.GET_USERS + "')")
+	@PostFilter("hasPermission(filterObject, '" + PrivilegeConstants.GET_USERS + "')")
 	List<User> getAllUsers() throws APIException;
 
 	/**
@@ -358,8 +445,10 @@ public interface UserService extends OpenmrsService {
 	 * @param oldPassword current password
 	 * @param newPassword new password
 	 * @throws APIException
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
-	@Authorized
+	@PreAuthorize("isAuthenticated()")
 	@Logging(ignoredArgumentIndexes = { 0, 1 })
 	void changePassword(String oldPassword, String newPassword) throws APIException;
 
@@ -374,8 +463,10 @@ public interface UserService extends OpenmrsService {
 	 * @param user user whose password is to be changed
 	 * @param newPassword new password to set
 	 * @throws APIException
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
-	@Authorized({ PrivilegeConstants.EDIT_USER_PASSWORDS })
+	@PreAuthorize("hasPermission(#user, '" + PrivilegeConstants.EDIT_USER_PASSWORDS + "')")
 	void changePassword(User user, String newPassword) throws APIException;
 
 	/**
@@ -391,9 +482,11 @@ public interface UserService extends OpenmrsService {
 	 * @param hashedPassword - the <em>already encoded</em> password to store
 	 * @param salt - the salt which should be used with this encoded password
 	 * @throws APIException
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 * @since 1.5
 	 */
-	@Authorized({ PrivilegeConstants.EDIT_USER_PASSWORDS })
+	@PreAuthorize("hasPermission(#user, '" + PrivilegeConstants.EDIT_USER_PASSWORDS + "')")
 	void changeHashedPassword(User user, String hashedPassword, String salt) throws APIException;
 
 	/**
@@ -405,9 +498,11 @@ public interface UserService extends OpenmrsService {
 	 * @param question
 	 * @param answer
 	 * @throws APIException
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 * @since 1.5
 	 */
-	@Authorized({ PrivilegeConstants.EDIT_USER_PASSWORDS })
+	@PreAuthorize("hasPermission(#u, '" + PrivilegeConstants.EDIT_USER_PASSWORDS + "')")
 	@Logging(ignoredArgumentIndexes = { 1, 2 })
 	void changeQuestionAnswer(User u, String question, String answer) throws APIException;
 
@@ -421,8 +516,10 @@ public interface UserService extends OpenmrsService {
 	 * @param q question
 	 * @param a answer
 	 * @throws APIException
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
-	@Authorized
+	@PreAuthorize("isAuthenticated()")
 	@Logging(ignoreAllArgumentValues = true)
 	void changeQuestionAnswer(String pw, String q, String a) throws APIException;
 
@@ -437,7 +534,12 @@ public interface UserService extends OpenmrsService {
 	String getSecretQuestion(User user) throws APIException;
 
 	/**
-	 * Compares <code>answer</code> against the <code>user</code>'s secret answer.
+	 * Compares <code>answer</code> against the <code>user</code>'s secret answer. After
+	 * {@link org.openmrs.util.OpenmrsConstants#GP_ALLOWED_SECRET_ANSWER_ATTEMPTS} wrong answers in a
+	 * row, every answer, right or wrong, is refused until
+	 * {@link org.openmrs.util.OpenmrsConstants#GP_UNLOCK_ACCOUNT_WAITING_TIME} passes without one, the
+	 * user sets a new question and answer, or the user is unlocked with {@link #unlockUser(User)}.
+	 * Login lockouts are separate: neither affects the other.
 	 * <p>
 	 * <strong>Should</strong> return true when given answer matches stored secret answer<br/>
 	 * <strong>Should</strong> return false when given answer does not match the stored secret answer
@@ -468,8 +570,11 @@ public interface UserService extends OpenmrsService {
 	 * @param roles all the Roles the user must contain
 	 * @param includeVoided true/false whether to include voided users
 	 * @return list of users matching the given attributes
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
-	@Authorized({ PrivilegeConstants.GET_USERS })
+	@PreAuthorize("hasAuthority('" + PrivilegeConstants.GET_USERS + "')")
+	@PostFilter("hasPermission(filterObject, '" + PrivilegeConstants.GET_USERS + "')")
 	List<User> getUsers(String nameSearch, List<Role> roles, boolean includeVoided) throws APIException;
 
 	/**
@@ -484,8 +589,11 @@ public interface UserService extends OpenmrsService {
 	 * @param familyName
 	 * @param includeRetired
 	 * @return List&lt;User&gt; object of users matching criteria
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
-	@Authorized({ PrivilegeConstants.GET_USERS })
+	@PreAuthorize("hasAuthority('" + PrivilegeConstants.GET_USERS + "')")
+	@PostFilter("hasPermission(filterObject, '" + PrivilegeConstants.GET_USERS + "')")
 	List<User> getUsersByName(String givenName, String familyName, boolean includeRetired) throws APIException;
 
 	/**
@@ -498,8 +606,11 @@ public interface UserService extends OpenmrsService {
 	 * @param includeRetired
 	 * @return all user accounts that belong to person, including retired ones if specified
 	 * @throws APIException
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
-	@Authorized({ PrivilegeConstants.GET_USERS })
+	@PreAuthorize("hasPermission(#person, '" + PrivilegeConstants.GET_USERS + "')")
+	@PostFilter("hasPermission(filterObject, '" + PrivilegeConstants.GET_USERS + "')")
 	List<User> getUsersByPerson(Person person, boolean includeRetired) throws APIException;
 
 	/**
@@ -517,8 +628,10 @@ public interface UserService extends OpenmrsService {
 	 * @param key
 	 * @param value
 	 * @return the user that was passed in and added to
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
-	@Authorized
+	@PreAuthorize("isAuthenticated()")
 	User setUserProperty(User user, String key, String value) throws APIException;
 
 	/**
@@ -532,8 +645,10 @@ public interface UserService extends OpenmrsService {
 	 * @param user
 	 * @param key
 	 * @return the user that was passed in and removed from
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
-	@Authorized
+	@PreAuthorize("isAuthenticated()")
 	User removeUserProperty(User user, String key) throws APIException;
 
 	/**
@@ -541,8 +656,10 @@ public interface UserService extends OpenmrsService {
 	 * method
 	 *
 	 * @return new system id
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
-	@Authorized
+	@PreAuthorize("isAuthenticated()")
 	String generateSystemId();
 
 	/**
@@ -560,9 +677,12 @@ public interface UserService extends OpenmrsService {
 	 * @param start beginning index for the batch
 	 * @param length number of users to return in the batch
 	 * @return list of matching users of a size based on the specified arguments
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 * @since 1.8
 	 */
-	@Authorized({ PrivilegeConstants.GET_USERS })
+	@PreAuthorize("hasAuthority('" + PrivilegeConstants.GET_USERS + "')")
+	//TODO: DAO auth filter
 	List<User> getUsers(String name, List<Role> roles, boolean includeRetired, Integer start, Integer length)
 	        throws APIException;
 
@@ -574,9 +694,12 @@ public interface UserService extends OpenmrsService {
 	 * @param roles all the Roles the user must contain
 	 * @param includeRetired Specifies whether voided users should be included
 	 * @return the number of users matching the given attributes
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 * @since 1.8
 	 */
-	@Authorized({ PrivilegeConstants.GET_USERS })
+	@PreAuthorize("hasAuthority('" + PrivilegeConstants.GET_USERS + "')")
+	//TODO: DAO auth filter
 	Integer getCountOfUsers(String name, List<Role> roles, boolean includeRetired);
 
 	/**
@@ -584,18 +707,22 @@ public interface UserService extends OpenmrsService {
 	 *
 	 * @param key the authenticated user's property
 	 * @param value value of the property
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 * @since 1.10
 	 */
-	@Authorized
+	@PreAuthorize("isAuthenticated()")
 	User saveUserProperty(String key, String value);
 
 	/**
 	 * Replaces all user properties with the given map of properties for the current user
 	 *
 	 * @param properties the authenticated user's properties
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 * @since 1.10
 	 */
-	@Authorized
+	@PreAuthorize("isAuthenticated()")
 	User saveUserProperties(Map<String, String> properties);
 
 	/**
@@ -606,16 +733,38 @@ public interface UserService extends OpenmrsService {
 	 *
 	 * @param secretAnswer the answer to secret question
 	 * @param pw the new password
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
-	@Authorized
+	@PreAuthorize("isAuthenticated()")
 	void changePasswordUsingSecretAnswer(String secretAnswer, String pw) throws APIException;
+
+	/**
+	 * Sets a user's password when the caller, typically not logged in, gives the correct answer to that
+	 * user's secret question. This is the forgot-password flow: unlike
+	 * {@link #changePasswordUsingSecretAnswer(String, String)}, which changes the authenticated user's
+	 * own password, it needs no privilege, because the answer is the proof of identity. Answers are
+	 * limited as described for {@link #isSecretAnswer(User, String)}.
+	 *
+	 * @param user the user whose password to set
+	 * @param secretAnswer the answer to the user's secret question
+	 * @param newPassword the new password, which must satisfy the password rules
+	 * @throws InvalidSecretAnswerException if there is no such user, the user has no secret question,
+	 *             the answer is wrong or too many wrong answers have been given
+	 * @throws APIException if the user is admin and {@link #ADMIN_PASSWORD_LOCKED_PROPERTY} is set
+	 * @since 2.6.18, 2.7.10, 2.8.11
+	 */
+	@Logging(ignoredArgumentIndexes = { 1, 2 })
+	void changePasswordUsingSecretAnswer(User user, String secretAnswer, String newPassword) throws APIException;
 
 	/**
 	 * Sets a user's activation key
 	 *
 	 * @param user The user for which the activation key will be set
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
-	@Authorized(PrivilegeConstants.EDIT_USER_PASSWORDS)
+	@PreAuthorize("hasPermission(#user, '" + PrivilegeConstants.EDIT_USER_PASSWORDS + "')")
 	User setUserActivationKey(User user) throws MessageException;
 
 	/**
@@ -629,9 +778,11 @@ public interface UserService extends OpenmrsService {
 	/**
 	 * @param user the User whose Locale to retrieve
 	 * @return the default Locale of the given user, or the system locale if unspecified
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 * @since 2.3.6, 2.4.6, 2.5.4, 2.6.0
 	 */
-	@Authorized
+	@PreAuthorize("isAuthenticated()")
 	Locale getDefaultLocaleForUser(User user);
 
 	/**
@@ -639,11 +790,166 @@ public interface UserService extends OpenmrsService {
 	 *
 	 * @param user the subject user
 	 * @return timestamp representing last login time (e.g. 1717414410587)
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 * @since 2.7.0
 	 * @should return empty string on last login time if a different user is logged in
 	 * @should not be empty if user is authenticated
 	 * @should return empty string on last login time if property not set
 	 */
-	@Authorized
+	@PreAuthorize("isAuthenticated()")
 	String getLastLoginTime(User user);
+
+	/**
+	 * Ends the login lockout of the given user, if any, and forgets their failed login attempts, so
+	 * that they can log in again without waiting for the lockout to expire. Also forgets the answers
+	 * given to their secret question (see {@link #isSecretAnswer(User, String)}). As with
+	 * {@link #saveUser(User)}, the current user must be allowed to assign every role the stored user
+	 * holds.
+	 * <p>
+	 * <strong>Should</strong> remove the users lockout timestamp<br/>
+	 * <strong>Should</strong> reset the users login attempts<br/>
+	 * <strong>Should</strong> fail without the edit users privilege<br/>
+	 * <strong>Should</strong> fail for a system developer when the current user cannot assign that
+	 * role<br/>
+	 * <strong>Should</strong> keep the lockout of a system developer when the current user cannot
+	 * assign that role<br/>
+	 * <strong>Should</strong> check the roles of the stored user not of the given object<br/>
+	 * <strong>Should</strong> check the roles as stored not as loaded in the session<br/>
+	 * <strong>Should</strong> not need the manage user security state proxy privilege
+	 *
+	 * @param user the user to unlock
+	 * @throws APIException if the stored user holds a role the current user may not assign
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
+	 * @since 3.0.0, 2.9.0
+	 */
+	@PreAuthorize("hasPermission(#user, '" + PrivilegeConstants.EDIT_USERS + "')")
+	void unlockUser(User user);
+
+	/**
+	 * Tells whether the given user is currently locked out of logging in after too many failed login
+	 * attempts. A lockout ends on its own once the waiting time set by the
+	 * {@link org.openmrs.util.OpenmrsConstants#GP_UNLOCK_ACCOUNT_WAITING_TIME} global property has
+	 * passed, or earlier through {@link #unlockUser(User)} or a password change.
+	 * <p>
+	 * <strong>Should</strong> return true while the lockout is active<br/>
+	 * <strong>Should</strong> return false after the lockout expires<br/>
+	 * <strong>Should</strong> return false when the user has no lockout<br/>
+	 * <strong>Should</strong> return false when the lockout timestamp is not a number<br/>
+	 * <strong>Should</strong> fail without the get users privilege
+	 *
+	 * @param user the user to check
+	 * @return true if the user is locked out
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
+	 * @since 3.0.0, 2.9.0
+	 */
+	@PreAuthorize("hasPermission(#user, '" + PrivilegeConstants.GET_USERS + "')")
+	boolean isLockedOut(User user);
+
+	/**
+	 * @param user the user whose entry to read
+	 * @param property the namespaced key of the entry
+	 * @return the stored value, or null when the user has no such entry <strong>Should</strong> read
+	 *         the value from the database <strong>Should</strong> return null when the user has no such
+	 *         entry <strong>Should</strong> read the callers own entry under a proxy privilege
+	 *         <strong>Should</strong> fail without the manage user security state proxy privilege
+	 *         <strong>Should</strong> fail for a superuser without the proxy privilege
+	 *         <strong>Should</strong> accept the proxy privilege regardless of case
+	 *         <strong>Should</strong> fail for a null user <strong>Should</strong> fail for an unsaved
+	 *         user
+	 * @throws APIException if the user is null or has no id
+	 * @since 3.0.0, 2.9.0
+	 */
+	String getSecurityState(User user, String property);
+
+	/**
+	 * Creates or replaces a security state entry.
+	 *
+	 * @param user the user whose entry to set
+	 * @param property the namespaced key of the entry
+	 * @param value the value to store <strong>Should</strong> create the entry when it does not exist
+	 *            <strong>Should</strong> replace the value of an existing entry <strong>Should</strong>
+	 *            record the caller as the creator of a new entry <strong>Should</strong> record the
+	 *            caller as the user who changed an existing entry <strong>Should</strong> not store the
+	 *            entry as a user property <strong>Should</strong> fail for a blank value
+	 *            <strong>Should</strong> store a value longer than 4000 characters
+	 *            <strong>Should</strong> fail for a blank property <strong>Should</strong> fail for an
+	 *            unsaved user <strong>Should</strong> fail without the manage user security state proxy
+	 *            privilege <strong>Should</strong> allow a daemon thread
+	 * @since 3.0.0, 2.9.0
+	 */
+	@Logging(ignoredArgumentIndexes = { 2 })
+	void saveSecurityState(User user, String property, String value);
+
+	/**
+	 * Replaces a security state entry's value only if its current value is exactly
+	 * {@code expectedValue}. Passing null as {@code expectedValue} means the entry must not exist yet,
+	 * so the call creates it. The check and the change happen atomically: of several concurrent calls
+	 * with the same expected value and a different new value, exactly one succeeds.
+	 *
+	 * @param user the user whose entry to change
+	 * @param property the namespaced key of the entry
+	 * @param expectedValue the value the entry must currently have, or null for "no entry"
+	 * @param newValue the value to store
+	 * @return true if the entry was changed, false if its current value was not the expected one
+	 *         <strong>Should</strong> create the entry when expected value is null and the entry does
+	 *         not exist <strong>Should</strong> not create the entry when expected value is null and
+	 *         the entry exists <strong>Should</strong> replace the value when the current value matches
+	 *         <strong>Should</strong> not replace the value when the current value does not match
+	 *         <strong>Should</strong> fail without the manage user security state proxy privilege
+	 * @since 3.0.0, 2.9.0
+	 */
+	@Logging(ignoredArgumentIndexes = { 2, 3 })
+	boolean saveSecurityStateIfValueMatches(User user, String property, String expectedValue, String newValue);
+
+	/**
+	 * Removes a security state entry only if its current value is exactly {@code expectedValue}. The
+	 * check and the removal happen atomically: of several concurrent calls for the same entry, exactly
+	 * one returns true.
+	 *
+	 * @param user the user whose entry to remove
+	 * @param property the namespaced key of the entry
+	 * @param expectedValue the value the entry must currently have, never blank
+	 * @return true if an entry was removed <strong>Should</strong> remove the entry when the current
+	 *         value matches <strong>Should</strong> not remove the entry when the current value does
+	 *         not match <strong>Should</strong> fail for a blank expected value <strong>Should</strong>
+	 *         fail without the manage user security state proxy privilege
+	 * @since 3.0.0, 2.9.0
+	 */
+	@Logging(ignoredArgumentIndexes = { 2 })
+	boolean deleteSecurityStateIfValueMatches(User user, String property, String expectedValue);
+
+	/**
+	 * Removes a security state entry whatever its value.
+	 *
+	 * @param user the user whose entry to remove
+	 * @param property the namespaced key of the entry
+	 * @return true if an entry was removed <strong>Should</strong> remove the entry
+	 *         <strong>Should</strong> return false when the user has no such entry
+	 *         <strong>Should</strong> fail without the manage user security state proxy privilege
+	 *         <strong>Should</strong> fail for a null user <strong>Should</strong> fail for an unsaved
+	 *         user <strong>Should</strong> fail for an unknown user
+	 * @throws APIException if the user is null or has no id
+	 * @since 3.0.0, 2.9.0
+	 */
+	boolean deleteSecurityState(User user, String property);
+
+	/**
+	 * Adds one to a security state entry's numeric value, creating the entry with the value 1 when it
+	 * does not exist yet. Concurrent increments of the same entry are never lost.
+	 *
+	 * @param user the user whose entry to increment
+	 * @param property the namespaced key of the entry
+	 * @return the value after incrementing
+	 * @throws org.openmrs.api.db.DAOException if the current value is not a number or is already the
+	 *             largest long <strong>Should</strong> create the entry with the value one
+	 *             <strong>Should</strong> add one to the current value <strong>Should</strong> fail
+	 *             when the current value is not a number <strong>Should</strong> fail when the current
+	 *             value is the largest long <strong>Should</strong> fail without the manage user
+	 *             security state proxy privilege
+	 * @since 3.0.0, 2.9.0
+	 */
+	long incrementSecurityState(User user, String property);
 }

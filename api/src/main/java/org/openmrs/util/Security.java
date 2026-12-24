@@ -25,7 +25,7 @@ import javax.crypto.spec.SecretKeySpec;
 import org.openmrs.api.APIException;
 import org.openmrs.api.context.Context;
 import org.openmrs.api.context.ServiceContext;
-import org.openmrs.spring.LegacyOpenmrsPasswordEncoder;
+import org.openmrs.security.NoContextPasswordEncoderFactory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -43,8 +43,10 @@ public class Security {
 
 	private static final Random RANDOM = new SecureRandom();
 
-	// required so we can hash passwords at startup.
-	private static final PasswordEncoder FALLBACK_ENCODER = new LegacyOpenmrsPasswordEncoder();
+	// required so we can hash passwords at startup when no Spring context is available, for
+	// example while the database upgrade wizard authenticates a superuser. Which encoders that
+	// supports is NoContextPasswordEncoderFactory's business, not this class's.
+	private static final PasswordEncoder FALLBACK_ENCODER = NoContextPasswordEncoderFactory.create();
 
 	private Security() {
 	}
@@ -373,6 +375,17 @@ public class Security {
 		SecretKey skey = kgen.generateKey();
 
 		return skey.getEncoded();
+	}
+
+	/**
+	 * Checks if the stored encoded password needs to be upgraded.
+	 *
+	 * @param storedEncodedPassword the stored encoded password
+	 * @return true if the password needs to be upgraded, false otherwise
+	 * @since 2.8.11
+	 */
+	public static boolean needsUpgrade(String storedEncodedPassword) {
+		return getPasswordEncoder().upgradeEncoding(storedEncodedPassword);
 	}
 
 }
