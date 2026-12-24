@@ -91,6 +91,22 @@
 		<property name="transactionAttributeSource" ref="transactionAttributeSource"/>
 	</bean>
 
+	<bean id="test.TargetSourceModuleServiceImpl"
+	      class="org.openmrs.aop.ModuleFactoryBeanServiceAdvisorsTest$TargetSourceModuleServiceImpl">
+		<property name="patientService" ref="patientService"/>
+	</bean>
+
+	<bean id="test.TargetSourceModuleServiceTargetSource" class="org.springframework.aop.target.HotSwappableTargetSource">
+		<constructor-arg ref="test.TargetSourceModuleServiceImpl"/>
+	</bean>
+
+	<bean id="test.TargetSourceModuleService" class="org.springframework.transaction.interceptor.TransactionProxyFactoryBean">
+		<property name="transactionManager" ref="transactionManager"/>
+		<property name="target" ref="test.TargetSourceModuleServiceTargetSource"/>
+		<property name="preInterceptors" ref="serviceInterceptors"/>
+		<property name="transactionAttributeSource" ref="transactionAttributeSource"/>
+	</bean>
+
 	<jdbc:initialize-database data-source="dataSource" ignore-failures="DROPS">
 		<jdbc:script location="classpath:create_shedlock_table.sql"/>
 	</jdbc:initialize-database>

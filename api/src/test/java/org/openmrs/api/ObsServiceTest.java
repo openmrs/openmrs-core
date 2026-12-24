@@ -69,6 +69,7 @@ import static org.hamcrest.core.Is.is;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -87,6 +88,8 @@ public class ObsServiceTest extends BaseContextSensitiveTest {
 	protected static final String COMPLEX_OBS_XML = "org/openmrs/api/include/ObsServiceTest-complex.xml";
 
 	protected static final String REVISION_OBS_XML = "org/openmrs/api/include/ObsServiceTest-RevisionObs.xml";
+
+	protected static final String PREVIOUS_VERSIONS_OBS_XML = "org/openmrs/api/include/ObsServiceTest-PreviousVersions.xml";
 
 	@Autowired
 	private ObsService obsService;
@@ -2106,6 +2109,41 @@ public class ObsServiceTest extends BaseContextSensitiveTest {
 	 * @see ObsService#saveObs(Obs,String)
 	 */
 	@Test
+	public void saveObs_shouldNotVoidAnUnchangedNumericObsThatHasNoInterpretation() {
+		ObsService obsService = Context.getObsService();
+		Obs obs = new Obs();
+		obs.setConcept(Context.getConceptService().getConcept(5089));
+		obs.setPerson(new Patient(7));
+		obs.setEncounter(new Encounter(3));
+		obs.setObsDatetime(new Date());
+		obs.setLocation(new Location(1));
+		obs.setValueNumeric(50d);
+		obsService.saveObs(obs, null);
+		Integer obsId = obs.getObsId();
+		assertNotNull(obs.getReferenceRange());
+		assertEquals(Obs.Interpretation.NORMAL, obs.getInterpretation());
+
+		// an obs saved before interpretations were set on save has none
+		Context.flushSession();
+		Context.getAdministrationService().executeSQL("update obs set interpretation = null where obs_id = " + obsId, false);
+		Context.clearSession();
+
+		obs = obsService.getObs(obsId);
+		assertNull(obs.getInterpretation());
+		Obs savedObs = obsService.saveObs(obs, "re-saved without changes");
+		Context.flushSession();
+		Context.clearSession();
+
+		assertEquals(obsId, savedObs.getObsId());
+		Obs reloadedObs = obsService.getObs(obsId);
+		assertFalse(reloadedObs.getVoided());
+		assertNull(reloadedObs.getInterpretation());
+	}
+
+	/**
+	 * @see ObsService#saveObs(Obs,String)
+	 */
+	@Test
 	public void saveObs_shouldReturnADifferentObjectWhenUpdatingAnObs() {
 		ObsService obsService = Context.getObsService();
 
@@ -2703,6 +2741,186 @@ public class ObsServiceTest extends BaseContextSensitiveTest {
 	}
 
 	/**
+	 * @see ObsService#getObsVersionHistory(Obs)
+	 */
+	@Test
+	public void getObsVersionHistory_shouldHandleMultipleScenarios() {
+		executeDataSet(PREVIOUS_VERSIONS_OBS_XML);
+
+		// 3-version chain: obs 90102 (current) -> 90101 (voided) -> 90100 (voided, original)
+		Obs latestObs = obsService.getObs(90102);
+		assertNotNull(latestObs);
+		List<Obs> versions = obsService.getObsVersionHistory(latestObs);
+		assertNotNull(versions);
+		assertEquals(3, versions.size());
+		assertEquals(Integer.valueOf(90102), versions.get(0).getObsId());
+		assertEquals(Integer.valueOf(90101), versions.get(1).getObsId());
+		assertEquals(Integer.valueOf(90100), versions.get(2).getObsId());
+
+		// verify unrelated observations are NOT included in the chain
+		List<Integer> ids = new ArrayList<>();
+		for (Obs v : versions) {
+			ids.add(v.getObsId());
+		}
+		assertFalse(ids.contains(90200));
+		assertFalse(ids.contains(90201));
+		assertFalse(ids.contains(90202));
+
+		// standalone unrelated obs: only itself, no chain leakage
+		Obs standalone = obsService.getObs(90200);
+		List<Obs> standaloneVersions = obsService.getObsVersionHistory(standalone);
+		assertNotNull(standaloneVersions);
+		assertEquals(1, standaloneVersions.size());
+		assertEquals(Integer.valueOf(90200), standaloneVersions.get(0).getObsId());
+
+		// separate 2-obs chain: only its own members
+		Obs unrelatedLatest = obsService.getObs(90201);
+		List<Obs> unrelatedChain = obsService.getObsVersionHistory(unrelatedLatest);
+		assertNotNull(unrelatedChain);
+		assertEquals(2, unrelatedChain.size());
+		assertEquals(Integer.valueOf(90201), unrelatedChain.get(0).getObsId());
+		assertEquals(Integer.valueOf(90200), unrelatedChain.get(1).getObsId());
+
+		// another standalone obs on a different person
+		Obs standalone2 = obsService.getObs(90202);
+		List<Obs> standalone2Versions = obsService.getObsVersionHistory(standalone2);
+		assertNotNull(standalone2Versions);
+		assertEquals(1, standalone2Versions.size());
+		assertEquals(Integer.valueOf(90202), standalone2Versions.get(0).getObsId());
+
+		// 15-obs chain via saveObs revision path
+		Obs chainObs = buildObservation();
+		Obs saved = Context.getObsService().saveObs(chainObs, "chain original");
+		Obs first = saved;
+		Obs prev = saved;
+		for (int i = 1; i < 15; i++) {
+			prev.setValueNumeric(60.0 + i);
+			prev = Context.getObsService().saveObs(prev, "chain revision " + i);
+		}
+		List<Obs> longChain = obsService.getObsVersionHistory(prev);
+		assertNotNull(longChain);
+		assertEquals(15, longChain.size());
+		assertEquals(prev.getObsId(), longChain.get(0).getObsId());
+		assertEquals(first.getObsId(), longChain.get(14).getObsId());
+	}
+
+	/**
+	 * @see ObsService#getObsVersionHistory(Obs)
+	 */
+	@Test
+	public void getObsVersionHistory_shouldLoadChainsLongerThanTheRecursiveCteLimit() {
+		// MySQL and MariaDB abort a recursive CTE after 1000 iterations, so the lookup walks the chain in
+		// batches and resumes from the last version each query reached. A chain of 1001 versions needs two
+		// such queries, and the original version at the far end of the chain must still come back.
+		int chainLength = 1001;
+		Obs original = buildObservation();
+		Obs prev = Context.getObsService().saveObs(original, "chain original");
+		for (int i = 1; i < chainLength; i++) {
+			prev.setValueNumeric(60.0 + i);
+			prev = Context.getObsService().saveObs(prev, "chain revision " + i);
+		}
+
+		SessionFactory sessionFactory = (SessionFactory) applicationContext.getBean("sessionFactory");
+		sessionFactory.getCurrentSession().flush();
+		sessionFactory.getCurrentSession().clear();
+		Statistics stats = sessionFactory.getStatistics();
+		stats.clear();
+
+		List<Obs> versions = obsService.getObsVersionHistory(prev);
+		assertEquals(chainLength, versions.size());
+		assertEquals(prev.getObsId(), versions.get(0).getObsId());
+		assertEquals(original.getObsId(), versions.get(chainLength - 1).getObsId());
+
+		// two CTE batches plus the single IN-clause load that fetches the entities
+		assertEquals(3, stats.getPrepareStatementCount());
+	}
+
+	/**
+	 * @see ObsService#getObsVersionHistory(Obs)
+	 */
+	@Test
+	public void getObsVersionHistory_shouldReturnOnlyTheObsItselfWhenNoPreviousVersionExists() {
+		executeDataSet(PREVIOUS_VERSIONS_OBS_XML);
+
+		// obs 90100 has no previous_version — it is the original
+		Obs originalObs = obsService.getObs(90100);
+		assertNotNull(originalObs);
+
+		List<Obs> versions = obsService.getObsVersionHistory(originalObs);
+
+		assertNotNull(versions);
+		assertEquals(1, versions.size());
+		assertEquals(Integer.valueOf(90100), versions.get(0).getObsId());
+	}
+
+	/**
+	 * @see ObsService#getObsVersionHistory(Obs)
+	 */
+	@Test
+	public void getObsVersionHistory_shouldReturnEmptyListForObsIdWithNoMatchingRow() {
+		executeDataSet(PREVIOUS_VERSIONS_OBS_XML);
+
+		// an obsId with no matching obs row, e.g. one that has been purged or a stub built by id
+		List<Obs> versions = obsService.getObsVersionHistory(new Obs(999999));
+
+		assertNotNull(versions);
+		assertTrue(versions.isEmpty());
+	}
+
+	/**
+	 * @see ObsService#getObsVersionHistory(Obs)
+	 */
+	@Test
+	public void getObsVersionHistory_shouldThrowAPIExceptionForNullObs() {
+		assertThrows(APIException.class, () -> obsService.getObsVersionHistory(null));
+	}
+
+	/**
+	 * @see ObsService#getObsVersionHistory(Obs)
+	 */
+	@Test
+	public void getObsVersionHistory_shouldThrowAPIExceptionForUnsavedObs() {
+		Obs unsavedObs = new Obs();
+		assertThrows(APIException.class, () -> obsService.getObsVersionHistory(unsavedObs));
+	}
+
+	/**
+	 * @see ObsService#getObsVersionHistory(Obs)
+	 */
+	@Test
+	public void getObsVersionHistory_shouldReturnPartialHistoryForIntermediateVersion() {
+		executeDataSet(PREVIOUS_VERSIONS_OBS_XML);
+		Obs intermediateObs = obsService.getObs(90101);
+		List<Obs> versions = obsService.getObsVersionHistory(intermediateObs);
+		assertEquals(2, versions.size());
+		assertEquals(Integer.valueOf(90101), versions.get(0).getObsId());
+		assertEquals(Integer.valueOf(90100), versions.get(1).getObsId());
+	}
+
+	/**
+	 * @see ObsService#getObsVersionHistory(Obs)
+	 */
+	@Test
+	public void getObsVersionHistory_shouldReturnFullHistoryForObsRevisedThroughSaveObs() {
+		Obs original = Context.getObsService().saveObs(buildObservation(), null);
+
+		original.setValueNumeric(95.0);
+		Obs firstRevision = Context.getObsService().saveObs(original, "first revision");
+		firstRevision.setValueNumeric(100.0);
+		Obs secondRevision = Context.getObsService().saveObs(firstRevision, "second revision");
+
+		List<Obs> versions = obsService.getObsVersionHistory(secondRevision);
+		assertNotNull(versions);
+		assertEquals(3, versions.size());
+		assertEquals(secondRevision.getObsId(), versions.get(0).getObsId());
+		assertEquals(firstRevision.getObsId(), versions.get(1).getObsId());
+		assertEquals(original.getObsId(), versions.get(2).getObsId());
+		assertFalse(versions.get(0).getVoided());
+		assertTrue(versions.get(1).getVoided());
+		assertTrue(versions.get(2).getVoided());
+	}
+
+	/**
 	 * @see ObsService#saveObs(Obs,String)
 	 */
 	@Test
@@ -2761,6 +2979,48 @@ public class ObsServiceTest extends BaseContextSensitiveTest {
 		obsService.saveObs(obs, null);
 
 		assertNotNull(obs.getReferenceRange());
+	}
+
+	/**
+	 * @see ObsService#saveObs(Obs,String)
+	 */
+	@Test
+	public void saveObs_shouldSetANewInterpretationOnTheNewObsAndKeepTheOldOneOnTheVoidedObsWhenTheValueIsEdited() {
+		Obs obs = buildObservation();
+		obsService.saveObs(obs, null);
+		Integer originalObsId = obs.getObsId();
+		assertEquals(118.0, obs.getReferenceRange().getHiNormal());
+		assertEquals(Obs.Interpretation.NORMAL, obs.getInterpretation());
+		Context.flushSession();
+		Context.clearSession();
+
+		// the concept's range changes after the obs was recorded: 119 would now be normal
+		Context.getAdministrationService().executeSQL(
+		    "UPDATE concept_reference_range SET hi_normal = 125 WHERE uuid = 'd8ad3ceb-00a4-4484-a1ff-700f7ac3d10d'", false);
+		Context.flushSession();
+		Context.clearSession();
+
+		Obs savedObs = obsService.getObs(originalObsId);
+		savedObs.setValueNumeric(119.0);
+		Obs newObs = obsService.saveObs(savedObs, "corrected value");
+		Integer newObsId = newObs.getObsId();
+		Context.flushSession();
+		Context.clearSession();
+
+		assertNotEquals(originalObsId, newObsId);
+		Obs originalObs = obsService.getObs(originalObsId);
+		assertTrue(originalObs.getVoided());
+		assertEquals(90.0, originalObs.getValueNumeric());
+		assertEquals(Obs.Interpretation.NORMAL, originalObs.getInterpretation());
+
+		Obs replacementObs = obsService.getObs(newObsId);
+		assertFalse(replacementObs.getVoided());
+		assertEquals(originalObsId, replacementObs.getPreviousVersion().getObsId());
+		assertEquals(119.0, replacementObs.getValueNumeric());
+		// the range stored when the value was first recorded is carried forward, and the interpretation is
+		// computed from it, not from the concept's current range
+		assertEquals(118.0, replacementObs.getReferenceRange().getHiNormal());
+		assertEquals(Obs.Interpretation.HIGH, replacementObs.getInterpretation());
 	}
 
 	private void setReferenceRangeCriteriaForConcept4089(String criteria) {
