@@ -25,7 +25,7 @@ import org.openmrs.BaseChangeableOpenmrsMetadata;
  */
 @Entity
 @Table(name = "hl7_source")
-@AttributeOverride(name = "description", column = @Column(name = "description", nullable = false, length = 65535, columnDefinition = "text"))
+@AttributeOverride(name = "description", column = @Column(name = "description", length = 65535, columnDefinition = "text"))
 @Audited
 public class HL7Source extends BaseChangeableOpenmrsMetadata {
 

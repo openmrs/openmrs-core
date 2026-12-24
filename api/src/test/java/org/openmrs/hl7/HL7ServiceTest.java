@@ -837,11 +837,17 @@ public class HL7ServiceTest extends BaseContextSensitiveTest {
 		assertNull(fetchedById.getDateRetired());
 		assertNull(fetchedById.getRetireReason());
 
+		// Detach fetchedById before updating so saveHL7Source exercises the detached merge path
+		Context.flushSession();
+		Context.clearSession();
+
 		fetchedById.setRetired(Boolean.TRUE);
 		fetchedById.setRetiredBy(distinctUser);
 		fetchedById.setDateRetired(retiredDate);
 		fetchedById.setRetireReason("Decommissioned MLLP endpoint");
-		hl7Service.saveHL7Source(fetchedById);
+		HL7Source merged = hl7Service.saveHL7Source(fetchedById);
+		assertNotNull(merged);
+		assertEquals(Boolean.TRUE, merged.getRetired());
 		Context.flushSession();
 		Context.clearSession();
 
@@ -860,5 +866,27 @@ public class HL7ServiceTest extends BaseContextSensitiveTest {
 		HL7Source fetchedByName = hl7Service.getHL7SourceByName("REGIONAL_LAB_GATEWAY");
 		assertNotNull(fetchedByName);
 		assertEquals(saved.getHL7SourceId(), fetchedByName.getHL7SourceId());
+	}
+
+	/**
+	 * @see HL7Service#saveHL7Source(HL7Source)
+	 */
+	@Test
+	public void saveHL7Source_shouldPersistHL7SourceWhenDescriptionIsNull() {
+		HL7Service hl7Service = Context.getHL7Service();
+
+		HL7Source source = new HL7Source();
+		source.setName("NULL_DESCRIPTION_GATEWAY");
+		source.setDescription(null);
+
+		HL7Source saved = hl7Service.saveHL7Source(source);
+		Context.flushSession();
+		Context.clearSession();
+
+		assertNotNull(saved.getHL7SourceId());
+		HL7Source reloaded = hl7Service.getHL7Source(saved.getHL7SourceId());
+		assertNotNull(reloaded);
+		assertEquals("NULL_DESCRIPTION_GATEWAY", reloaded.getName());
+		assertNull(reloaded.getDescription());
 	}
 }
