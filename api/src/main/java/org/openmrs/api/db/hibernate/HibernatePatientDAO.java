@@ -835,7 +835,7 @@ public class HibernatePatientDAO implements PatientDAO {
 		                .join(SearchQueryUnique.newProjectedQuery(PersonAttribute.class,
 		                    f -> personQuery.getPatientAttributeQuery(f, query, includeVoided), "person.personId",
 		                    this::multiLoadPatients))),
-		    start, length);
+		    tmpStart, tmpLength);
 
 		return patients;
 	}
