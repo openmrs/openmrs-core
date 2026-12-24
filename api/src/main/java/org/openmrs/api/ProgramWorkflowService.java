@@ -243,7 +243,10 @@ public interface ProgramWorkflowService extends OpenmrsService {
 	 *
 	 * @param uuid the universally unique identifier
 	 * @return the program which matches the given uuid
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
+	@PreAuthorize("hasPermission(#uuid, 'Program', '" + PrivilegeConstants.GET_PROGRAMS + "')")
 	public Program getProgramByUuid(String uuid);
 
 	/**
@@ -426,7 +429,10 @@ public interface ProgramWorkflowService extends OpenmrsService {
 	 * @param workflowId the primary key of the workflow to find, null not ok
 	 * @return the program workflow matching given id or null if not found
 	 * @since 2.2.0
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
+	@PreAuthorize("hasPermission(#workflowId, 'ProgramWorkflow', '" + PrivilegeConstants.GET_PROGRAMS + "')")
 	public ProgramWorkflow getWorkflow(Integer workflowId);
 
 	/**
@@ -437,7 +443,10 @@ public interface ProgramWorkflowService extends OpenmrsService {
 	 *
 	 * @param uuid
 	 * @return program work flow or null
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
+	@PreAuthorize("hasPermission(#uuid, 'ProgramWorkflow', '" + PrivilegeConstants.GET_PROGRAMS + "')")
 	public ProgramWorkflow getWorkflowByUuid(String uuid);
 
 	/**
@@ -529,7 +538,11 @@ public interface ProgramWorkflowService extends OpenmrsService {
 	 * @return ConceptStateConversion that matches the passed <code>ProgramWorkflow</code> and
 	 *         <code>Concept</code>
 	 * @throws APIException
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
+	@PreAuthorize("hasAuthority('" + PrivilegeConstants.GET_PROGRAMS + "')")
+	@PostAuthorize("hasPermission(returnObject, '" + PrivilegeConstants.GET_PROGRAMS + "')")
 	public ConceptStateConversion getConceptStateConversion(ProgramWorkflow workflow, Concept trigger) throws APIException;
 
 	/**
@@ -538,7 +551,10 @@ public interface ProgramWorkflowService extends OpenmrsService {
 	 * @param stateId the primary key of the state to find, null not ok
 	 * @return the program workflow state matching given id or null if not found
 	 * @since 2.2.0
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
+	@PreAuthorize("hasPermission(#stateId, 'ProgramWorkflowState', '" + PrivilegeConstants.GET_PROGRAMS + "')")
 	public ProgramWorkflowState getState(Integer stateId);
 
 	/**
@@ -552,7 +568,10 @@ public interface ProgramWorkflowService extends OpenmrsService {
 	 *
 	 * @param uuid the universally unique identifier
 	 * @return the program workflow state which matches the given uuid
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
+	@PreAuthorize("hasPermission(#uuid, 'ProgramWorkflowState', '" + PrivilegeConstants.GET_PROGRAMS + "')")
 	public ProgramWorkflowState getStateByUuid(String uuid);
 
 	/**
@@ -643,7 +662,10 @@ public interface ProgramWorkflowService extends OpenmrsService {
 	 *
 	 * @param uuid the universally unique identifier
 	 * @return the concept state conversion which matches the given uuid
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
+	@PreAuthorize("hasPermission(#uuid, 'ConceptStateConversion', '" + PrivilegeConstants.GET_PROGRAMS + "')")
 	public ConceptStateConversion getConceptStateConversionByUuid(String uuid);
 
 	@Transactional(readOnly = true)
