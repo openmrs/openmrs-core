@@ -299,7 +299,6 @@ public class ORUR01Handler implements Application {
 
 			// loop over the obs and create each object, adding it to the encounter
 			int numObs = orderObs.getOBSERVATIONReps();
-			HL7Exception errorInHL7Queue = null;
 			for (int j = 0; j < numObs; j++) {
 				if (log.isDebugEnabled()) {
 					log.debug("Processing OBS ({} of {})", j, numObs);
@@ -339,22 +338,13 @@ public class ORUR01Handler implements Application {
 					if (!StringUtils.isEmpty(value)) {
 						conceptProposals.add(createConceptProposal(encounter, questionConcept, value));
 					} else {
-						errorInHL7Queue = new HL7Exception(
+						HL7Exception emptyProposalError = new HL7Exception(
 						        Context.getMessageSourceService().getMessage("Hl7.proposed.concept.name.empty"),
 						        proposingException);
-						break;//stop any further processing of current message
+						throw wrapObxException(obx, emptyProposalError);
 					}
-
 				} catch (HL7Exception e) {
-					errorInHL7Queue = e;
-				} finally {
-					// Handle obs-level exceptions
-					if (errorInHL7Queue != null) {
-						throw new HL7Exception(
-						        Context.getMessageSourceService().getMessage("ORUR01.error.improperlyFormattedOBX",
-						            new Object[] { PipeParser.encode(obx, new EncodingCharacters('|', "^~\\&")) }, null),
-						        HL7Exception.DATA_TYPE_ERROR, errorInHL7Queue);
-					}
+					throw wrapObxException(obx, e);
 				}
 			}
 
@@ -375,6 +365,16 @@ public class ORUR01Handler implements Application {
 
 		return oru;
 
+	}
+
+	/**
+	 * Wraps an observation-level {@link HL7Exception} with the offending encoded {@link OBX} segment.
+	 */
+	private HL7Exception wrapObxException(OBX obx, HL7Exception cause) throws HL7Exception {
+		return new HL7Exception(
+		        Context.getMessageSourceService().getMessage("ORUR01.error.improperlyFormattedOBX",
+		            new Object[] { PipeParser.encode(obx, new EncodingCharacters('|', "^~\\&")) }, null),
+		        HL7Exception.DATA_TYPE_ERROR, cause);
 	}
 
 	/**
