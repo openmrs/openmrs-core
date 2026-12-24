@@ -163,6 +163,7 @@ public class Concept extends BaseOpenmrsObject implements Auditable, Retireable,
 	@AllowDirectAccess
 	@OneToMany(mappedBy = "concept", fetch = FetchType.LAZY, cascade = CascadeType.ALL, orphanRemoval = true)
 	@BatchSize(size = 25)
+	@AssociationInverseSide(inversePath = @ObjectPath({ @PropertyValue(propertyName = "concept") }))
 	private Set<ConceptName> names;
 
 	@OneToMany(mappedBy = "concept", fetch = FetchType.LAZY, cascade = CascadeType.ALL, orphanRemoval = true)
