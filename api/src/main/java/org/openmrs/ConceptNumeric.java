@@ -12,6 +12,8 @@ package org.openmrs;
 import java.util.LinkedHashSet;
 import java.util.Set;
 
+import jakarta.persistence.Access;
+import jakarta.persistence.AccessType;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -20,6 +22,7 @@ import jakarta.persistence.OneToMany;
 import jakarta.persistence.OrderBy;
 import jakarta.persistence.PrimaryKeyJoinColumn;
 import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
 
 import org.hibernate.envers.Audited;
 import org.openmrs.util.CollectionUtil;
@@ -62,7 +65,7 @@ public class ConceptNumeric extends Concept {
 	@Column(name = "units", length = 50)
 	private String units;
 
-	@Column(name = "allow_decimal", nullable = false)
+	@Transient
 	private Boolean allowDecimal = false;
 
 	@OneToMany(mappedBy = "conceptNumeric", fetch = FetchType.LAZY, cascade = CascadeType.ALL, orphanRemoval = true)
@@ -247,8 +250,10 @@ public class ConceptNumeric extends Concept {
 		this.displayPrecision = displayPrecision;
 	}
 
+	@Access(AccessType.PROPERTY)
+	@Column(name = "allow_decimal", nullable = false)
 	public Boolean getAllowDecimal() {
-		return allowDecimal == null ? Boolean.FALSE : allowDecimal;
+		return Boolean.TRUE.equals(allowDecimal);
 	}
 
 	public void setAllowDecimal(Boolean allowDecimal) {

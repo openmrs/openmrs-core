@@ -2528,10 +2528,11 @@ public class HibernateConceptDAO implements ConceptDAO {
 	/**
 	 * Loads the concepts referenced by a page of concept-name search hits with a single
 	 * {@code findMultiple} instead of one {@code get} per hit, so a page issues a bounded number of
-	 * entity loads and Hibernate's collection batch fetching (see the {@code batch-size} on the concept
-	 * collections in Concept.hbm.xml) can span the whole page. The concepts are returned keyed by id so
-	 * callers can pair each hit with its concept and preserve hit order themselves; concepts no longer
-	 * present in the database (a stale search-index entry) are absent from the map.
+	 * entity loads and Hibernate's collection batch fetching (configured using
+	 * {@link org.hibernate.annotations.BatchSize} on the concept collections in {@link Concept}) can
+	 * span the whole page. callers can pair each hit with its concept and preserve hit order
+	 * themselves; concepts no longer present in the database (a stale search-index entry) are absent
+	 * from the map.
 	 *
 	 * @param names the page of concept-name hits
 	 * @return the concepts referenced by the hits, keyed by concept id
