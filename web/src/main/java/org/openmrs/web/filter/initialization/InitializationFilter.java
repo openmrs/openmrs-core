@@ -17,6 +17,7 @@ import java.io.InputStream;
 import java.io.PrintWriter;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
@@ -31,7 +32,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
-import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
@@ -105,6 +105,11 @@ public class InitializationFilter extends StartupFilter {
 	private static final String DATABASE_H2 = "h2";
 
 	private static final String DATABASE_MARIADB = "mariadb";
+
+	/**
+	 * Picks the characters of the password of a database user an install creates
+	 */
+	private static final SecureRandom PASSWORD_CHARACTERS = new SecureRandom();
 
 	/**
 	 * The very first page of wizard, that asks user for select his preferred language
@@ -1474,10 +1479,9 @@ public class InitializationFilter extends StartupFilter {
 							// generate random password from this subset of alphabet
 							// intentionally left out these characters: ufsb$() to prevent certain words forming randomly
 							String chars = "acdeghijklmnopqrtvwxyzACDEGHIJKLMNOPQRTVWXYZ0123456789.|~@#^&";
-							Random r = new Random();
 							StringBuilder randomStr = new StringBuilder("");
 							for (int x = 0; x < 12; x++) {
-								randomStr.append(chars.charAt(r.nextInt(chars.length())));
+								randomStr.append(chars.charAt(PASSWORD_CHARACTERS.nextInt(chars.length())));
 							}
 							connectionPassword.append(randomStr);
 
