@@ -282,6 +282,38 @@ public class ObsValidator implements Validator {
 	}
 
 	/**
+	 * Updates the reference range and interpretation on a replacement obs created when editing an
+	 * existing obs.
+	 * <p>
+	 * When {@code keyFieldsChanged} is {@code true} (obsDatetime, person, or concept was edited), the
+	 * range is re-evaluated against the replacement obs: a matching ConceptReferenceRange is set, or
+	 * both range and interpretation are cleared if none matches. When {@code keyFieldsChanged} is
+	 * {@code false}, the range copied from the original obs is kept as-is, and only the interpretation
+	 * is recomputed from it.
+	 * <p>
+	 * Note: criteria can also depend on other contextual data (e.g. program state). We limit
+	 * re-evaluation to these three fields because they are the ones that can be reliably compared
+	 * against the stored values before the Hibernate session is flushed.
+	 *
+	 * @param obs the replacement obs (obsId is null at this point)
+	 * @param keyFieldsChanged whether obsDatetime, person, or concept changed from the stored values
+	 * @since 2.9.0
+	 */
+	public void evaluateReferenceRangeForEdit(Obs obs, boolean keyFieldsChanged) {
+		if (keyFieldsChanged) {
+			ConceptReferenceRange range = getReferenceRange(obs);
+			if (range != null) {
+				setObsReferenceRange(obs, range);
+			} else {
+				obs.setReferenceRange(null);
+				obs.setInterpretation(null);
+				return;
+			}
+		}
+		setObsInterpretation(obs);
+	}
+
+	/**
 	 * Evaluates the criteria and return the most strict {@link ConceptReferenceRange} for a given
 	 * concept and patient contained in an observation. It considers all valid ranges that match the
 	 * criteria for the person.
