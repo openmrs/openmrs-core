@@ -300,6 +300,9 @@ public class ObsValidator implements Validator {
 	 * @since 2.9.0
 	 */
 	public void evaluateReferenceRangeForEdit(Obs obs, boolean keyFieldsChanged) {
+		if (obs.getConcept() == null || !obs.getConcept().isNumeric()) {
+			return;
+		}
 		if (keyFieldsChanged) {
 			ConceptReferenceRange range = getReferenceRange(obs);
 			if (range != null) {
