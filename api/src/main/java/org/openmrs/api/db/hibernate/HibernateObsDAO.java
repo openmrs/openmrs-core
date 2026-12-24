@@ -591,6 +591,37 @@ public class HibernateObsDAO implements ObsDAO {
 	}
 
 	/**
+	 * @see org.openmrs.api.db.ObsDAO#getSavedObsKeyFields(org.openmrs.Obs)
+	 */
+	@Override
+	public Object[] getSavedObsKeyFields(Obs obs) {
+		Session session = sessionFactory.getCurrentSession();
+		FlushMode flushMode = session.getHibernateFlushMode();
+		session.setHibernateFlushMode(FlushMode.MANUAL);
+		try {
+			return session.createNativeQuery("select obs_datetime, person_id, concept_id from obs where obs_id = :obsId",
+			    Object[].class).setParameter("obsId", obs.getObsId()).uniqueResult();
+		} finally {
+			session.setHibernateFlushMode(flushMode);
+		}
+	}
+
+	/**
+	 * @see org.openmrs.api.db.ObsDAO#withManualFlush(Runnable)
+	 */
+	@Override
+	public void withManualFlush(Runnable action) {
+		Session session = sessionFactory.getCurrentSession();
+		FlushMode flushMode = session.getHibernateFlushMode();
+		session.setHibernateFlushMode(FlushMode.MANUAL);
+		try {
+			action.run();
+		} finally {
+			session.setHibernateFlushMode(flushMode);
+		}
+	}
+
+	/**
 	 * The row bounds resolved from a set of search criteria: which row to start at, how many rows to
 	 * return, and whether that amounts to a page the caller means to walk through. Nothing outside
 	 * {@link #resolveResultBounds(ObsSearchCriteria)} interprets the criteria's bounds, so the sort

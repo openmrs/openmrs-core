@@ -9,6 +9,8 @@
  */
 package org.openmrs.api.impl;
 
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Date;
@@ -41,6 +43,7 @@ import org.openmrs.util.OpenmrsClassLoader;
 import org.openmrs.util.OpenmrsConstants.PERSON_TYPE;
 import org.openmrs.util.OpenmrsUtil;
 import org.openmrs.util.PrivilegeConstants;
+import org.openmrs.validator.ObsValidator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -72,6 +75,9 @@ public class ObsServiceImpl extends BaseOpenmrsService implements ObsService, Re
 	@Autowired
 	@Qualifier("handlers")
 	private Map<String, ComplexObsHandler> handlers;
+
+	@Autowired
+	private ObsValidator obsValidator;
 
 	/**
 	 * Default empty constructor for this obs service
@@ -177,6 +183,15 @@ public class ObsServiceImpl extends BaseOpenmrsService implements ObsService, Re
 		Obs.Status originalStatus = dao.getSavedStatus(obs);
 		updateStatusIfNecessary(newObs, originalStatus);
 
+		// Criteria can also depend on other contextual data (e.g. program state). We limit
+		// re-evaluation to obsDatetime, person, and concept because those are reliably comparable
+		// against stored values before the session is flushed.
+		boolean keyFieldsChanged = rangeRelevantFieldsChanged(obs, newObs);
+		// Use MANUAL flush mode to prevent ImmutableObsInterceptor from firing on the modified
+		// original obs during the ConceptService query inside evaluateReferenceRangeForEdit.
+		// This mirrors the pattern in HibernateAdministrationDAO.validate().
+		dao.withManualFlush(() -> obsValidator.evaluateReferenceRangeForEdit(newObs, keyFieldsChanged));
+
 		RequiredDataAdvice.recursivelyHandle(SaveHandler.class, newObs, changeMessage);
 
 		// save the new row to the database with the changes that
@@ -195,6 +210,51 @@ public class ObsServiceImpl extends BaseOpenmrsService implements ObsService, Re
 		if (Obs.Status.FINAL.equals(originalStatus)) {
 			newObs.setStatus(Obs.Status.AMENDED);
 		}
+	}
+
+	/**
+	 * Returns true when the replacement obs differs from the stored obs in any field that can appear in
+	 * a ConceptReferenceRange criterion: obsDatetime, person, or concept. If any of these changed the
+	 * range must be re-evaluated rather than simply copied from the original.
+	 */
+	private boolean rangeRelevantFieldsChanged(Obs original, Obs replacement) {
+		Object[] saved = dao.getSavedObsKeyFields(original);
+		if (saved == null) {
+			return false;
+		}
+		// saved[0] is java.sql.Timestamp on MySQL but java.time.LocalDateTime on H2 (tests)
+		Object rawDatetime = saved[0];
+		Date savedDatetime;
+		if (rawDatetime instanceof Date) {
+			savedDatetime = (Date) rawDatetime;
+		} else if (rawDatetime instanceof LocalDateTime) {
+			savedDatetime = Date.from(((LocalDateTime) rawDatetime).atZone(ZoneId.systemDefault()).toInstant());
+		} else {
+			savedDatetime = null;
+		}
+		Integer savedPersonId = ((Number) saved[1]).intValue();
+		Integer savedConceptId = ((Number) saved[2]).intValue();
+
+		Integer newPersonId = replacement.getPerson() != null ? replacement.getPerson().getPersonId() : null;
+		Integer newConceptId = replacement.getConcept() != null ? replacement.getConcept().getConceptId() : null;
+
+		return !sameDateAtSecondPrecision(replacement.getObsDatetime(), savedDatetime)
+		        || !OpenmrsUtil.nullSafeEquals(newPersonId, savedPersonId)
+		        || !OpenmrsUtil.nullSafeEquals(newConceptId, savedConceptId);
+	}
+
+	/**
+	 * Compares two dates ignoring sub-second precision. MySQL DATETIME stores only whole seconds, so a
+	 * Date and its database-round-tripped counterpart may differ in milliseconds.
+	 */
+	private static boolean sameDateAtSecondPrecision(Date a, Date b) {
+		if (a == null && b == null) {
+			return true;
+		}
+		if (a == null || b == null) {
+			return false;
+		}
+		return a.getTime() / 1000 == b.getTime() / 1000;
 	}
 
 	private void unsetVoidedAndCreationProperties(Obs newObs, Obs obs) {

@@ -91,12 +91,26 @@ public interface ObsDAO {
 	public Obs.Status getSavedStatus(Obs obs);
 
 	/**
-	 * @see org.openmrs.api.ObsService#getObsVersionHistory(Obs)
-	 * @param obs the Obs to retrieve version history for; must not be null and must have a non-null
-	 *            obsId
-	 * @since 2.9.0, 3.0.0
+	 * Returns the obs_datetime, person_id, and concept_id currently stored in the database for the
+	 * given obs, bypassing any in-memory Hibernate state. Used to detect which fields were actually
+	 * changed before creating a replacement obs.
+	 *
+	 * @param obs the obs whose key fields to load; must have a non-null obsId
+	 * @return array [obs_datetime (Date), person_id (Integer), concept_id (Integer)]
+	 * @since 2.9.0
 	 */
-	List<Obs> getObsVersionHistory(Obs obs);
+	public Object[] getSavedObsKeyFields(Obs obs);
+
+	/**
+	 * Executes the given action with Hibernate flush mode set to MANUAL, restoring the previous flush
+	 * mode afterwards. Use this when a service-layer query must not trigger an auto-flush of dirty
+	 * entities still in the session (e.g. to avoid ImmutableObsInterceptor firing on a modified obs
+	 * that has not yet been evicted).
+	 *
+	 * @param action the action to run under MANUAL flush mode
+	 * @since 2.9.0
+	 */
+	public void withManualFlush(Runnable action);
 
 	/**
 	 * @see org.openmrs.api.ObsService#getObservations(java.util.List, java.util.List, java.util.List,
