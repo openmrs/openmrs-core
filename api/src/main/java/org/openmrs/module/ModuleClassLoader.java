@@ -805,9 +805,7 @@ public class ModuleClassLoader extends URLClassLoader {
 		findResources(result, name, this, null);
 
 		// expand all of the "jar" urls
-		for (URL url : result) {
-			url = expandIfNecessary(url);
-		}
+		result.replaceAll(this::expandIfNecessary);
 
 		return Collections.enumeration(result);
 	}

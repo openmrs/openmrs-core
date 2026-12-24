@@ -20,6 +20,8 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Properties;
+import java.util.jar.JarEntry;
+import java.util.jar.JarOutputStream;
 
 import org.apache.commons.io.FileUtils;
 import org.junit.jupiter.api.BeforeEach;
@@ -32,6 +34,7 @@ import org.openmrs.util.OpenmrsClassLoader;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.is;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -611,5 +614,74 @@ public class ModuleClassLoaderTest extends BaseContextSensitiveTest {
 		final URL fileUrl = URI.create("file:/atomfeed/lib/jackson-mapper-asl-1.9.13.jar").toURL();
 		assertFalse(
 		    ModuleClassLoader.isMatchingConditionalResource(moduleWithNullConfigVersions, fileUrl, conditionalResource));
+	}
+
+	@Test
+	public void findResources_shouldReturnExpandedUrlForResourceInsideJar() throws Exception {
+		File tempLibCache = Files.createTempDirectory("libcache-test").toFile();
+		File jarFile = File.createTempFile("testmodule", ".jar");
+		File omodFile = File.createTempFile("testmodule", ".omod");
+
+		Field libCacheFolderField = OpenmrsClassLoader.class.getDeclaredField("libCacheFolder");
+		libCacheFolderField.setAccessible(true);
+		File savedLibCacheFolder = (File) libCacheFolderField.get(null);
+
+		Field libCacheFoldersField = ModuleClassLoader.class.getDeclaredField("libCacheFolders");
+		libCacheFoldersField.setAccessible(true);
+
+		@SuppressWarnings("unchecked")
+		Map<String, File> libCacheFolders = (Map<String, File>) libCacheFoldersField.get(null);
+
+		Module module = new Module("testmodule", "testmodule", "org.openmrs.module.testmodule", "author", "description",
+		        "1.0", "1.0");
+		module.setFile(omodFile);
+		module.setRequiredModules(Collections.emptyList());
+		module.setAwareOfModulesMap(Collections.emptyMap());
+
+		String resourceName = "test-resource.txt";
+		String resourceContent = "Hello from test JAR";
+
+		File savedModuleCacheFolder = libCacheFolders.get(module.getModuleId());
+
+		try {
+			// Create a JAR containing a test resource
+			try (JarOutputStream jarOutput = new JarOutputStream(new java.io.FileOutputStream(jarFile))) {
+				jarOutput.putNextEntry(new JarEntry(resourceName));
+				jarOutput.write(resourceContent.getBytes(Charset.defaultCharset()));
+				jarOutput.closeEntry();
+			}
+
+			libCacheFolderField.set(null, tempLibCache);
+
+			try (ModuleClassLoader classLoader = new ModuleClassLoader(module,
+			        Collections.singletonList(jarFile.toURI().toURL()), ClassLoader.getSystemClassLoader())) {
+
+				java.util.Enumeration<URL> resources = classLoader.findResources(resourceName);
+
+				assertTrue(resources.hasMoreElements(), "Resource should be found inside the JAR");
+
+				URL resourceUrl = resources.nextElement();
+
+				assertEquals("file", resourceUrl.getProtocol(), "JAR resource URL should be expanded to a file URL");
+
+				String actualContent = FileUtils.readFileToString(new File(resourceUrl.toURI()), Charset.defaultCharset());
+
+				assertEquals(resourceContent, actualContent);
+
+				assertFalse(resources.hasMoreElements(), "Only one matching resource should be found");
+			}
+		} finally {
+			libCacheFolderField.set(null, savedLibCacheFolder);
+
+			if (savedModuleCacheFolder == null) {
+				libCacheFolders.remove(module.getModuleId());
+			} else {
+				libCacheFolders.put(module.getModuleId(), savedModuleCacheFolder);
+			}
+
+			FileUtils.deleteDirectory(tempLibCache);
+			FileUtils.deleteQuietly(jarFile);
+			FileUtils.deleteQuietly(omodFile);
+		}
 	}
 }
