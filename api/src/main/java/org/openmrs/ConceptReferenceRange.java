@@ -52,7 +52,7 @@ public class ConceptReferenceRange extends BaseReferenceRange implements Openmrs
 	@Column(name = "priority")
 	private Integer priority;
 
-	@ManyToOne(fetch = FetchType.LAZY)
+	@ManyToOne(fetch = FetchType.EAGER)
 	@JoinColumn(name = "concept_id", nullable = false)
 	private ConceptNumeric conceptNumeric;
 
