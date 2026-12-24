@@ -372,10 +372,7 @@ public class Allergy extends BaseFormRecordableOpenmrsData {
 		setReactions(new ArrayList<>());
 
 		for (AllergyReaction reaction : allergy.getReactions()) {
-			reaction.setAllergy(this);
-			reactions.add(reaction);
-			reaction.setAllergyReactionId(null);
-			reaction.setUuid(UuidUtil.newUuidString());
+			reactions.add(new AllergyReaction(this, reaction.getReaction(), reaction.getReactionNonCoded()));
 		}
 	}
 
