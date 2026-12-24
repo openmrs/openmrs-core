@@ -12,8 +12,11 @@ package org.openmrs.api.db.hibernate;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import jakarta.persistence.PersistenceUnitUtil;
 import jakarta.persistence.criteria.CriteriaBuilder;
@@ -100,16 +103,30 @@ public class HibernateUtil {
 
 	/**
 	 * Validates that non-cascaded to-one associations ({@code @ManyToOne}, {@code @OneToOne}) on
-	 * {@code entity} (including inside embedded components) do not reference unsaved transient
-	 * instances, failing fast before Hibernate defers the error until flush.
+	 * {@code entity}, its embedded components, and cascaded child entities do not reference unsaved
+	 * transient instances, failing fast before Hibernate defers the error until flush. Collection
+	 * associations ({@code @OneToMany}, {@code @ManyToMany}) are not traversed.
 	 */
 	private static void validateNonCascadedAssociations(Session session, Object entity, CascadingAction<?> action) {
 		if (entity == null || !Hibernate.isInitialized(entity)) {
 			return;
 		}
+		validateNonCascadedAssociations(session, entity, action, Hibernate.getClass(entity), "",
+		    Collections.newSetFromMap(new IdentityHashMap<>()));
+	}
+
+	private static void validateNonCascadedAssociations(Session session, Object entity, CascadingAction<?> action,
+	        Class<?> rootEntityClass, String pathPrefix, Set<Object> visited) {
+		if (entity == null || !Hibernate.isInitialized(entity)) {
+			return;
+		}
+		Object target = Hibernate.unproxy(entity);
+		if (!visited.add(target)) {
+			return;
+		}
 		SessionFactoryImplementor sfi = session.getSessionFactory().unwrap(SessionFactoryImplementor.class);
-		Class<?> entityClass = Hibernate.getClass(entity);
-		EntityPersister persister = sfi.getRuntimeMetamodels().getMappingMetamodel().findEntityDescriptor(entityClass);
+		EntityPersister persister = sfi.getRuntimeMetamodels().getMappingMetamodel()
+		        .findEntityDescriptor(Hibernate.getClass(target));
 		if (persister == null) {
 			return;
 		}
@@ -125,23 +142,27 @@ public class HibernateUtil {
 			Type propertyType = propertyTypes[i];
 			if (propertyType instanceof OneToOneType oneToOneType) {
 				// Hibernate marks @MapsId / PK-joined @OneToOne properties non-insertable and non-updatable
-				// because the FK shares the PK column; still validate the owning side (FROM_PARENT).
-				if (oneToOneType.getForeignKeyDirection() != ForeignKeyDirection.FROM_PARENT) {
+				// because the FK shares the PK column; still validate the owning side (FROM_PARENT) and
+				// recurse into cascaded associations.
+				boolean isOwning = oneToOneType.getForeignKeyDirection() == ForeignKeyDirection.FROM_PARENT;
+				boolean isCascaded = cascadeStyles[i] != null && cascadeStyles[i].doCascade(action);
+				if (!isOwning && !isCascaded) {
 					continue;
 				}
 			} else if (!insertability[i] && !updateability[i]) {
 				continue;
 			}
 			if (propertyType instanceof EntityType || propertyType instanceof CompositeType) {
-				validateProperty(session, sessionImpl, persistenceUnitUtil, entityClass, propertyNames[i], propertyType,
-				    cascadeStyles[i], persister.getPropertyValue(entity, i), action);
+				String propertyPath = pathPrefix.isEmpty() ? propertyNames[i] : pathPrefix + "." + propertyNames[i];
+				validateProperty(session, sessionImpl, persistenceUnitUtil, rootEntityClass, propertyPath, propertyType,
+				    cascadeStyles[i], persister.getPropertyValue(target, i), action, visited);
 			}
 		}
 	}
 
 	private static void validateProperty(Session session, SharedSessionContractImplementor sessionImpl,
-	        PersistenceUnitUtil persistenceUnitUtil, Class<?> entityClass, String propertyPath, Type propertyType,
-	        CascadeStyle cascadeStyle, Object value, CascadingAction<?> action) {
+	        PersistenceUnitUtil persistenceUnitUtil, Class<?> rootEntityClass, String propertyPath, Type propertyType,
+	        CascadeStyle cascadeStyle, Object value, CascadingAction<?> action, Set<Object> visited) {
 		if (value == null) {
 			return;
 		}
@@ -152,21 +173,24 @@ public class HibernateUtil {
 				if ((subTypes[i] instanceof EntityType entityType
 				        && entityType.getForeignKeyDirection() == ForeignKeyDirection.FROM_PARENT)
 				        || subTypes[i] instanceof CompositeType) {
-					validateProperty(session, sessionImpl, persistenceUnitUtil, entityClass,
+					validateProperty(session, sessionImpl, persistenceUnitUtil, rootEntityClass,
 					    propertyPath + "." + subNames[i], subTypes[i], compositeType.getCascadeStyle(i),
-					    compositeType.getPropertyValue(value, i, sessionImpl), action);
+					    compositeType.getPropertyValue(value, i, sessionImpl), action, visited);
 				}
 			}
 			return;
 		}
 		if (cascadeStyle != null && cascadeStyle.doCascade(action)) {
+			if (propertyType instanceof EntityType) {
+				validateNonCascadedAssociations(session, value, action, rootEntityClass, propertyPath, visited);
+			}
 			return;
 		}
-		if (value instanceof HibernateProxy || session.contains(value)) {
+		if (value instanceof HibernateProxy || session.contains(value) || visited.contains(value)) {
 			return;
 		}
 		if (persistenceUnitUtil.getIdentifier(value) == null) {
-			throw new DAOException("Cannot persist " + entityClass.getSimpleName() + " with unsaved transient "
+			throw new DAOException("Cannot persist " + rootEntityClass.getSimpleName() + " with unsaved transient "
 			        + Hibernate.getClass(value).getSimpleName() + " in non-cascaded association '" + propertyPath
 			        + "'. Save the associated entity first.");
 		}

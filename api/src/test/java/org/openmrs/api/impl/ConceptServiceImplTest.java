@@ -1000,6 +1000,26 @@ public class ConceptServiceImplTest extends BaseContextSensitiveTest {
 	}
 
 	/**
+	 * @see ConceptServiceImpl#saveConceptProposal(ConceptProposal)
+	 */
+	@Test
+	public void saveConceptProposal_shouldFailFastGivenCascadedObsWithTransientNonCascadedConcept() {
+		Obs obs = new Obs();
+		obs.setPerson(Context.getPersonService().getPerson(2));
+		obs.setConcept(new Concept());
+		obs.setObsDatetime(new Date());
+		obs.setValueNumeric(70.0);
+
+		ConceptProposal conceptProposal = new ConceptProposal();
+		conceptProposal.setOriginalText("OriginalTextWithTransientObsConcept");
+		conceptProposal.setObs(obs);
+
+		DAOException ex = assertThrows(DAOException.class, () -> conceptService.saveConceptProposal(conceptProposal));
+		assertTrue(ex.getMessage().contains("obs.concept"));
+		assertTrue(ex.getMessage().contains("Concept"));
+	}
+
+	/**
 	 * @see ConceptServiceImpl#getConceptNameTagByName(String)
 	 */
 	@Test

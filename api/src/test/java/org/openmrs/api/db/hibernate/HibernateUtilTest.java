@@ -11,9 +11,13 @@ package org.openmrs.api.db.hibernate;
 
 import java.util.Date;
 
+import org.hibernate.Hibernate;
 import org.hibernate.Session;
 import org.hibernate.SessionFactory;
+import org.hibernate.proxy.HibernateProxy;
 import org.junit.jupiter.api.Test;
+import org.openmrs.Concept;
+import org.openmrs.ConceptProposal;
 import org.openmrs.Obs;
 import org.openmrs.ObsReferenceRange;
 import org.openmrs.api.context.Context;
@@ -21,6 +25,7 @@ import org.openmrs.api.db.DAOException;
 import org.openmrs.test.jupiter.BaseContextSensitiveTest;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -62,5 +67,44 @@ public class HibernateUtilTest extends BaseContextSensitiveTest {
 		DAOException ex = assertThrows(DAOException.class, () -> HibernateUtil.saveOrUpdate(session, range));
 		assertTrue(ex.getMessage().contains("obs"));
 		assertTrue(ex.getMessage().contains("Obs"));
+	}
+
+	@Test
+	public void saveOrUpdate_shouldFailFastWhenUpdatingInitializedProxyWithTransientNonCascadedAssociation() {
+		Session session = sessionFactory.getCurrentSession();
+		ConceptProposal proposal = new ConceptProposal();
+		proposal.setOriginalText("OriginalText");
+		Context.getConceptService().saveConceptProposal(proposal);
+		session.flush();
+		session.clear();
+
+		ConceptProposal proxy = session.getReference(ConceptProposal.class, proposal.getConceptProposalId());
+		Hibernate.initialize(proxy);
+		assertInstanceOf(HibernateProxy.class, proxy);
+		proxy.setMappedConcept(new Concept());
+
+		DAOException ex = assertThrows(DAOException.class, () -> HibernateUtil.saveOrUpdate(session, proxy));
+		assertTrue(ex.getMessage().contains("mappedConcept"));
+		assertTrue(ex.getMessage().contains("Concept"));
+	}
+
+	@Test
+	public void saveOrUpdate_shouldFailFastWhenMergingDetachedInitializedProxyWithTransientNonCascadedAssociation() {
+		Session session = sessionFactory.getCurrentSession();
+		ConceptProposal proposal = new ConceptProposal();
+		proposal.setOriginalText("OriginalText");
+		Context.getConceptService().saveConceptProposal(proposal);
+		session.flush();
+		session.clear();
+
+		ConceptProposal proxy = session.getReference(ConceptProposal.class, proposal.getConceptProposalId());
+		Hibernate.initialize(proxy);
+		assertInstanceOf(HibernateProxy.class, proxy);
+		session.evict(proxy);
+		proxy.setMappedConcept(new Concept());
+
+		DAOException ex = assertThrows(DAOException.class, () -> HibernateUtil.saveOrUpdate(session, proxy));
+		assertTrue(ex.getMessage().contains("mappedConcept"));
+		assertTrue(ex.getMessage().contains("Concept"));
 	}
 }
