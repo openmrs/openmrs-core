@@ -268,7 +268,11 @@ public interface ProviderService extends OpenmrsService {
 	 * <strong>Should</strong> get all provider attribute types including retired by default
 	 *
 	 * @return a list of provider attribute type objects.
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
+	@PreAuthorize("hasAuthority('" + PrivilegeConstants.GET_PROVIDER_ATTRIBUTE_TYPES + "')")
+	@PostFilter("hasPermission(filterObject, '" + PrivilegeConstants.GET_PROVIDER_ATTRIBUTE_TYPES + "')")
 	public List<ProviderAttributeType> getAllProviderAttributeTypes();
 
 	/**
@@ -279,7 +283,11 @@ public interface ProviderService extends OpenmrsService {
 	 *
 	 * @param includeRetired boolean value to indicate whether to include retired records or not
 	 * @return a list of provider attribute type objects.
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
+	@PreAuthorize("hasAuthority('" + PrivilegeConstants.GET_PROVIDER_ATTRIBUTE_TYPES + "')")
+	@PostFilter("hasPermission(filterObject, '" + PrivilegeConstants.GET_PROVIDER_ATTRIBUTE_TYPES + "')")
 	public List<ProviderAttributeType> getAllProviderAttributeTypes(boolean includeRetired);
 
 	/**
@@ -289,7 +297,11 @@ public interface ProviderService extends OpenmrsService {
 	 *
 	 * @param providerAttributeTypeId the provider attribute type id
 	 * @return the provider type attribute by it's id
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
+	@PreAuthorize("hasPermission(#providerAttributeTypeId, 'ProviderAttributeType', '"
+	        + PrivilegeConstants.GET_PROVIDER_ATTRIBUTE_TYPES + "')")
 	public ProviderAttributeType getProviderAttributeType(Integer providerAttributeTypeId);
 
 	/**
@@ -299,7 +311,10 @@ public interface ProviderService extends OpenmrsService {
 	 *
 	 * @param uuid the uuid of the provider attribute type
 	 * @return the provider attribute type for the given uuid
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
+	@PreAuthorize("hasPermission(#uuid, 'ProviderAttributeType', '" + PrivilegeConstants.GET_PROVIDER_ATTRIBUTE_TYPES + "')")
 	public ProviderAttributeType getProviderAttributeTypeByUuid(String uuid);
 
 	/**
@@ -324,7 +339,10 @@ public interface ProviderService extends OpenmrsService {
 	 *
 	 * @param providerAttributeID the provider attribute ID of the providerAttribute
 	 * @return the provider attribute for the given providerAttributeID
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
+	@PreAuthorize("hasPermission(#providerAttributeID, 'ProviderAttribute', '" + PrivilegeConstants.GET_PROVIDERS + "')")
 	public ProviderAttribute getProviderAttribute(Integer providerAttributeID);
 
 	/**
@@ -334,7 +352,10 @@ public interface ProviderService extends OpenmrsService {
 	 *
 	 * @param uuid the provider attribute uuid of the providerAttribute
 	 * @return the provider attribute for the given providerAttributeUuid
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
+	@PreAuthorize("hasPermission(#uuid, 'ProviderAttribute', '" + PrivilegeConstants.GET_PROVIDERS + "')")
 	public ProviderAttribute getProviderAttributeByUuid(String uuid);
 
 	/**
@@ -344,7 +365,10 @@ public interface ProviderService extends OpenmrsService {
 	 *
 	 * @param providerAttributeType the provider attribute type to be saved
 	 * @return the saved provider attribute type
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
+	@PreAuthorize("hasPermission(#providerAttributeType, '" + PrivilegeConstants.MANAGE_PROVIDER_ATTRIBUTE_TYPES + "')")
 	public ProviderAttributeType saveProviderAttributeType(ProviderAttributeType providerAttributeType);
 
 	/**
@@ -355,7 +379,10 @@ public interface ProviderService extends OpenmrsService {
 	 * @param providerAttributeType the provider attribute type to be retired
 	 * @param reason for retiring the provider attribute type
 	 * @return the retired provider attribute type
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
+	@PreAuthorize("hasPermission(#providerAttributeType, '" + PrivilegeConstants.MANAGE_PROVIDER_ATTRIBUTE_TYPES + "')")
 	public ProviderAttributeType retireProviderAttributeType(ProviderAttributeType providerAttributeType, String reason);
 
 	/**
@@ -365,7 +392,10 @@ public interface ProviderService extends OpenmrsService {
 	 *
 	 * @param providerAttributeType the provider type attribute to unretire
 	 * @return the unretire provider attribute type
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
+	@PreAuthorize("hasPermission(#providerAttributeType, '" + PrivilegeConstants.MANAGE_PROVIDER_ATTRIBUTE_TYPES + "')")
 	public ProviderAttributeType unretireProviderAttributeType(ProviderAttributeType providerAttributeType);
 
 	/**
@@ -374,7 +404,10 @@ public interface ProviderService extends OpenmrsService {
 	 * <strong>Should</strong> delete a provider attribute type
 	 *
 	 * @param providerAttributeType provider attribute type to be deleted
+	 * @throws org.springframework.security.access.AccessDeniedException if the current user lacks
+	 *             permission
 	 */
+	@PreAuthorize("hasPermission(#providerAttributeType, '" + PrivilegeConstants.PURGE_PROVIDER_ATTRIBUTE_TYPES + "')")
 	public void purgeProviderAttributeType(ProviderAttributeType providerAttributeType);
 
 	/**
