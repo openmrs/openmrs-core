@@ -57,6 +57,7 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.hasSize;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -399,7 +400,11 @@ public class ORUR01HandlerTest extends BaseContextSensitiveTest {
 		        + "ORC|RE||||||||20080208000000|1^Super User\r" + "OBR|1|||1238^MEDICAL RECORD OBSERVATIONS^99DCT\r"
 		        + "OBX|1|CWE|5497^CD4, BY FACS^99DCT||^^99DCT|||||||||20080208";
 		Message hl7message = parser.parse(hl7string);
-		assertThrows(ApplicationException.class, () -> router.processMessage(hl7message));
+		ApplicationException exception = assertThrows(ApplicationException.class, () -> router.processMessage(hl7message));
+		HL7Exception obxException = assertInstanceOf(HL7Exception.class, exception.getCause());
+		assertEquals(HL7Exception.DATA_TYPE_ERROR, obxException.getErrorCode());
+		assertTrue(obxException.getMessage().contains("OBX|1|CWE|5497^CD4, BY FACS^99DCT||^^99DCT|||||||||20080208"));
+		assertInstanceOf(HL7Exception.class, obxException.getCause());
 	}
 
 	/**
@@ -407,6 +412,7 @@ public class ORUR01HandlerTest extends BaseContextSensitiveTest {
 	 */
 	@Test
 	public void processMessage_shouldFailOnEmptyConceptProposals() throws Exception {
+		int initialEncounters = Context.getEncounterService().getEncountersByPatient(new Patient(3)).size();
 		String hl7string = "MSH|^~\\&|FORMENTRY|AMRS.ELD|HL7LISTENER|AMRS.ELD|20080630094800||ORU^R01|kgWdFt0SVwwClOfJm3pe|P|2.5|1||||||||15^AMRS.ELD.FORMID\r"
 		        + "PID|||3^^^^~d3811480^^^^||John3^Doe^||\r"
 		        + "PV1||O|1^Unknown||||1^Super User (admin)|||||||||||||||||||||||||||||||||||||20080208|||||||V\r"
@@ -414,7 +420,42 @@ public class ORUR01HandlerTest extends BaseContextSensitiveTest {
 		        + "OBR|1|||1284^PROBLEM LIST^99DCT\r"
 		        + "OBX|1|CWE|6042^PROBLEM ADDED^99DCT||PROPOSED^^99DCT|||||||||20080208";
 		Message hl7message = parser.parse(hl7string);
-		assertThrows(ApplicationException.class, () -> router.processMessage(hl7message));
+		ApplicationException exception = assertThrows(ApplicationException.class, () -> router.processMessage(hl7message));
+		HL7Exception obxException = assertInstanceOf(HL7Exception.class, exception.getCause());
+		assertEquals(HL7Exception.DATA_TYPE_ERROR, obxException.getErrorCode());
+		assertTrue(
+		    obxException.getMessage().contains("OBX|1|CWE|6042^PROBLEM ADDED^99DCT||PROPOSED^^99DCT|||||||||20080208"));
+		HL7Exception emptyProposalException = assertInstanceOf(HL7Exception.class, obxException.getCause());
+		assertTrue(emptyProposalException.getMessage()
+		        .contains(Context.getMessageSourceService().getMessage("Hl7.proposed.concept.name.empty")));
+		assertInstanceOf(ProposingConceptException.class, emptyProposalException.getCause());
+		assertEquals(initialEncounters, Context.getEncounterService().getEncountersByPatient(new Patient(3)).size());
+	}
+
+	/**
+	 * @see ORUR01Handler#processMessage(Message)
+	 */
+	@Test
+	public void processMessage_shouldPropagateRuntimeExceptionDuringObsParsingWithoutMasking() throws Exception {
+		ORUR01Handler handler = new ORUR01Handler() {
+
+			@Override
+			protected Concept getConcept(String hl7ConceptId, String codingSystem, String uid) throws HL7Exception {
+				if ("5497".equals(hl7ConceptId)) {
+					throw new IllegalStateException("unexpected parse error");
+				}
+				return super.getConcept(hl7ConceptId, codingSystem, uid);
+			}
+		};
+		String hl7string = "MSH|^~\\&|FORMENTRY|AMRS.ELD|HL7LISTENER|AMRS.ELD|20080630094800||ORU^R01|kgWdFt0SVwwClOfJm3pe|P|2.5|1||||||||15^AMRS.ELD.FORMID\r"
+		        + "PID|||3^^^^~d3811480^^^^||John3^Doe^||\r"
+		        + "PV1||O|1^Unknown||||1^Super User (admin)|||||||||||||||||||||||||||||||||||||20080208|||||||V\r"
+		        + "ORC|RE||||||||20080208000000|1^Super User\r" + "OBR|1|||1238^MEDICAL RECORD OBSERVATIONS^99DCT\r"
+		        + "OBX|1|NM|5497^CD4 COUNT^99DCT||123|||||||||20080208";
+		Message hl7message = parser.parse(hl7string);
+		IllegalStateException exception = assertThrows(IllegalStateException.class,
+		    () -> handler.processMessage(hl7message));
+		assertEquals("unexpected parse error", exception.getMessage());
 	}
 
 	/**
