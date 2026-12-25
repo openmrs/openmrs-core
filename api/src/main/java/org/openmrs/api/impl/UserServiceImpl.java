@@ -389,7 +389,11 @@ public class UserServiceImpl extends BaseOpenmrsService implements UserService, 
 	 */
 	@Override
 	public void purgePrivilege(Privilege privilege) throws APIException {
-		if (OpenmrsUtil.getCorePrivileges().keySet().contains(privilege.getPrivilege())) {
+		if (privilege == null || privilege.getPrivilege() == null) {
+			return;
+		}
+
+		if (containsIgnoreCase(OpenmrsUtil.getCorePrivileges().keySet(), privilege.getPrivilege())) {
 			throw new APIException("Privilege.cannot.delete.core", (Object[]) null);
 		}
 
@@ -434,7 +438,7 @@ public class UserServiceImpl extends BaseOpenmrsService implements UserService, 
 			return;
 		}
 
-		if (OpenmrsUtil.getCoreRoles().keySet().contains(role.getRole())) {
+		if (containsIgnoreCase(OpenmrsUtil.getCoreRoles().keySet(), role.getRole())) {
 			throw new APIException("Role.cannot.delete.core", (Object[]) null);
 		}
 
@@ -444,6 +448,10 @@ public class UserServiceImpl extends BaseOpenmrsService implements UserService, 
 
 		dao.deleteRole(role);
 		rolePrivilegeCache.clear();
+	}
+
+	private static boolean containsIgnoreCase(Collection<String> values, String target) {
+		return values.stream().anyMatch(target::equalsIgnoreCase);
 	}
 
 	/**

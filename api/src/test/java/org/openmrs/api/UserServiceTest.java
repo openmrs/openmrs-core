@@ -1303,8 +1303,35 @@ public class UserServiceTest extends BaseContextSensitiveTest {
 	 * @see UserService#purgePrivilege(Privilege)
 	 */
 	@Test
+	public void purgePrivilege_shouldReturnIfPrivilegeIsNull() {
+		userService.purgePrivilege(null);
+		userService.purgePrivilege(new Privilege());
+	}
+
+	/**
+	 * @see UserService#purgePrivilege(Privilege)
+	 */
+	@Test
 	public void purgePrivilege_shouldThrowErrorWhenPrivilegeIsCorePrivilege() {
-		assertThrows(APIException.class, () -> userService.purgePrivilege(new Privilege(PrivilegeConstants.ADD_COHORTS)));
+		APIException exception = assertThrows(APIException.class,
+		    () -> userService.purgePrivilege(new Privilege(PrivilegeConstants.ADD_COHORTS)));
+		assertThat(exception.getMessage(), is(messages.getMessage("Privilege.cannot.delete.core")));
+	}
+
+	/**
+	 * @see UserService#purgePrivilege(Privilege)
+	 */
+	@Test
+	public void purgePrivilege_shouldThrowErrorWhenPrivilegeMatchesCorePrivilegeCaseInsensitively() {
+		Privilege storedCorePrivilege = userService.savePrivilege(new Privilege(PrivilegeConstants.ADD_COHORTS));
+		String expectedMessage = messages.getMessage("Privilege.cannot.delete.core");
+		for (String variant : List.of(PrivilegeConstants.ADD_COHORTS.toLowerCase(Locale.ROOT),
+		    PrivilegeConstants.ADD_COHORTS.toUpperCase(Locale.ROOT), "aDd CoHoRtS", "get patients")) {
+			APIException exception = assertThrows(APIException.class,
+			    () -> userService.purgePrivilege(new Privilege(variant)));
+			assertThat(exception.getMessage(), is(expectedMessage));
+		}
+		assertNotNull(userService.getPrivilege(storedCorePrivilege.getPrivilege()));
 	}
 
 	/**
@@ -1324,6 +1351,7 @@ public class UserServiceTest extends BaseContextSensitiveTest {
 	@Test
 	public void purgeRole_shouldReturnIfRoleIsNull() {
 		userService.purgeRole(null);
+		userService.purgeRole(new Role());
 	}
 
 	/**
@@ -1333,7 +1361,23 @@ public class UserServiceTest extends BaseContextSensitiveTest {
 	public void purgeRole_shouldThrowErrorWhenRoleIsACoreRole() {
 		Role role = new Role(RoleConstants.ANONYMOUS);
 
-		assertThrows(APIException.class, () -> userService.purgeRole(role));
+		APIException exception = assertThrows(APIException.class, () -> userService.purgeRole(role));
+		assertThat(exception.getMessage(), is(messages.getMessage("Role.cannot.delete.core")));
+	}
+
+	/**
+	 * @see UserService#purgeRole(Role)
+	 */
+	@Test
+	public void purgeRole_shouldThrowErrorWhenRoleMatchesCoreRoleCaseInsensitively() {
+		String expectedMessage = messages.getMessage("Role.cannot.delete.core");
+		for (String variant : List.of(RoleConstants.AUTHENTICATED.toLowerCase(Locale.ROOT),
+		    RoleConstants.AUTHENTICATED.toUpperCase(Locale.ROOT), "aNoNyMoUs", "sYsTeM dEvElOpEr", "provider")) {
+			APIException exception = assertThrows(APIException.class, () -> userService.purgeRole(new Role(variant)));
+			assertThat(exception.getMessage(), is(expectedMessage));
+		}
+		assertNotNull(userService.getRole(RoleConstants.AUTHENTICATED));
+		assertNotNull(userService.getRole(RoleConstants.ANONYMOUS));
 	}
 
 	/**
