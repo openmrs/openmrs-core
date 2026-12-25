@@ -52,6 +52,10 @@ public class VisitSearchCriteriaBuilder {
 
 	private boolean includeVoided = false;
 
+	private Integer startIndex;
+
+	private Integer maxResults;
+
 	/**
 	 * Constructs a new {@link VisitSearchCriteriaBuilder} instance.
 	 */
@@ -192,13 +196,43 @@ public class VisitSearchCriteriaBuilder {
 	}
 
 	/**
+	 * Sets the 0-based index of the first visit to return. A null or negative value starts from the
+	 * first visit.
+	 *
+	 * @param startIndex the index of the first visit to return
+	 * @return the current instance of {@link VisitSearchCriteriaBuilder} for method chaining.
+	 * @since 2.9.0
+	 */
+	public VisitSearchCriteriaBuilder startIndex(Integer startIndex) {
+		this.startIndex = startIndex;
+		return this;
+	}
+
+	/**
+	 * Sets the maximum number of visits to return. A null value, or one of zero or less, returns every
+	 * matching visit.
+	 *
+	 * @param maxResults the maximum number of visits to return
+	 * @return the current instance of {@link VisitSearchCriteriaBuilder} for method chaining.
+	 * @since 2.9.0
+	 */
+	public VisitSearchCriteriaBuilder maxResults(Integer maxResults) {
+		this.maxResults = maxResults;
+		return this;
+	}
+
+	/**
 	 * Builds and returns a {@link VisitSearchCriteria} instance based on the current state of the
 	 * builder.
 	 *
 	 * @return a new instance of {@link VisitSearchCriteria}.
 	 */
 	public VisitSearchCriteria build() {
-		return new VisitSearchCriteria(visitTypes, patients, locations, indications, minStartDatetime, maxStartDatetime,
-		        minEndDatetime, maxEndDatetime, serializedAttributeValues, includeInactive, includeVoided);
+		VisitSearchCriteria criteria = new VisitSearchCriteria(visitTypes, patients, locations, indications,
+		        minStartDatetime, maxStartDatetime, minEndDatetime, maxEndDatetime, serializedAttributeValues,
+		        includeInactive, includeVoided);
+		criteria.setStartIndex(startIndex);
+		criteria.setMaxResults(maxResults);
+		return criteria;
 	}
 }

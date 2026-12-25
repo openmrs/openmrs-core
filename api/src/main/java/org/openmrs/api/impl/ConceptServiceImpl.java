@@ -22,10 +22,12 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import org.apache.commons.beanutils.BeanUtils;
 import org.apache.commons.collections.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.text.StringEscapeUtils;
 import org.hibernate.Hibernate;
 import org.openmrs.Concept;
 import org.openmrs.ConceptAnswer;
@@ -68,6 +70,7 @@ import org.openmrs.api.db.hibernate.HibernateUtil;
 import org.openmrs.customdatatype.CustomDatatypeUtil;
 import org.openmrs.parameter.ConceptSearchCriteria;
 import org.openmrs.parameter.ConceptSearchCriteriaBuilder;
+import org.openmrs.util.ConceptReferenceRangeUtility;
 import org.openmrs.util.OpenmrsConstants;
 import org.openmrs.util.OpenmrsUtil;
 import org.openmrs.util.UuidUtil;
@@ -277,6 +280,7 @@ public class ConceptServiceImpl extends BaseOpenmrsService implements ConceptSer
 	 * @see org.openmrs.api.ConceptService#purgeConcept(Concept)
 	 */
 	@Override
+	@CacheEvict(value = CONCEPT_IDS_BY_MAPPING_CACHE_NAME, allEntries = true)
 	public void purgeConcept(Concept concept) throws APIException {
 		checkIfLocked();
 
@@ -600,8 +604,8 @@ public class ConceptServiceImpl extends BaseOpenmrsService implements ConceptSer
 	 */
 	@Override
 	@Transactional(readOnly = true)
-	public ConceptClass getConceptClass(Integer i) {
-		return dao.getConceptClass(i);
+	public ConceptClass getConceptClass(Integer conceptClassId) {
+		return dao.getConceptClass(conceptClassId);
 	}
 
 	/**
@@ -703,10 +707,10 @@ public class ConceptServiceImpl extends BaseOpenmrsService implements ConceptSer
 	 */
 	@Override
 	@Transactional(readOnly = true)
-	public List<Concept> getConceptsByConceptSet(Concept c) {
+	public List<Concept> getConceptsByConceptSet(Concept concept) {
 		Set<Integer> alreadySeen = new HashSet<>();
 		List<Concept> ret = new ArrayList<>();
-		explodeConceptSetHelper(c, ret, alreadySeen);
+		explodeConceptSetHelper(concept, ret, alreadySeen);
 		return ret;
 	}
 
@@ -869,8 +873,8 @@ public class ConceptServiceImpl extends BaseOpenmrsService implements ConceptSer
 	 */
 	@Override
 	@Transactional(readOnly = true)
-	public Concept getPrevConcept(Concept c) {
-		return dao.getPrevConcept(c);
+	public Concept getPrevConcept(Concept concept) {
+		return dao.getPrevConcept(concept);
 	}
 
 	/**
@@ -878,8 +882,8 @@ public class ConceptServiceImpl extends BaseOpenmrsService implements ConceptSer
 	 */
 	@Override
 	@Transactional(readOnly = true)
-	public Concept getNextConcept(Concept c) {
-		return dao.getNextConcept(c);
+	public Concept getNextConcept(Concept concept) {
+		return dao.getNextConcept(concept);
 	}
 
 	/**
@@ -1431,12 +1435,6 @@ public class ConceptServiceImpl extends BaseOpenmrsService implements ConceptSer
 		ConceptName copy = new ConceptName();
 		try {
 			copy = (ConceptName) BeanUtils.cloneBean(conceptName);
-			// Create a new tags collection to avoid sharing the same Hibernate
-			// PersistentSet between the original and the clone, which causes
-			// "shared references to a collection" errors in Hibernate 7
-			if (conceptName.getTags() != null) {
-				copy.setTags(new HashSet<>(conceptName.getTags()));
-			}
 		} catch (IllegalAccessException | NoSuchMethodException | InvocationTargetException | InstantiationException e) {
 
 			log.warn(ERROR_MESSAGE, e);
@@ -2082,8 +2080,137 @@ public class ConceptServiceImpl extends BaseOpenmrsService implements ConceptSer
 		if (!(concept instanceof ConceptNumeric) || concept.getDatatype() == null || !concept.getDatatype().isNumeric()) {
 			return null;
 		}
+		ConceptNumeric conceptNumeric = (ConceptNumeric) concept;
 
-		return dao.getConceptReferenceRange((ConceptNumeric) concept, context);
+		List<ConceptReferenceRange> referenceRanges = Context.getConceptService()
+		        .getConceptReferenceRangesByConceptId(concept.getConceptId());
+
+		if (referenceRanges.isEmpty()) {
+			return getDefaultReferenceRange(conceptNumeric);
+		}
+
+		ConceptReferenceRangeUtility referenceRangeUtility = new ConceptReferenceRangeUtility();
+		List<ConceptReferenceRange> validRanges = new ArrayList<>();
+
+		for (ConceptReferenceRange referenceRange : referenceRanges) {
+			if (referenceRangeUtility.evaluateCriteria(StringEscapeUtils.unescapeHtml4(referenceRange.getCriteria()),
+			    context)) {
+				validRanges.add(referenceRange);
+			}
+		}
+
+		if (validRanges.isEmpty()) {
+			ConceptReferenceRange defaultReferenceRange = getDefaultReferenceRange(conceptNumeric);
+			if (defaultReferenceRange != null) {
+				return defaultReferenceRange;
+			}
+			return null;
+		}
+
+		return selectReferenceRange(validRanges);
+	}
+
+	/**
+	 * Selects the applicable reference range from the list of matching ranges.
+	 * <p>
+	 * Selection rules (per TRUNK-6510):
+	 * <ol>
+	 * <li>If all matching ranges have a null priority, the legacy "strictest bounds" merging is used
+	 * (backward compatible).</li>
+	 * <li>If any matching range has a priority set, only the ranges with the highest priority value are
+	 * considered (null-priority ranges are ignored in this case). If several ranges share the same
+	 * highest priority, the strictest bounds are applied among them.</li>
+	 * </ol>
+	 */
+	private static ConceptReferenceRange selectReferenceRange(List<ConceptReferenceRange> conceptReferenceRanges) {
+		List<ConceptReferenceRange> prioritizedRanges = conceptReferenceRanges.stream().filter(r -> r.getPriority() != null)
+		        .collect(Collectors.toList());
+
+		if (prioritizedRanges.isEmpty()) {
+			// All priorities are null — use legacy strictest-bounds logic
+			return findStrictestReferenceRange(conceptReferenceRanges);
+		}
+
+		int maxPriority = prioritizedRanges.stream().mapToInt(ConceptReferenceRange::getPriority).max().getAsInt();
+
+		List<ConceptReferenceRange> highestPriorityRanges = prioritizedRanges.stream()
+		        .filter(r -> r.getPriority().equals(maxPriority)).collect(Collectors.toList());
+
+		ConceptReferenceRange selectedRange = findStrictestReferenceRange(highestPriorityRanges);
+		// A merged result of tied ranges is a new instance with a null priority; keep the priority that
+		// governed the selection so callers can tell an explicit priority was applied.
+		selectedRange.setPriority(maxPriority);
+		return selectedRange;
+	}
+
+	/**
+	 * Returns a reference range derived from the ConceptNumeric's own range fields. Used as a fallback
+	 * when no ConceptReferenceRange records exist or match.
+	 */
+	private static ConceptReferenceRange getDefaultReferenceRange(ConceptNumeric conceptNumeric) {
+		if (conceptNumeric == null || (conceptNumeric.getHiAbsolute() == null && conceptNumeric.getHiCritical() == null
+		        && conceptNumeric.getHiNormal() == null && conceptNumeric.getLowAbsolute() == null
+		        && conceptNumeric.getLowCritical() == null && conceptNumeric.getLowNormal() == null)) {
+			return null;
+		}
+
+		ConceptReferenceRange defaultReferenceRange = new ConceptReferenceRange();
+		defaultReferenceRange.setConceptNumeric(conceptNumeric);
+		defaultReferenceRange.setHiAbsolute(conceptNumeric.getHiAbsolute());
+		defaultReferenceRange.setHiCritical(conceptNumeric.getHiCritical());
+		defaultReferenceRange.setHiNormal(conceptNumeric.getHiNormal());
+		defaultReferenceRange.setLowAbsolute(conceptNumeric.getLowAbsolute());
+		defaultReferenceRange.setLowCritical(conceptNumeric.getLowCritical());
+		defaultReferenceRange.setLowNormal(conceptNumeric.getLowNormal());
+		return defaultReferenceRange;
+	}
+
+	/**
+	 * Combines multiple matching reference ranges into one by selecting the strictest bound for each
+	 * limit. For low bounds, the highest value is strictest; for high bounds, the lowest. For example,
+	 * ranges 80-150 and 60-140 combine to 80-140.
+	 */
+	private static ConceptReferenceRange findStrictestReferenceRange(List<ConceptReferenceRange> conceptReferenceRanges) {
+		if (conceptReferenceRanges.size() == 1) {
+			return conceptReferenceRanges.get(0);
+		}
+
+		ConceptReferenceRange strictestRange = new ConceptReferenceRange();
+		strictestRange.setConceptNumeric(conceptReferenceRanges.get(0).getConceptNumeric());
+
+		for (ConceptReferenceRange conceptReferenceRange : conceptReferenceRanges) {
+			if (conceptReferenceRange.getLowAbsolute() != null && (strictestRange.getLowAbsolute() == null
+			        || strictestRange.getLowAbsolute() < conceptReferenceRange.getLowAbsolute())) {
+				strictestRange.setLowAbsolute(conceptReferenceRange.getLowAbsolute());
+			}
+
+			if (conceptReferenceRange.getLowCritical() != null && (strictestRange.getLowCritical() == null
+			        || strictestRange.getLowCritical() < conceptReferenceRange.getLowCritical())) {
+				strictestRange.setLowCritical(conceptReferenceRange.getLowCritical());
+			}
+
+			if (conceptReferenceRange.getLowNormal() != null && (strictestRange.getLowNormal() == null
+			        || strictestRange.getLowNormal() < conceptReferenceRange.getLowNormal())) {
+				strictestRange.setLowNormal(conceptReferenceRange.getLowNormal());
+			}
+
+			if (conceptReferenceRange.getHiNormal() != null && (strictestRange.getHiNormal() == null
+			        || strictestRange.getHiNormal() > conceptReferenceRange.getHiNormal())) {
+				strictestRange.setHiNormal(conceptReferenceRange.getHiNormal());
+			}
+
+			if (conceptReferenceRange.getHiCritical() != null && (strictestRange.getHiCritical() == null
+			        || strictestRange.getHiCritical() > conceptReferenceRange.getHiCritical())) {
+				strictestRange.setHiCritical(conceptReferenceRange.getHiCritical());
+			}
+
+			if (conceptReferenceRange.getHiAbsolute() != null && (strictestRange.getHiAbsolute() == null
+			        || strictestRange.getHiAbsolute() > conceptReferenceRange.getHiAbsolute())) {
+				strictestRange.setHiAbsolute(conceptReferenceRange.getHiAbsolute());
+			}
+		}
+
+		return strictestRange;
 	}
 
 	private List<ConceptClass> getConceptClassesOfOrderTypes() {
