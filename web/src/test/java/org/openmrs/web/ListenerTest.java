@@ -21,7 +21,11 @@ import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 import org.openmrs.api.cache.RegisteredComponentsCache;
 import org.openmrs.api.context.Context;
+import org.openmrs.util.OpenmrsConstants;
+import org.openmrs.util.OpenmrsUtil;
+import org.springframework.mock.web.MockServletContext;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.mockito.Mockito.times;
 
@@ -29,15 +33,35 @@ public class ListenerTest {
 
 	private Listener listener;
 
+	private String originalWebappName;
+
+	private String originalApplicationName;
+
+	private String originalAppDataDirKey;
+
+	private String originalBuildTimestamp;
+
+	private String originalModuleRepoUrl;
+
 	@BeforeEach
 	public void beforeEach() {
 		listener = new Listener();
 		RegisteredComponentsCache.clearAll();
+		originalWebappName = WebConstants.WEBAPP_NAME;
+		originalApplicationName = OpenmrsUtil.getApplicationName();
+		originalAppDataDirKey = OpenmrsConstants.KEY_OPENMRS_APPLICATION_DATA_DIRECTORY;
+		originalBuildTimestamp = WebConstants.BUILD_TIMESTAMP;
+		originalModuleRepoUrl = WebConstants.MODULE_REPOSITORY_URL;
 	}
 
 	@AfterEach
 	public void afterEach() {
 		RegisteredComponentsCache.clearAll();
+		WebConstants.WEBAPP_NAME = originalWebappName;
+		OpenmrsUtil.setApplicationName(originalApplicationName);
+		OpenmrsConstants.KEY_OPENMRS_APPLICATION_DATA_DIRECTORY = originalAppDataDirKey;
+		WebConstants.BUILD_TIMESTAMP = originalBuildTimestamp;
+		WebConstants.MODULE_REPOSITORY_URL = originalModuleRepoUrl;
 	}
 
 	/**
@@ -60,5 +84,29 @@ public class ListenerTest {
 		} finally {
 			Listener.setOpenmrsStarted(false);
 		}
+	}
+
+	/**
+	 * @see Listener#loadConstants(jakarta.servlet.ServletContext)
+	 */
+	@Test
+	public void loadConstants_shouldExposeWebappNameToApi() {
+		MockServletContext customContext = new MockServletContext();
+		customContext.setContextPath("/customapp");
+
+		listener.loadConstants(customContext);
+
+		assertEquals("customapp", WebConstants.WEBAPP_NAME);
+		assertEquals("customapp", OpenmrsUtil.getApplicationName());
+		assertEquals("customapp_APPLICATION_DATA_DIRECTORY", OpenmrsConstants.KEY_OPENMRS_APPLICATION_DATA_DIRECTORY);
+
+		MockServletContext defaultContext = new MockServletContext();
+		defaultContext.setContextPath("/openmrs");
+
+		listener.loadConstants(defaultContext);
+
+		assertEquals("openmrs", WebConstants.WEBAPP_NAME);
+		assertEquals("openmrs", OpenmrsUtil.getApplicationName());
+		assertEquals("OPENMRS_APPLICATION_DATA_DIRECTORY", OpenmrsConstants.KEY_OPENMRS_APPLICATION_DATA_DIRECTORY);
 	}
 }

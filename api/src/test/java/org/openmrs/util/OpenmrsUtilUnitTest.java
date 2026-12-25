@@ -9,6 +9,9 @@
  */
 package org.openmrs.util;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
@@ -20,6 +23,7 @@ import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.openmrs.ConceptNumeric;
 
 import static org.hamcrest.MatcherAssert.assertThat;
@@ -40,14 +44,26 @@ public class OpenmrsUtilUnitTest {
 
 	private List<String> moduleList;
 
+	private String originalApplicationName;
+
+	private String originalAppDataDir;
+
 	@BeforeEach
 	public void setUp() {
 		moduleList = Arrays.asList("module1", "module2");
+		originalApplicationName = OpenmrsUtil.getApplicationName();
+		originalAppDataDir = System.getProperty(OpenmrsConstants.KEY_OPENMRS_APPLICATION_DATA_DIRECTORY);
 	}
 
 	@AfterEach
 	public void clearSystemProperty() {
 		System.clearProperty("FUNCTIONAL_TEST_MODE");
+		OpenmrsUtil.setApplicationName(originalApplicationName);
+		if (originalAppDataDir == null) {
+			System.clearProperty(OpenmrsConstants.KEY_OPENMRS_APPLICATION_DATA_DIRECTORY);
+		} else {
+			System.setProperty(OpenmrsConstants.KEY_OPENMRS_APPLICATION_DATA_DIRECTORY, originalAppDataDir);
+		}
 	}
 
 	@Test
@@ -473,6 +489,57 @@ public class OpenmrsUtilUnitTest {
 	public void getRuntimePropertiesFilePathName_shouldReturnNullIfPropertyFileNotExist() {
 
 		assertNull(OpenmrsUtil.getRuntimePropertiesFilePathName("app-openmrs"));
+	}
+
+	@Test
+	public void getRuntimePropertiesFilePathName_shouldResolveFileFromEnvironmentVariableForCustomAppName(
+	        @TempDir Path tempDir) throws IOException {
+		OpenmrsUtil.setApplicationDataDirectory(tempDir.toString());
+		Files.writeString(tempDir.resolve("customapp-runtime.properties"), "from=appdata");
+		Path envDir = Files.createDirectory(tempDir.resolve("env"));
+		Path envFile = envDir.resolve("custom-env.properties");
+		Files.writeString(envFile, "from=env");
+
+		String resolved = OpenmrsUtil.getRuntimePropertiesFilePathName("customapp",
+		    Map.of("CUSTOMAPP_RUNTIME_PROPERTIES_FILE", envFile.toString())::get);
+
+		assertEquals(envFile.toString(), resolved);
+	}
+
+	@Test
+	public void getRuntimePropertiesFilePathName_shouldFallBackToAppDataWhenEnvVarFileDoesNotExist(@TempDir Path tempDir)
+	        throws IOException {
+		OpenmrsUtil.setApplicationDataDirectory(tempDir.toString());
+		Path appDataFile = tempDir.resolve("customapp-runtime.properties");
+		Files.writeString(appDataFile, "from=appdata");
+		Path missingEnvFile = tempDir.resolve("does-not-exist.properties");
+
+		String resolved = OpenmrsUtil.getRuntimePropertiesFilePathName("customapp",
+		    Map.of("CUSTOMAPP_RUNTIME_PROPERTIES_FILE", missingEnvFile.toString())::get);
+
+		assertEquals(appDataFile.toFile().getAbsolutePath(), resolved);
+	}
+
+	@Test
+	public void getRuntimePropertiesFilePathName_shouldResolveNonDefaultApplicationNameInAppDataDirectory(
+	        @TempDir Path tempDir) throws IOException {
+		OpenmrsUtil.setApplicationDataDirectory(tempDir.toString());
+		Files.writeString(tempDir.resolve("openmrs-runtime.properties"), "from=default");
+		Path customFile = tempDir.resolve("customapp-runtime.properties");
+		Files.writeString(customFile, "from=customapp");
+
+		String resolved = OpenmrsUtil.getRuntimePropertiesFilePathName("customapp", name -> null);
+
+		assertEquals(customFile.toFile().getAbsolutePath(), resolved);
+	}
+
+	@Test
+	public void setApplicationName_shouldDefaultToOpenmrsWhenNull() {
+		assertEquals("openmrs", OpenmrsUtil.getApplicationName());
+		OpenmrsUtil.setApplicationName("customapp");
+		assertEquals("customapp", OpenmrsUtil.getApplicationName());
+		OpenmrsUtil.setApplicationName(null);
+		assertEquals("openmrs", OpenmrsUtil.getApplicationName());
 	}
 
 }

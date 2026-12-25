@@ -36,6 +36,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.support.PropertySourcesPlaceholderConfigurer;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
 import org.springframework.core.task.TaskExecutor;
 import org.springframework.orm.jpa.hibernate.HibernateTransactionManager;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
@@ -109,8 +110,9 @@ public class OpenmrsApplicationContextConfig {
 
 	/**
 	 * Provides a PropertySourcesPlaceholderConfigurer that uses
-	 * OpenmrsUtil.getApplicationDataDirectory() to resolve the runtime properties file location,
-	 * ensuring the property is always set.
+	 * {@link OpenmrsUtil#getRuntimePropertiesFilePathName(String)} with
+	 * {@link OpenmrsUtil#getApplicationName()} to resolve the runtime properties file location,
+	 * ensuring {@link OpenmrsConstants#KEY_OPENMRS_APPLICATION_DATA_DIRECTORY} is always set.
 	 *
 	 * @return configurer
 	 */
@@ -121,9 +123,14 @@ public class OpenmrsApplicationContextConfig {
 		Properties props = new Properties();
 		props.setProperty(OpenmrsConstants.KEY_OPENMRS_APPLICATION_DATA_DIRECTORY, appDataDir);
 		configurer.setProperties(props);
-		configurer.setLocations(new ClassPathResource("hibernate.default.properties"),
-		    new ClassPathResource("application.properties"),
-		    new FileSystemResource(appDataDir + "/openmrs-runtime.properties"));
+		List<Resource> locations = new ArrayList<>();
+		locations.add(new ClassPathResource("hibernate.default.properties"));
+		locations.add(new ClassPathResource("application.properties"));
+		String runtimePropertiesPath = OpenmrsUtil.getRuntimePropertiesFilePathName(OpenmrsUtil.getApplicationName());
+		if (runtimePropertiesPath != null) {
+			locations.add(new FileSystemResource(runtimePropertiesPath));
+		}
+		configurer.setLocations(locations.toArray(new Resource[0]));
 		configurer.setIgnoreResourceNotFound(true);
 		configurer.setLocalOverride(true);
 		return configurer;
