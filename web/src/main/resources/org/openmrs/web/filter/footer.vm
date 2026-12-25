@@ -17,24 +17,28 @@
 </footer>
 
 <style>
+    html {
+        overflow-x: hidden;
+    }
+
     body {
         margin: 0;
         padding: 0;
+        width: 100%;
         min-height: 100vh;
+        height: auto;
         display: flex;
         flex-direction: column;
-        padding-bottom: 120px;
+        overflow-x: hidden;
+        overflow-y: auto;
     }
 
     .app-footer {
         background-color: #f8f9fa;
         border-top: 1px solid #e0e0e0;
         padding: 1rem 0;
-        position: fixed;
-        bottom: 0;
         width: 100%;
-        z-index: 100;
-        height: 100px;
+        margin-top: auto;
     }
 
     .footer-content {
@@ -82,22 +86,15 @@
     }
 
     .content-container {
-        max-width: 600px;
-        margin: 0 auto;
+        width: calc(100% - 2rem);
+        margin: 0 auto 20px;
         padding: 1.5rem;
         background: white;
         border-radius: 12px;
         box-shadow: 0 2px 4px rgba(0,0,0,0.05);
-        margin-bottom: 20px;
-        overflow-y: auto;
-        max-height: calc(100vh - 180px);
     }
 
     @media (max-width: 768px) {
-        body {
-            padding-bottom: 140px;
-        }
-
         .footer-content {
             padding: 0 1rem;
         }
@@ -108,8 +105,7 @@
         }
 
         .content-container {
-            margin: 1rem;
-            max-height: calc(100vh - 200px);
+            margin: 1rem auto;
         }
     }
 </style>
