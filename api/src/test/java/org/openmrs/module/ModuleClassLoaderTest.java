@@ -10,20 +10,31 @@
 package org.openmrs.module;
 
 import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URL;
+import java.net.URLConnection;
 import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Properties;
+import java.util.jar.JarEntry;
+import java.util.jar.JarOutputStream;
 
 import org.apache.commons.io.FileUtils;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openmrs.api.context.Context;
@@ -32,7 +43,10 @@ import org.openmrs.util.OpenmrsClassLoader;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.is;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -611,5 +625,122 @@ public class ModuleClassLoaderTest extends BaseContextSensitiveTest {
 		final URL fileUrl = URI.create("file:/atomfeed/lib/jackson-mapper-asl-1.9.13.jar").toURL();
 		assertFalse(
 		    ModuleClassLoader.isMatchingConditionalResource(moduleWithNullConfigVersions, fileUrl, conditionalResource));
+	}
+
+	@Test
+	public void findResources_shouldReturnJarUrlsWithoutExpandingIntoLibCache(@TempDir Path tempDir) throws Exception {
+		File tempLibCache = Files.createDirectories(tempDir.resolve("libcache")).toFile();
+		File jarFile = tempDir.resolve("testmodule.jar").toFile();
+		String resourceName = "test/resource.txt";
+		createJarWithResource(jarFile, resourceName, "hello");
+
+		String moduleId = "testfindresources";
+		withTempLibCache(tempLibCache, moduleId, () -> {
+			Module module = createIsolatedModule(moduleId, jarFile);
+
+			try (ModuleClassLoader classLoader = new ModuleClassLoader(module,
+			        Collections.singletonList(jarFile.toURI().toURL()), ModuleClassLoaderTest.class.getClassLoader())) {
+				List<URL> urls = Collections.list(classLoader.findResources(resourceName));
+				assertEquals(1, urls.size(), "findResources should return the jar resource URL");
+				assertEquals("jar", urls.get(0).getProtocol());
+				assertEquals("hello", readUrlWithoutCaching(urls.get(0)));
+
+				assertLibCacheCreatedOnlyByFindResource(classLoader, tempLibCache, moduleId, resourceName, "hello");
+			}
+		});
+	}
+
+	@Test
+	public void findResources_shouldReturnDistinctJarUrlsAcrossMultipleJarsWithoutExpandingIntoLibCache(
+	        @TempDir Path tempDir) throws Exception {
+		File tempLibCache = Files.createDirectories(tempDir.resolve("libcache")).toFile();
+		File firstJar = tempDir.resolve("testmodule-first.jar").toFile();
+		File secondJar = tempDir.resolve("testmodule-second.jar").toFile();
+		String resourceName = "test/resource.txt";
+		createJarWithResource(firstJar, resourceName, "from-first-jar");
+		createJarWithResource(secondJar, resourceName, "from-second-jar");
+
+		String moduleId = "testfindresourcesmulti";
+		withTempLibCache(tempLibCache, moduleId, () -> {
+			Module module = createIsolatedModule(moduleId, firstJar);
+
+			try (ModuleClassLoader classLoader = new ModuleClassLoader(module,
+			        Arrays.asList(firstJar.toURI().toURL(), secondJar.toURI().toURL()),
+			        ModuleClassLoaderTest.class.getClassLoader())) {
+				List<URL> urls = Collections.list(classLoader.findResources(resourceName));
+				assertEquals(2, urls.size(), "findResources should return a URL for each JAR containing the resource");
+				assertEquals("jar", urls.get(0).getProtocol());
+				assertEquals("jar", urls.get(1).getProtocol());
+				assertNotEquals(urls.get(0).toURI(), urls.get(1).toURI(),
+				    "findResources should preserve distinct JAR URLs without colliding");
+				assertEquals("from-first-jar", readUrlWithoutCaching(urls.get(0)));
+				assertEquals("from-second-jar", readUrlWithoutCaching(urls.get(1)));
+
+				assertLibCacheCreatedOnlyByFindResource(classLoader, tempLibCache, moduleId, resourceName, "from-first-jar");
+			}
+		});
+	}
+
+	private static void assertLibCacheCreatedOnlyByFindResource(ModuleClassLoader classLoader, File tempLibCache,
+	        String moduleId, String resourceName, String expectedFirstContent) throws IOException {
+		File moduleCacheDir = new File(tempLibCache, moduleId);
+		File expandedResource = new File(moduleCacheDir, resourceName);
+		assertFalse(expandedResource.exists(), "findResources should not expand jar entries into lib cache");
+		assertFalse(moduleCacheDir.exists(), "findResources should not create module lib cache directory");
+
+		URL singleResourceUrl = classLoader.findResource(resourceName);
+		assertNotNull(singleResourceUrl);
+		assertEquals("file", singleResourceUrl.getProtocol());
+		assertTrue(expandedResource.exists(), "findResource should still expand jar entries into lib cache");
+		assertEquals(expectedFirstContent, readUrlWithoutCaching(singleResourceUrl));
+	}
+
+	@FunctionalInterface
+	private interface ThrowingAction {
+
+		void run() throws Exception;
+	}
+
+	private static void createJarWithResource(File jarFile, String resourceName, String content) throws IOException {
+		try (JarOutputStream jos = new JarOutputStream(new FileOutputStream(jarFile))) {
+			jos.putNextEntry(new JarEntry(resourceName));
+			jos.write(content.getBytes(StandardCharsets.UTF_8));
+			jos.closeEntry();
+		}
+	}
+
+	private static Module createIsolatedModule(String moduleId, File moduleFile) {
+		Module module = new Module(moduleId, moduleId, "org.openmrs.module." + moduleId, "author", "description", "1.0",
+		        "1.0");
+		module.setFile(moduleFile);
+		module.setRequiredModulesMap(Collections.emptyMap());
+		module.setAwareOfModulesMap(Collections.emptyMap());
+		return module;
+	}
+
+	private static String readUrlWithoutCaching(URL url) throws IOException {
+		URLConnection connection = url.openConnection();
+		connection.setUseCaches(false);
+		try (InputStream is = connection.getInputStream()) {
+			return new String(is.readAllBytes(), StandardCharsets.UTF_8);
+		}
+	}
+
+	private static void withTempLibCache(File tempLibCache, String moduleId, ThrowingAction action) throws Exception {
+		Field libCacheFolderField = OpenmrsClassLoader.class.getDeclaredField("libCacheFolder");
+		libCacheFolderField.setAccessible(true);
+		File savedLibCacheFolder = (File) libCacheFolderField.get(null);
+		libCacheFolderField.set(null, tempLibCache);
+
+		Field libCacheFoldersField = ModuleClassLoader.class.getDeclaredField("libCacheFolders");
+		libCacheFoldersField.setAccessible(true);
+		@SuppressWarnings("unchecked")
+		Map<String, File> libCacheFolders = (Map<String, File>) libCacheFoldersField.get(null);
+		try {
+			action.run();
+		} finally {
+			libCacheFolderField.set(null, savedLibCacheFolder);
+			libCacheFolders.remove(moduleId);
+		}
 	}
 }

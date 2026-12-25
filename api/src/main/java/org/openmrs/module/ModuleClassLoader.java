@@ -804,11 +804,6 @@ public class ModuleClassLoader extends URLClassLoader {
 		List<URL> result = new LinkedList<>();
 		findResources(result, name, this, null);
 
-		// expand all of the "jar" urls
-		for (URL url : result) {
-			url = expandIfNecessary(url);
-		}
-
 		return Collections.enumeration(result);
 	}
 
