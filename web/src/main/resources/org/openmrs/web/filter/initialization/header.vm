@@ -50,10 +50,11 @@
 				color: var(--text-color);
 				line-height: 1.6;
 				padding: 20px;
-				overflow: hidden;
+				overflow-x: hidden;
 			}
 
 			.header-container {
+				width: 100%;
 				max-width: 1200px;
 				margin: 0 auto;
 				padding: 20px;
@@ -83,8 +84,8 @@
 				font-size: 1.5rem;
 				font-weight: 500;
 				box-shadow: 0 3px 5px #246b63;
-				min-width: 930px;
-				margin-right: 600px;
+				flex: 1;
+				min-width: 0;
 			}
 
 			.message-container {
@@ -157,6 +158,7 @@
 				}
 
 				.header-bar {
+					width: 100%;
 					font-size: 1.2rem;
 					padding: 12px 20px;
 				}
