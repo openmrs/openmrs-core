@@ -52,6 +52,7 @@ import java.util.Properties;
 import java.util.Random;
 import java.util.Set;
 import java.util.StringTokenizer;
+import java.util.function.Function;
 import java.util.jar.JarFile;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -127,6 +128,32 @@ public class OpenmrsUtil {
 	private static Map<Locale, SimpleDateFormat> dateFormatCache = new HashMap<>();
 
 	private static Map<Locale, SimpleDateFormat> timeFormatCache = new HashMap<>();
+
+	private static final String DEFAULT_APPLICATION_NAME = "openmrs";
+
+	private static volatile String applicationName = DEFAULT_APPLICATION_NAME;
+
+	/**
+	 * Gets the name of the running OpenMRS application used when resolving runtime properties files
+	 * (defaults to {@code "openmrs"}).
+	 *
+	 * @return the application name
+	 * @since 3.0.0
+	 */
+	public static String getApplicationName() {
+		return applicationName;
+	}
+
+	/**
+	 * Sets the name of the running OpenMRS application used when resolving runtime properties files.
+	 * Passing {@code null} resets the application name to {@code "openmrs"}.
+	 *
+	 * @param applicationName the application name
+	 * @since 3.0.0
+	 */
+	public static void setApplicationName(String applicationName) {
+		OpenmrsUtil.applicationName = applicationName != null ? applicationName : DEFAULT_APPLICATION_NAME;
+	}
 
 	/**
 	 * Compares origList to newList returning map of differences
@@ -2004,8 +2031,12 @@ public class OpenmrsUtil {
 	 * @since 1.9
 	 */
 	public static String getRuntimePropertiesFilePathName(String applicationName) {
+		return getRuntimePropertiesFilePathName(applicationName, System::getenv);
+	}
+
+	static String getRuntimePropertiesFilePathName(String applicationName, Function<String, String> envLookup) {
 		if (applicationName == null) {
-			applicationName = "openmrs";
+			applicationName = DEFAULT_APPLICATION_NAME;
 		}
 
 		String defaultFileName = applicationName + "-runtime.properties";
@@ -2021,14 +2052,14 @@ public class OpenmrsUtil {
 		}
 
 		// next look from environment variable
-		String envVarName = applicationName.toUpperCase() + "_RUNTIME_PROPERTIES_FILE";
-		String envFileName = System.getenv(envVarName);
+		String envVarName = applicationName.toUpperCase(Locale.ROOT) + "_RUNTIME_PROPERTIES_FILE";
+		String envFileName = envLookup != null ? envLookup.apply(envVarName) : System.getenv(envVarName);
 		if (envFileName != null) {
-			log.debug("Atempting to look for runtime properties from: " + pathName);
+			log.debug("Attempting to look for runtime properties from: " + envFileName);
 			if (new File(envFileName).exists()) {
 				return envFileName;
 			} else {
-				log.warn("Unable to find properties file with path: " + pathName + ". (derived from environment variable "
+				log.warn("Unable to find properties file with path: " + envFileName + ". (derived from environment variable "
 				        + envVarName + ")");
 			}
 		} else {

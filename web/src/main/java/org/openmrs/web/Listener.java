@@ -391,18 +391,23 @@ public final class Listener extends ContextLoader implements ServletContextListe
 	}
 
 	/**
-	 * Load the openmrs constants with values from web.xml init parameters
+	 * Load the openmrs constants with values from web.xml init parameters.
+	 * <p>
+	 * Package-private for testing.
 	 *
 	 * @param servletContext startup context (web.xml)
 	 */
-	private void loadConstants(ServletContext servletContext) {
+	void loadConstants(ServletContext servletContext) {
 		WebConstants.BUILD_TIMESTAMP = servletContext.getInitParameter("build.timestamp");
 		WebConstants.WEBAPP_NAME = getContextPath(servletContext);
+		OpenmrsUtil.setApplicationName(WebConstants.WEBAPP_NAME);
 		WebConstants.MODULE_REPOSITORY_URL = servletContext.getInitParameter("module.repository.url");
 
 		if (!"openmrs".equalsIgnoreCase(WebConstants.WEBAPP_NAME)) {
 			OpenmrsConstants.KEY_OPENMRS_APPLICATION_DATA_DIRECTORY = WebConstants.WEBAPP_NAME
 			        + "_APPLICATION_DATA_DIRECTORY";
+		} else {
+			OpenmrsConstants.KEY_OPENMRS_APPLICATION_DATA_DIRECTORY = "OPENMRS_APPLICATION_DATA_DIRECTORY";
 		}
 	}
 
