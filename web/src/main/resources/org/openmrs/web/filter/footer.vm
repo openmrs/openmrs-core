@@ -18,7 +18,7 @@
 
 <style>
     html {
-        overflow-x: hidden;
+        overflow-x: clip;
     }
 
     body {
@@ -29,8 +29,7 @@
         height: auto;
         display: flex;
         flex-direction: column;
-        overflow-x: hidden;
-        overflow-y: auto;
+        overflow-x: clip;
     }
 
     .app-footer {

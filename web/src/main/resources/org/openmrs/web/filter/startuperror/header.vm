@@ -88,6 +88,19 @@
         li {
             margin-bottom: 8px;
         }
+
+        @media (max-width: 768px) {
+            .logo-section {
+                flex-direction: column;
+                text-align: center;
+            }
+
+            .header-bar {
+                width: 100%;
+                font-size: 1.2rem;
+                padding: 12px 20px;
+            }
+        }
     </style>
 </head>
 

@@ -50,7 +50,7 @@
 				color: var(--text-color);
 				line-height: 1.6;
 				padding: 20px;
-				overflow-x: hidden;
+				overflow-x: clip;
 			}
 
 			.header-container {
