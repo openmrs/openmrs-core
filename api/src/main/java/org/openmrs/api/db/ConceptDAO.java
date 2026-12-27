@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 
 import org.openmrs.Concept;
 import org.openmrs.ConceptAnswer;
@@ -31,7 +32,6 @@ import org.openmrs.ConceptNameTag;
 import org.openmrs.ConceptNumeric;
 import org.openmrs.ConceptProposal;
 import org.openmrs.ConceptReferenceRange;
-import org.openmrs.ConceptReferenceRangeContext;
 import org.openmrs.ConceptReferenceTerm;
 import org.openmrs.ConceptReferenceTermMap;
 import org.openmrs.ConceptSearchResult;
@@ -702,12 +702,13 @@ public interface ConceptDAO {
 	List<ConceptReferenceRange> getConceptReferenceRangesByConceptId(Integer conceptId);
 
 	/**
-	 * Resolves the reference range for the given numeric concept and context, holding the session
-	 * unflushed for the whole resolution, including the evaluation of each range's criteria.
+	 * Runs a lookup without flushing the session, so that its queries write nothing the caller has not
+	 * finished yet. Call it in a transaction.
 	 *
-	 * @see ConceptService#getConceptReferenceRange(ConceptReferenceRangeContext)
+	 * @param lookup the lookup to run
+	 * @return what the lookup returns
 	 */
-	ConceptReferenceRange getConceptReferenceRange(ConceptNumeric conceptNumeric, ConceptReferenceRangeContext context);
+	<T> T withoutFlush(Supplier<T> lookup);
 
 	/**
 	 * @see ConceptService#getConceptReferenceRangeByUuid(String)

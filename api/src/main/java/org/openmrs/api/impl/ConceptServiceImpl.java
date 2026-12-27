@@ -2063,6 +2063,7 @@ public class ConceptServiceImpl extends BaseOpenmrsService implements ConceptSer
 	}
 
 	@Override
+	@Transactional(readOnly = true)
 	public ConceptReferenceRange getConceptReferenceRange(Person person, Concept concept) {
 		if (person == null || concept == null) {
 			return null;
@@ -2070,8 +2071,18 @@ public class ConceptServiceImpl extends BaseOpenmrsService implements ConceptSer
 		return Context.getConceptService().getConceptReferenceRange(new ConceptReferenceRangeContext(person, concept, null));
 	}
 
+	/**
+	 * Reads only, so that looking up a range writes none of the changes the caller has made so far. A
+	 * rule that cannot be evaluated does not roll the caller's transaction back, unless a service call
+	 * in it did.
+	 */
 	@Override
+	@Transactional(readOnly = true, noRollbackFor = RuntimeException.class)
 	public ConceptReferenceRange getConceptReferenceRange(ConceptReferenceRangeContext context) {
+		return dao.withoutFlush(() -> resolveConceptReferenceRange(context));
+	}
+
+	private ConceptReferenceRange resolveConceptReferenceRange(ConceptReferenceRangeContext context) {
 		if (context == null) {
 			throw new IllegalArgumentException("ConceptReferenceRangeContext must not be null");
 		}

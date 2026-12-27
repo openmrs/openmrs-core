@@ -23,6 +23,9 @@ import org.openmrs.ObsReferenceRange;
 import org.openmrs.annotation.Handler;
 import org.openmrs.api.APIException;
 import org.openmrs.api.context.Context;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.transaction.UnexpectedRollbackException;
 import org.springframework.validation.Errors;
 import org.springframework.validation.Validator;
 
@@ -39,6 +42,8 @@ import org.springframework.validation.Validator;
  */
 @Handler(supports = { Obs.class }, order = 50)
 public class ObsValidator implements Validator {
+
+	private static final Logger log = LoggerFactory.getLogger(ObsValidator.class);
 
 	public static final int VALUE_TEXT_MAX_LENGTH = 65535;
 
@@ -284,6 +289,63 @@ public class ObsValidator implements Validator {
 		if (obs.getId() == null || obs.isDirty()) {
 			setObsInterpretation(obs);
 		}
+	}
+
+	/**
+	 * Works out the reference range and interpretation of a new numeric obs, and the interpretation of
+	 * an edited one, and checks nothing. It is for use while validation is disabled. An obs that comes
+	 * with an interpretation and no range was interpreted by the caller, and is left alone.
+	 *
+	 * @param obs the observation about to be saved
+	 */
+	void assignReferenceRange(Obs obs) {
+		ObsReferenceRange copied = null;
+		try {
+			if (obs.getVoided() || obs.getValueNumeric() == null || obs.getPerson() == null
+			        || obs.getPerson().getPersonId() == null) {
+				return;
+			}
+			if (obs.getId() == null) {
+				if (obs.getReferenceRange() == null && obs.getInterpretation() != null) {
+					return;
+				}
+				// a copy brings those of its source, which may be of another value, concept or patient
+				copied = obs.getReferenceRange();
+				obs.setReferenceRange(null);
+				obs.setInterpretation(null);
+				ConceptReferenceRange range = getReferenceRange(obs);
+				if (range != null) {
+					setObsReferenceRange(obs, range);
+				}
+			}
+			if (obs.getId() == null || obs.isDirty()) {
+				interpretWithinAbsoluteLimits(obs);
+			}
+		} catch (UnexpectedRollbackException e) {
+			// the failed rule emptied the session, so the save would go on without the caller's other changes
+			throw e;
+		} catch (RuntimeException e) {
+			// a rule that cannot be evaluated must not stop a save while validation is disabled
+			log.warn("Could not work out the reference range of an obs that is being saved", e);
+			if (copied != null && obs.hasPreviousVersion()) {
+				// the new version of a group member keeps its range, as any other edited obs does
+				obs.setReferenceRange(copied);
+				interpretWithinAbsoluteLimits(obs);
+			}
+		}
+	}
+
+	private void interpretWithinAbsoluteLimits(Obs obs) {
+		setObsInterpretation(obs);
+		if (obs.getInterpretation() == Obs.Interpretation.NORMAL && isOutsideAbsoluteLimits(obs)) {
+			obs.setInterpretation(null);
+		}
+	}
+
+	private boolean isOutsideAbsoluteLimits(Obs obs) {
+		ObsReferenceRange range = obs.getReferenceRange();
+		return range != null && (range.getHiAbsolute() != null && obs.getValueNumeric() > range.getHiAbsolute()
+		        || range.getLowAbsolute() != null && obs.getValueNumeric() < range.getLowAbsolute());
 	}
 
 	/**

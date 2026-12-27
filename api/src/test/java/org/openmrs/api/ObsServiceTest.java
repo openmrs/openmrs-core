@@ -3023,6 +3023,20 @@ public class ObsServiceTest extends BaseContextSensitiveTest {
 		assertEquals(Obs.Interpretation.HIGH, replacementObs.getInterpretation());
 	}
 
+	@Test
+	public void saveObs_shouldStoreTheRangeOfAnObsThatIsEvictedBeforeTheFlush() {
+		Obs obs = new Obs(Context.getPatientService().getPatient(7), Context.getConceptService().getConcept(5497),
+		        new Date(), Context.getLocationService().getLocation(1));
+		obs.setValueNumeric(600.0);
+		Context.getObsService().saveObs(obs, null);
+
+		Context.evictFromSession(obs);
+		Context.flushSession();
+		Context.clearSession();
+
+		assertNotNull(Context.getObsService().getObs(obs.getObsId()).getReferenceRange());
+	}
+
 	private void setReferenceRangeCriteriaForConcept4089(String criteria) {
 		Context.getAdministrationService().executeSQL("UPDATE concept_reference_range SET criteria = '"
 		        + criteria.replace("'", "''") + "' WHERE uuid = 'd8ad3ceb-00a4-4484-a1ff-700f7ac3d10d'",
