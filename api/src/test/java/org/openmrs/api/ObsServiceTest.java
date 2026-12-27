@@ -11,8 +11,10 @@ package org.openmrs.api;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.core.Is.is;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -1366,7 +1368,76 @@ public class ObsServiceTest extends BaseContextSensitiveTest {
 		
 		assertNull(obsService.getObs(obs.getObsId()));
 	}
-	
+
+	@Test
+	public void purgeObs_shouldStillDeleteObsEvenIfPurgeComplexDataFails() throws Exception {
+		executeDataSet(COMPLEX_OBS_XML);
+
+		ObsService os = Context.getObsService();
+
+		// Store the original handler so we can restore it after the test.
+		ComplexObsHandler originalHandler = os.getHandler("ImageHandler");
+
+		/**
+		 * Define a custom handler that simulates failure by always returning false
+		 * from purgeComplexData(). This mimics the scenario where the backing file
+		 * is missing on disk.
+		 */
+		ComplexObsHandler failingHandler = new ComplexObsHandler() {
+
+			@Override
+			public Obs saveObs(Obs obs) {
+				return obs; // Not used in this test
+			}
+
+			@Override
+			public Obs getObs(Obs obs, String view) {
+				return obs; // Not used in this test
+			}
+
+			@Override
+			public boolean purgeComplexData(Obs obs) {
+				return false; // Force failure
+			}
+
+			@Override
+			public String[] getSupportedViews() {
+				return new String[0]; // Not used in this test
+			}
+
+			@Override
+			public boolean supportsView(String view) {
+				return false; // Not used in this test
+			}
+		};
+		
+		try {
+			// Override the ImageHandler with our failing version for this test scenario.
+			os.registerHandler("ImageHandler", failingHandler);
+
+			// Retrieve the known complex obs from the XML dataset.
+			Obs complexObs = os.getObs(44);
+			assertNotNull(complexObs);
+			assertTrue(complexObs.isComplex());
+
+			Integer obsId = complexObs.getObsId();
+
+			// Ensure purgeComplexData() returns false
+			assertFalse(failingHandler.purgeComplexData(complexObs));
+
+			// After the fix, purgeObs should NOT throw even when purgeComplexData fails.
+			assertDoesNotThrow(() -> os.purgeObs(complexObs));
+
+			// The obs should still be deleted from the database.
+			assertNull(os.getObs(obsId));
+
+		} finally {
+			// Ensure global state is restored so other tests are not affected.
+			os.registerHandler("ImageHandler", originalHandler);
+		}
+	}
+
+
 	/**
 	 * @see ObsService#purgeObs(Obs,boolean)
 	 */
@@ -1448,6 +1519,41 @@ public class ObsServiceTest extends BaseContextSensitiveTest {
 		assertTrue(oSaved.getObsId().equals(o.getObsId()));
 	}
 	
+	/**
+	 * @see ObsService#saveObs(Obs,String)
+	 */
+	@Test
+	public void saveObs_shouldNotVoidAnUnchangedNumericObsThatHasNoInterpretation() {
+		ObsService obsService = Context.getObsService();
+		Obs obs = new Obs();
+		obs.setConcept(Context.getConceptService().getConcept(5089));
+		obs.setPerson(new Patient(7));
+		obs.setEncounter(new Encounter(3));
+		obs.setObsDatetime(new Date());
+		obs.setLocation(new Location(1));
+		obs.setValueNumeric(50d);
+		obsService.saveObs(obs, null);
+		Integer obsId = obs.getObsId();
+		assertNotNull(obs.getReferenceRange());
+		assertEquals(Obs.Interpretation.NORMAL, obs.getInterpretation());
+
+		// an obs saved before interpretations were set on save has none
+		Context.flushSession();
+		Context.getAdministrationService().executeSQL("update obs set interpretation = null where obs_id = " + obsId, false);
+		Context.clearSession();
+
+		obs = obsService.getObs(obsId);
+		assertNull(obs.getInterpretation());
+		Obs savedObs = obsService.saveObs(obs, "re-saved without changes");
+		Context.flushSession();
+		Context.clearSession();
+
+		assertEquals(obsId, savedObs.getObsId());
+		Obs reloadedObs = obsService.getObs(obsId);
+		assertFalse(reloadedObs.getVoided());
+		assertNull(reloadedObs.getInterpretation());
+	}
+
 	/**
 	 * @see ObsService#saveObs(Obs,String)
 	 */
@@ -2047,7 +2153,118 @@ public class ObsServiceTest extends BaseContextSensitiveTest {
 		assertEquals(originalRange.getLowCritical(), newRange.getLowCritical());
 		assertEquals(originalRange.getLowNormal(), newRange.getLowNormal());
 	}
-	
+
+	/**
+	 * @see ObsService#saveObs(Obs,String)
+	 */
+	@Test
+	public void saveObs_shouldFailAndLeavePatientUnchangedWhenCriteriaCallsASetter() {
+		setReferenceRangeCriteriaForConcept4089("$patient.setDead(true) || true");
+		Obs obs = buildObservation();
+
+		assertThrows(APIException.class, () -> obsService.saveObs(obs, null));
+
+		Context.flushSession();
+		Context.clearSession();
+		Patient patient = Context.getPatientService().getPatient(2);
+		assertFalse(patient.getDead());
+	}
+
+	/**
+	 * @see ObsService#saveObs(Obs,String)
+	 */
+	@Test
+	public void saveObs_shouldFailAndLeaveRolesUnchangedWhenCriteriaMutatesEncounterCreatorRoles() {
+		int roleCount = Context.getUserService().getUser(1).getRoles().size();
+		setReferenceRangeCriteriaForConcept4089("$obs.encounter.creator.getRoles().clear() == null");
+		Obs obs = buildObservation();
+
+		assertThrows(APIException.class, () -> obsService.saveObs(obs, null));
+
+		Context.flushSession();
+		Context.clearSession();
+		assertEquals(roleCount, Context.getUserService().getUser(1).getRoles().size());
+	}
+
+	/**
+	 * @see ObsService#saveObs(Obs,String)
+	 */
+	@Test
+	public void saveObs_shouldFailAndLeaveUserPropertiesUnchangedWhenCriteriaAssignsAMapEntry() {
+		setReferenceRangeCriteriaForConcept4089("$encounter.creator.userProperties['sandbox'] = 'escaped'");
+		Obs obs = buildObservation();
+
+		assertThrows(APIException.class, () -> obsService.saveObs(obs, null));
+
+		Context.flushSession();
+		Context.clearSession();
+		assertFalse(Context.getUserService().getUser(1).getUserProperties().containsKey("sandbox"));
+	}
+
+	/**
+	 * @see ObsService#saveObs(Obs,String)
+	 */
+	@Test
+	public void saveObs_shouldApplyReferenceRangeWhoseCriteriaUsesOnlyGettersAndHelpers() {
+		setReferenceRangeCriteriaForConcept4089(
+		    "$patient.getGender() == 'M' && $patient.isDead() == false && $fn.getYears($patient.birthdate) >= 1");
+		Obs obs = buildObservation();
+
+		obsService.saveObs(obs, null);
+
+		assertNotNull(obs.getReferenceRange());
+	}
+
+	/**
+	 * @see ObsService#saveObs(Obs,String)
+	 */
+	@Test
+	public void saveObs_shouldSetANewInterpretationOnTheNewObsAndKeepTheOldOneOnTheVoidedObsWhenTheValueIsEdited() {
+		Obs obs = buildObservation();
+		obsService.saveObs(obs, null);
+		Integer originalObsId = obs.getObsId();
+		assertEquals(118.0, obs.getReferenceRange().getHiNormal());
+		assertEquals(Obs.Interpretation.NORMAL, obs.getInterpretation());
+		Context.flushSession();
+		Context.clearSession();
+
+		// the concept's range changes after the obs was recorded: 119 would now be normal
+		Context.getAdministrationService().executeSQL(
+		    "UPDATE concept_reference_range SET hi_normal = 125 WHERE uuid = 'd8ad3ceb-00a4-4484-a1ff-700f7ac3d10d'", false);
+		Context.flushSession();
+		Context.clearSession();
+
+		Obs savedObs = obsService.getObs(originalObsId);
+		savedObs.setValueNumeric(119.0);
+		Obs newObs = obsService.saveObs(savedObs, "corrected value");
+		Integer newObsId = newObs.getObsId();
+		Context.flushSession();
+		Context.clearSession();
+
+		assertNotEquals(originalObsId, newObsId);
+		Obs originalObs = obsService.getObs(originalObsId);
+		assertTrue(originalObs.getVoided());
+		assertEquals(90.0, originalObs.getValueNumeric());
+		assertEquals(Obs.Interpretation.NORMAL, originalObs.getInterpretation());
+
+		Obs replacementObs = obsService.getObs(newObsId);
+		assertFalse(replacementObs.getVoided());
+		assertEquals(originalObsId, replacementObs.getPreviousVersion().getObsId());
+		assertEquals(119.0, replacementObs.getValueNumeric());
+		// the range stored when the value was first recorded is carried forward, and the interpretation is
+		// computed from it, not from the concept's current range
+		assertEquals(118.0, replacementObs.getReferenceRange().getHiNormal());
+		assertEquals(Obs.Interpretation.HIGH, replacementObs.getInterpretation());
+	}
+
+	private void setReferenceRangeCriteriaForConcept4089(String criteria) {
+		Context.getAdministrationService().executeSQL("UPDATE concept_reference_range SET criteria = '"
+		        + criteria.replace("'", "''") + "' WHERE uuid = 'd8ad3ceb-00a4-4484-a1ff-700f7ac3d10d'",
+		    false);
+		Context.flushSession();
+		Context.clearSession();
+	}
+
 	private Obs buildObservation() {
 		Concept concept = Context.getConceptService().getConcept(4089);
 		Patient patient = Context.getPatientService().getPatient(2);

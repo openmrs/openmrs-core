@@ -733,6 +733,27 @@ public class Context {
 	}
 
 	/**
+	 * Tests whether the currently authenticated user has a particular privilege, optionally excluding
+	 * proxy privileges. Passing <code>false</code> checks only the user's granted roles (and the
+	 * anonymous and authenticated roles), so a proxy privilege added merely to invoke a service method
+	 * cannot satisfy a per-resource access check.
+	 *
+	 * @param privilege the privilege to check
+	 * @param includeProxyPrivileges whether proxy privileges may satisfy the check
+	 * @return true if the current user has the given privilege
+	 * @see UserContext#hasPrivilege(String, boolean)
+	 * @since 2.7.10
+	 */
+	public static boolean hasPrivilege(String privilege, boolean includeProxyPrivileges) {
+		// the daemon threads have access to all things
+		if (Daemon.isDaemonThread()) {
+			return true;
+		}
+
+		return getUserContext().hasPrivilege(privilege, includeProxyPrivileges);
+	}
+
+	/**
 	 * Throws an exception if the currently authenticated user does not have the specified
 	 * privilege.
 	 *
@@ -756,7 +777,8 @@ public class Context {
 	
 	/**
 	 * Adds one or more privileges to the list of privileges that that {@link #hasPrivilege(String)} will
-	 * regard as available regardless of whether the user would otherwise have the privilege.
+	 * regard as available regardless of whether the user would otherwise have the privilege. They apply
+	 * only on the calling thread.
 	 * <p/>
 	 * This is useful for situations where a system process may need access to some piece of data that the
 	 * user would not otherwise have access to, like a GlobalProperty. <strong>This facility should not be
@@ -785,7 +807,8 @@ public class Context {
 	
 	/**
 	 * Adds one or more privileges to the list of privileges that that {@link #hasPrivilege(String)} will
-	 * regard as available regardless of whether the user would otherwise have the privilege.
+	 * regard as available regardless of whether the user would otherwise have the privilege. They apply
+	 * only on the calling thread.
 	 * <p/>
 	 * This is useful for situations where a system process may need access to some piece of data that the
 	 * user would not otherwise have access to, like a GlobalProperty. <strong>This facility should not be

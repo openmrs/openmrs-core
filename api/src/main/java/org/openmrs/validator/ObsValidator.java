@@ -269,7 +269,12 @@ public class ObsValidator implements Validator {
 		} else if (obs.getId() == null) {
 			setObsReferenceRange(obs);
 		}
-		setObsInterpretation(obs);
+
+		// Setting the interpretation of a saved obs marks it as changed, so saving it would void it and create
+		// a new obs. Only set it on a new obs, or on a saved obs that is already being replaced.
+		if (obs.getId() == null || obs.isDirty()) {
+			setObsInterpretation(obs);
+		}
 	}
 
 	/**
@@ -308,7 +313,7 @@ public class ObsValidator implements Validator {
 				);
 			} else {
 				errors.rejectValue(
-					"groupMember",
+					"groupMembers",
 					"Obs.error.inGroupMember",
 					new Object[] {},
 					null
@@ -326,7 +331,7 @@ public class ObsValidator implements Validator {
 				);
 			} else {
 				errors.rejectValue(
-					"groupMember",
+					"groupMembers",
 					"Obs.error.inGroupMember",
 					new Object[] { },
 					null
@@ -393,27 +398,22 @@ public class ObsValidator implements Validator {
 			return;
 		}
 		
-		if (referenceRange.getHiNormal() != null 
-			&& referenceRange.getHiCritical() != null
-			&& obs.getValueNumeric() > referenceRange.getHiNormal()
-			&& obs.getValueNumeric() < referenceRange.getHiCritical()) {
-			obs.setInterpretation(Obs.Interpretation.HIGH);
-		} else if (referenceRange.getHiCritical() != null 
-			&& obs.getValueNumeric() >= referenceRange.getHiCritical()) {
+		Double obsValue = obs.getValueNumeric();
+		Double hiCritical = referenceRange.getHiCritical(); 
+		Double lowCritical = referenceRange.getLowCritical();
+		Double lowNormal = referenceRange.getLowNormal();
+		Double hiNormal = referenceRange.getHiNormal();
+		
+		if (hiCritical != null && obsValue >= hiCritical) {
 			obs.setInterpretation(Obs.Interpretation.CRITICALLY_HIGH);
-		} else if (referenceRange.getLowNormal() != null 
-			&& referenceRange.getLowCritical() != null
-			&& obs.getValueNumeric() < referenceRange.getLowNormal() 
-			&& obs.getValueNumeric() > referenceRange.getLowCritical()) {
-			obs.setInterpretation(Obs.Interpretation.LOW);
-		} else if (referenceRange.getLowNormal() != null 
-			&& referenceRange.getHiNormal() != null
-			&& obs.getValueNumeric() >= referenceRange.getLowNormal() 
-			&& obs.getValueNumeric() <= referenceRange.getHiNormal()) {
-			obs.setInterpretation(Obs.Interpretation.NORMAL);
-		} else if (referenceRange.getLowCritical() != null 
-			&& obs.getValueNumeric() <= referenceRange.getLowCritical()) {
+		} else if (hiNormal != null && obsValue > hiNormal) {
+			obs.setInterpretation(Obs.Interpretation.HIGH);
+		} else if (lowCritical != null && obsValue <= lowCritical) {
 			obs.setInterpretation(Obs.Interpretation.CRITICALLY_LOW);
+		} else if (lowNormal != null && obsValue < lowNormal) {
+			obs.setInterpretation(Obs.Interpretation.LOW);
+		} else {
+			obs.setInterpretation(Obs.Interpretation.NORMAL);
 		}
 	}
 	

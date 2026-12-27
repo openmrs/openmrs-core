@@ -27,7 +27,8 @@ import org.openmrs.util.OpenmrsConstants;
 public interface ContextDAO {
 	
 	/**
-	 * Authenticate user with the given username and password.
+	 * Authenticate user with the given username and password. Concurrent attempts for the same user are
+	 * serialized so that failed-attempt counting and lockout are atomic.
 	 * 
 	 * @param username user's username or systemId
 	 * @param password user's password
@@ -99,6 +100,10 @@ public interface ContextDAO {
 	
 	/**
 	 * Close session.
+	 * <p>
+	 * A call that would close a session while a Spring transaction is running on it is ignored with a
+	 * warning. The session was opened before that transaction began, so the close is unmatched, and
+	 * closing the session would break the transaction's cleanup.
 	 */
 	public void closeSession();
 	

@@ -9,10 +9,11 @@
  */
 package org.openmrs.api.context;
 
+import java.io.IOException;
+import java.io.ObjectInputStream;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -31,6 +32,7 @@ import org.openmrs.api.APIAuthenticationException;
 import org.openmrs.api.LocationService;
 import org.openmrs.util.LocaleUtility;
 import org.openmrs.util.OpenmrsConstants;
+import org.openmrs.util.PrivilegeConstants;
 import org.openmrs.util.RoleConstants;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -59,9 +61,12 @@ public class UserContext implements Serializable {
 	private User user = null;
 	
 	/**
-	 * User's permission proxies
+	 * Proxy privileges, held per thread: a context is shared by every concurrent request of an HTTP
+	 * session, and a proxy must only grant to the code that added it. Each thread's list is touched by
+	 * that thread alone, so it needs no synchronization. Not serialized, since proxies only live for
+	 * the duration of a try/finally on a running thread.
 	 */
-	private final List<String> proxies = Collections.synchronizedList(new ArrayList<>());
+	private transient ThreadLocal<List<String>> proxies = new ThreadLocal<>();
 	
 	/**
 	 * User's locale
@@ -96,6 +101,11 @@ public class UserContext implements Serializable {
 	 */
 	public UserContext(AuthenticationScheme authenticationScheme) {
 		this.authenticationScheme = authenticationScheme;
+	}
+
+	private void readObject(ObjectInputStream in) throws IOException, ClassNotFoundException {
+		in.defaultReadObject();
+		proxies = new ThreadLocal<>();
 	}
 	
 	/**
@@ -221,13 +231,13 @@ public class UserContext implements Serializable {
 		user = null;
 		locationId = null;
 		locale = null;
-		proxies.clear();
+		proxies.remove();
 	}
 	
 	/**
-	 * Gives the given privilege to all calls to hasPrivilege. This method was visualized as being
-	 * used as follows (try/finally is important):
-	 *
+	 * Gives the given privilege to all calls to hasPrivilege made on the calling thread, until it is
+	 * removed. Other threads using this context, such as concurrent requests of the same HTTP session,
+	 * do not see it. This method was visualized as being used as follows (try/finally is important):
 	 * <pre>
 	 * try {
 	 *   Context.addProxyPrivilege(&quot;AAA&quot;);
@@ -255,7 +265,8 @@ public class UserContext implements Serializable {
 	
 	/**
 	 * Adds one or more privileges to the list of privileges that that {@link #hasPrivilege(String)} will
-	 * regard as available regardless of whether the user would otherwise have the privilege.
+	 * regard as available regardless of whether the user would otherwise have the privilege. Like
+	 * {@link #addProxyPrivilege(String)}, they apply only on the calling thread.
 	 * <p/>
 	 * This is useful for situations where a system process may need access to some piece of data that the
 	 * user would not otherwise have access to, like a GlobalProperty. <strong>This facility should not be
@@ -283,9 +294,14 @@ public class UserContext implements Serializable {
 			throw new IllegalArgumentException("UserContext.addProxyPrivilege does not accept null privileges");
 		}
 		
+		List<String> current = proxies.get();
+		if (current == null) {
+			current = new ArrayList<>();
+			proxies.set(current);
+		}
 		for (String privilege : privileges) {
 			log.debug("Adding proxy privilege: {}", privilege);
-			proxies.add(privilege);
+			current.add(privilege);
 		}
 	}
 	
@@ -305,11 +321,19 @@ public class UserContext implements Serializable {
 			return;
 		}
 		
+		List<String> current = proxies.get();
+		if (current == null) {
+			return;
+		}
 		for (String privilege : privileges) {
 			if (privilege != null) {
 				log.debug("Removing privilege: {}", privilege);
-				proxies.remove(privilege);
+				current.remove(privilege);
 			}
+		}
+		// pooled threads must not keep an entry once their last proxy is gone
+		if (current.isEmpty()) {
+			proxies.remove();
 		}
 	}
 	
@@ -383,12 +407,32 @@ public class UserContext implements Serializable {
 	 * <strong>Should</strong> not authorize if anonymous user does not have specified privilege
 	 */
 	public boolean hasPrivilege(String privilege) {
-		log.debug("Checking '{}' against proxies: {}", privilege, proxies);
-		// check proxied privileges
-		for (String s : new ArrayList<>(proxies)) {
-			if (s.equals(privilege)) {
-				notifyPrivilegeListeners(getAuthenticatedUser(), privilege, true);
-				return true;
+		return hasPrivilege(privilege, true);
+	}
+	
+	/**
+	 * Tests whether the current user has a particular privilege, optionally excluding proxy privileges.
+	 * <p>
+	 * Passing <code>false</code> resolves the privilege only from the user's roles (and the anonymous
+	 * and authenticated roles), ignoring any {@link #addProxyPrivilege(String...) proxy privileges}.
+	 * This is intended for per-resource access checks that must reflect the user's actual granted roles
+	 * and must not be satisfied by a proxy privilege added merely to invoke the surrounding service
+	 * method.
+	 *
+	 * @param privilege The privilege to check if it's available
+	 * @param includeProxyPrivileges whether proxy privileges may satisfy the check
+	 * @return true if the current user has the given privilege
+	 * @since 2.7.10
+	 */
+	public boolean hasPrivilege(String privilege, boolean includeProxyPrivileges) {
+		List<String> current = includeProxyPrivileges ? proxies.get() : null;
+		if (current != null) {
+			log.debug("Checking '{}' against proxies: {}", privilege, current);
+			for (String s : current) {
+				if (s.equals(privilege)) {
+					notifyPrivilegeListeners(getAuthenticatedUser(), privilege, true);
+					return true;
+				}
 			}
 		}
 		
@@ -423,7 +467,7 @@ public class UserContext implements Serializable {
 			return anonymousRole;
 		}
 		
-		anonymousRole = Context.getUserService().getRole(RoleConstants.ANONYMOUS);
+		anonymousRole = readImplicitRole(RoleConstants.ANONYMOUS);
 		if (anonymousRole == null) {
 			throw new RuntimeException(
 				"Database out of sync with code: " + RoleConstants.ANONYMOUS + " role does not exist");
@@ -444,13 +488,26 @@ public class UserContext implements Serializable {
 			return authenticatedRole;
 		}
 		
-		authenticatedRole = Context.getUserService().getRole(RoleConstants.AUTHENTICATED);
+		authenticatedRole = readImplicitRole(RoleConstants.AUTHENTICATED);
 		if (authenticatedRole == null) {
 			throw new RuntimeException("Database out of sync with code: " + RoleConstants.AUTHENTICATED
 				+ " role does not exist");
 		}
 		
 		return authenticatedRole;
+	}
+	
+	/**
+	 * Holds the proxy privilege around the read because {@code getRole} is itself privilege-checked;
+	 * without it, resolving any privilege recurses.
+	 */
+	private Role readImplicitRole(String roleName) {
+		Context.addProxyPrivilege(PrivilegeConstants.GET_ROLES);
+		try {
+			return Context.getUserService().getRole(roleName);
+		} finally {
+			Context.removeProxyPrivilege(PrivilegeConstants.GET_ROLES);
+		}
 	}
 	
 	/**

@@ -10,6 +10,7 @@
 package org.openmrs.api.db;
 
 import java.util.List;
+import java.util.Set;
 
 import org.openmrs.Person;
 import org.openmrs.Privilege;
@@ -213,7 +214,26 @@ public interface UserDAO {
 	public void setUserActivationKey(LoginCredential credentials);
 
 	/**
+	 * Gets the user's login credential with its row locked for update until the transaction ends
+	 *
+	 * @param user the user whose login credential to lock
+	 * @return the locked, freshly loaded login credential
+	 * @since 2.8.11
+	 */
+	public LoginCredential getLoginCredentialForUpdate(User user);
+
+	/**
 	 * @see UserService#getLastLoginTime(User)
 	 */
 	String getLastLoginTime(User user);
+
+	/**
+	 * Reads the roles of a user as stored, ignoring any unsaved change to the user or its roles in the
+	 * current session.
+	 *
+	 * @param userId the user's id
+	 * @return the names of the roles assigned to the user and of every role they inherit from
+	 * @since 2.6.18, 2.7.10
+	 */
+	Set<String> getStoredRoleNames(Integer userId);
 }

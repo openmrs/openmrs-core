@@ -22,7 +22,7 @@ public class DatabaseDetective {
 	private static final String CONNECTION_URL = "connection.url";
 	
 	private static final String CONNECTION_DRIVER_CLASS = "connection.driver_class";
-
+	
 	private static final String CONNECTION_USERNAME = "connection.username";
 	
 	private static final String CONNECTION_PASSWORD = "connection.password";
@@ -42,7 +42,8 @@ public class DatabaseDetective {
 		Connection connection = null;
 		
 		try {
-			DatabaseUtil.loadDatabaseDriver(props.getProperty(CONNECTION_URL), props.getProperty(CONNECTION_DRIVER_CLASS, null));
+			DatabaseUtil.loadDatabaseDriver(props.getProperty(CONNECTION_URL), props.getProperty(CONNECTION_DRIVER_CLASS,
+			    null));
 			
 			connection = DriverManager.getConnection(props.getProperty(CONNECTION_URL), props
 			        .getProperty(CONNECTION_USERNAME), props.getProperty(CONNECTION_PASSWORD));
@@ -65,18 +66,21 @@ public class DatabaseDetective {
 			return true;
 		}
 		catch (Exception e) {
-			// consider the database to be empty
-			return true;
+			// A configured instance (connection URL set) that we cannot reach is unreachable, not
+			// empty. Reporting it empty here would reopen the unauthenticated setup wizard on an
+			// already-configured deployment during a database outage, so only a genuinely
+			// unconfigured instance (no connection URL) counts as empty.
+			String url = props.getProperty(CONNECTION_URL);
+			return url == null || url.trim().isEmpty();
 		}
 		finally {
-			try {
-				if (connection != null) {
+			if (connection != null) {
+				try {
 					connection.close();
 				}
-			}
-			catch (Exception e) {
-				// consider the database to be empty
-				return true;
+				catch (Exception e) {
+					// ignore; a failure to close must not change the emptiness result
+				}
 			}
 		}
 	}

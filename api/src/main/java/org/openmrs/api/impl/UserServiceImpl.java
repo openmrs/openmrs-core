@@ -9,7 +9,7 @@
  */
 package org.openmrs.api.impl;
 
-import org.apache.commons.lang.RandomStringUtils;
+import org.apache.commons.lang3.RandomStringUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.openmrs.Person;
 import org.openmrs.Privilege;
@@ -102,7 +102,7 @@ public class UserServiceImpl extends BaseOpenmrsService implements UserService {
 		checkPrivileges(user);
 		
 		// if a password wasn't supplied, throw an error
-		if (password == null || password.length() < 1) {
+		if (password == null || password.isEmpty()) {
 			throw new APIException("User.creating.password.required", (Object[]) null);
 		}
 		
@@ -642,41 +642,83 @@ public class UserServiceImpl extends BaseOpenmrsService implements UserService {
 		}
 		
 		if (oldPassword == null) {
-			if (!Context.hasPrivilege(PrivilegeConstants.EDIT_USER_PASSWORDS)) {
+			// without the old password only a privilege granted through the caller's roles will do: a
+			// proxy is added by code for its own purposes and says nothing about who is calling
+			if (!Context.hasPrivilege(PrivilegeConstants.EDIT_USER_PASSWORDS, false)) {
 				throw new APIException("null.old.password.privilege.required", (Object[]) null);
 			}
+			requireCanChangeSuperUser(user.getUserId());
 		} else if (!dao.getLoginCredential(user).checkPassword(oldPassword)) {
 			throw new APIException("old.password.not.correct", (Object[]) null);
 			
 		} else if (oldPassword.equals(newPassword)) {
 			throw new APIException("new.password.equal.to.old", (Object[]) null);
 		}
-		
-		if (("admin".equals(user.getSystemId()) || "admin".equals(user.getUsername())) && Boolean.parseBoolean(
-			Context.getRuntimeProperties().getProperty(ADMIN_PASSWORD_LOCKED_PROPERTY, "false"))) {
+
+		requireAdminPasswordNotLocked(user);
+
+		updatePassword(user, newPassword);
+	}
+
+	/**
+	 * Lets only a caller granted {@link PrivilegeConstants#ASSIGN_SYSTEM_DEVELOPER_ROLE} change another
+	 * user who is a superuser, judged by the roles stored for that user.
+	 */
+	private void requireCanChangeSuperUser(Integer userId) {
+		User caller = Context.getAuthenticatedUser();
+		if (userId == null || (caller != null && userId.equals(caller.getUserId()))
+		        || Context.hasPrivilege(PrivilegeConstants.ASSIGN_SYSTEM_DEVELOPER_ROLE, false)) {
+			return;
+		}
+		if (dao.getStoredRoleNames(userId).contains(RoleConstants.SUPERUSER)) {
+			throw new APIException("User.superuser.privilegeRequired",
+			        new Object[] { PrivilegeConstants.ASSIGN_SYSTEM_DEVELOPER_ROLE, RoleConstants.SUPERUSER });
+		}
+	}
+
+	private static void requireAdminPasswordNotLocked(User user) {
+		if (("admin".equals(user.getSystemId()) || "admin".equals(user.getUsername())) && Boolean
+		        .parseBoolean(Context.getRuntimeProperties().getProperty(ADMIN_PASSWORD_LOCKED_PROPERTY, "false"))) {
 			throw new APIException("admin.password.is.locked");
 		}
-		
-		updatePassword(user, newPassword);
 	}
 	
 	@Override
+	@Logging(ignoredArgumentIndexes = { 1 })
 	public void changePassword(User user, String newPassword) {
-		updatePassword(user, newPassword);
-	}
-	
-	private void updatePassword(User user, String newPassword) {
-		OpenmrsUtil.validatePassword(user.getUsername(), newPassword, user.getSystemId());
-		dao.changePassword(user, newPassword);
+		Context.getUserService().changePassword(user, null, newPassword);
 	}
 	
 	@Override
+	@Logging(ignoredArgumentIndexes = { 1, 2 })
 	public void changePasswordUsingSecretAnswer(String secretAnswer, String pw) throws APIException {
 		User user = Context.getAuthenticatedUser();
+		
 		if (!isSecretAnswer(user, secretAnswer)) {
 			throw new APIException("secret.answer.not.correct", (Object[]) null);
 		}
+		
 		updatePassword(user, pw);
+	}
+
+	/**
+	 * @see UserService#changePasswordUsingSecretAnswer(User, String, String)
+	 */
+	@Override
+	public void changePasswordUsingSecretAnswer(User user, String secretAnswer, String newPassword) throws APIException {
+		// the caller is anonymous, so only the id of the given object is trusted
+		User stored = user == null || user.getUserId() == null ? null : dao.getUser(user.getUserId());
+		if (stored == null || !isSecretAnswer(stored, secretAnswer)) {
+			throw new InvalidSecretAnswerException("secret.answer.not.correct");
+		}
+
+		requireAdminPasswordNotLocked(stored);
+		updatePassword(stored, newPassword);
+	}
+
+	private void updatePassword(User user, String newPassword) {
+		OpenmrsUtil.validatePassword(user.getUsername(), newPassword, user.getSystemId());
+		dao.changePassword(user, newPassword);
 	}
 	
 	@Override
@@ -728,7 +770,7 @@ public class UserServiceImpl extends BaseOpenmrsService implements UserService {
 	 */
 	@Override
 	public User setUserActivationKey(User user) throws MessageException {
-		String token = RandomStringUtils.randomAlphanumeric(20);
+		String token = RandomStringUtils.secure().nextAlphanumeric(20);
 		long time = System.currentTimeMillis() + getValidTime();
 		String hashedKey = Security.encodeString(token);
 		String activationKey = hashedKey + ":" + time;
@@ -752,10 +794,17 @@ public class UserServiceImpl extends BaseOpenmrsService implements UserService {
 		
 		String subject = messages.getMessage("mail.passwordreset.subject", null, locale);
 		
-		String msg = messages.getMessage("mail.passwordreset.content", null, locale)
-			.replace("{name}", user.getUsername())
-			.replace("{link}", link)
-			.replace("{time}", String.valueOf(getValidTime() / 60000));
+		String body = messages.getMessage("mail.passwordreset.content", null, locale).replace("{name}", user.getUsername())
+		        .replace("{time}", String.valueOf(getValidTime() / 60000)).replace("{link}", "");
+		
+		String msg;
+		if (mailProperties.getProperty("mail.default_content_type", "text/plain").startsWith("text/html")) {
+			String escapedLink = link.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"",
+			    "&quot;");
+			msg = body + "<br/><br/><a href=\"" + escapedLink + "\">" + escapedLink + "</a>";
+		} else {
+			msg = body + "\n\n" + link + "\n";
+		}
 		
 		Context.getMessageService().sendMessage(user.getEmail(), sender, subject, msg);
 		
@@ -803,6 +852,12 @@ public class UserServiceImpl extends BaseOpenmrsService implements UserService {
 	public void changePasswordUsingActivationKey(String activationKey, String newPassword) {
 		User user = getUserByActivationKey(activationKey);
 		if (user == null) {
+			throw new InvalidActivationKeyException("activation.key.not.correct");
+		}
+		
+		LoginCredential credentials = dao.getLoginCredentialForUpdate(user);
+		String storedKey = credentials.getActivationKey();
+		if (storedKey == null || !storedKey.startsWith(Security.encodeString(activationKey) + ":")) {
 			throw new InvalidActivationKeyException("activation.key.not.correct");
 		}
 		
