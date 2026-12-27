@@ -674,6 +674,19 @@ public class PatientServiceTest extends BaseContextSensitiveTest {
 		assertThrows(APIException.class, () -> Context.getPatientService().mergePatients(new Patient(2), new Patient(2)));
 	}
 
+	@Test
+	public void mergePatients_shouldRejectMissingIdsOnEitherPatient() {
+		Patient saved = patientService.getPatient(2);
+		String message = Context.getMessageSourceService().getMessage("Patient.merge.missingId");
+		APIException missingPreferred = assertThrows(APIException.class,
+		    () -> patientService.mergePatients(new Patient(), saved));
+		APIException missingOther = assertThrows(APIException.class,
+		    () -> patientService.mergePatients(saved, new Patient()));
+		assertEquals(message, missingPreferred.getMessage());
+		assertEquals(message, missingOther.getMessage());
+		assertFalse(saved.getVoided());
+	}
+
 	/**
 	 * @see PatientService#mergePatients(Patient,Patient)
 	 */

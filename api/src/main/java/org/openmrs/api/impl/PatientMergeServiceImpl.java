@@ -82,12 +82,15 @@ public class PatientMergeServiceImpl extends BaseOpenmrsService implements Patie
 	@Override
 	public void mergePatients(Patient preferred, Patient notPreferred, Map<String, Object> mergeConfig)
 	        throws APIException, SerializationException {
-		log.debug(
-		    "Merging patients: (preferred)" + preferred.getPatientId() + ", (notPreferred) " + notPreferred.getPatientId());
-		if (preferred.getPatientId().equals(notPreferred.getPatientId())) {
-			log.debug("Merge operation cancelled: Cannot merge user" + preferred.getPatientId() + " to self");
-			throw new APIException("Patient.merge.cancelled", new Object[] { preferred.getPatientId() });
+		Integer preferredId = preferred == null ? null : preferred.getPatientId();
+		Integer otherId = notPreferred == null ? null : notPreferred.getPatientId();
+		if (preferredId == null || otherId == null) {
+			throw new APIException("Patient.merge.missingId", new Object[0]);
 		}
+		if (preferredId.equals(otherId)) {
+			throw new APIException("Patient.merge.cancelled", new Object[] { preferredId });
+		}
+		log.debug("Merging patient {} into patient {}", otherId, preferredId);
 		PatientMergeContext context = new PatientMergeContext(preferred, notPreferred, mergeConfig);
 		List<PatientMergeParticipant> participants = participantProvider.orderedStream().collect(Collectors.toList());
 		participants.forEach(participant -> participant.validateMerge(context));
