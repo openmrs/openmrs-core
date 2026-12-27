@@ -13,6 +13,7 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 
 import org.apache.commons.lang3.StringUtils;
+import org.openmrs.Obs;
 import org.openmrs.OpenmrsObject;
 import org.openmrs.api.ValidationException;
 import org.openmrs.api.context.Context;
@@ -59,13 +60,17 @@ public class ValidateUtil {
 	 * class
 	 * <p>
 	 * <strong>Should</strong> throw APIException if errors occur during validation<br/>
-	 * <strong>Should</strong> return immediately if validation is disabled
+	 * <strong>Should</strong> check nothing if validation is disabled, but still work out the reference
+	 * range and interpretation of an obs
 	 *
 	 * @param obj the object to validate
 	 * @throws ValidationException thrown if a binding exception occurs
 	 */
 	public static void validate(Object obj) throws ValidationException {
 		if (disableValidation || isValidationDisabledForThread()) {
+			if (obj instanceof Obs obs) {
+				new ObsValidator().assignReferenceRange(obs);
+			}
 			return;
 		}
 

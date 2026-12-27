@@ -228,6 +228,29 @@ public class OrderServiceTest extends BaseContextSensitiveTest {
 	 * @see OrderService#purgeOrder(org.openmrs.Order, boolean)
 	 */
 	@Test
+	public void purgeOrder_shouldDeleteAnObsThatHasAReferenceRangeWhenCascadeIsTrue() {
+		executeDataSet("org/openmrs/api/include/OrderServiceTest-deleteObsThatReference.xml");
+		final String uuid = "0c96f25c-4949-4f72-9931-d808fbcdb612";
+		Order order = orderService.getOrderByUuid(uuid);
+		Obs obs = new Obs(order.getPatient(), conceptService.getConcept(5497), new Date(),
+		        Context.getLocationService().getLocation(1));
+		obs.setValueNumeric(600.0);
+		obs.setOrder(order);
+		Context.getObsService().saveObs(obs, null);
+		assertNotNull(obs.getReferenceRange());
+		Context.flushSession();
+		Context.clearSession();
+
+		orderService.purgeOrder(orderService.getOrderByUuid(uuid), true);
+
+		assertNull(orderService.getOrderByUuid(uuid));
+		assertNull(Context.getObsService().getObsByUuid(obs.getUuid()));
+	}
+
+	/**
+	 * @see OrderService#purgeOrder(org.openmrs.Order, boolean)
+	 */
+	@Test
 	public void purgeOrder_shouldDeleteOrderFromTheDatabase() {
 		final String uuid = "9c21e407-697b-11e3-bd76-0800271c1b75";
 		Order order = orderService.getOrderByUuid(uuid);

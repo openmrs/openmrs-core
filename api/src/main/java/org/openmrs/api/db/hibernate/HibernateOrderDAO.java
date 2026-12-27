@@ -394,6 +394,10 @@ public class HibernateOrderDAO implements OrderDAO {
 	@Override
 	public void deleteObsThatReference(Order order) {
 		if (order != null) {
+			// a bulk delete does not cascade, so the reference ranges of these obs have to go first
+			sessionFactory.getCurrentSession()
+			        .createQuery("delete ObsReferenceRange where obs in (select o from Obs o where o.order = :order)")
+			        .setParameter("order", order).executeUpdate();
 			sessionFactory.getCurrentSession().createQuery("delete Obs where order = :order").setParameter("order", order)
 			        .executeUpdate();
 		}

@@ -34,6 +34,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.hibernate.FlushMode;
 import org.hibernate.Session;
 import org.hibernate.SessionFactory;
+import org.hibernate.engine.spi.SessionImplementor;
 import org.hibernate.query.NativeQuery;
 import org.openmrs.Concept;
 import org.openmrs.ConceptName;
@@ -162,7 +163,12 @@ public class HibernateObsDAO implements ObsDAO {
 			}
 		}
 
-		obs = HibernateUtil.saveOrUpdate(sessionFactory.getCurrentSession(), obs);
+		Session session = sessionFactory.getCurrentSession();
+		obs = HibernateUtil.saveOrUpdate(session, obs);
+		if (obs.getReferenceRange() != null) {
+			// insert the range now, because editing a group evicts its new members before the next flush
+			session.unwrap(SessionImplementor.class).getActionQueue().executeInserts();
+		}
 
 		return obs;
 	}

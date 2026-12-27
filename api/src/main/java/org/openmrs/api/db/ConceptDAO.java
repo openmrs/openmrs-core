@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 
 import org.openmrs.Concept;
 import org.openmrs.ConceptAnswer;
@@ -699,6 +700,15 @@ public interface ConceptDAO {
 	 * @see ConceptService#getConceptReferenceRangesByConceptId(Integer)
 	 */
 	List<ConceptReferenceRange> getConceptReferenceRangesByConceptId(Integer conceptId);
+
+	/**
+	 * Runs a lookup without flushing the session, so that its queries write nothing the caller has not
+	 * finished yet. Call it in a transaction.
+	 *
+	 * @param lookup the lookup to run
+	 * @return what the lookup returns
+	 */
+	<T> T withoutFlush(Supplier<T> lookup);
 
 	/**
 	 * @see ConceptService#getConceptReferenceRangeByUuid(String)

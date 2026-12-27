@@ -23,6 +23,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 import jakarta.persistence.Query;
@@ -2500,6 +2501,21 @@ public class HibernateConceptDAO implements ConceptDAO {
 		cq.where(cb.equal(root.get("conceptNumeric").get("conceptId"), conceptId));
 
 		return session.createQuery(cq).getResultList();
+	}
+
+	/**
+	 * @see org.openmrs.api.db.ConceptDAO#withoutFlush(Supplier)
+	 */
+	@Override
+	public <T> T withoutFlush(Supplier<T> lookup) {
+		Session session = sessionFactory.getCurrentSession();
+		FlushMode previousFlushMode = session.getHibernateFlushMode();
+		session.setHibernateFlushMode(FlushMode.MANUAL);
+		try {
+			return lookup.get();
+		} finally {
+			session.setHibernateFlushMode(previousFlushMode);
+		}
 	}
 
 	/**
