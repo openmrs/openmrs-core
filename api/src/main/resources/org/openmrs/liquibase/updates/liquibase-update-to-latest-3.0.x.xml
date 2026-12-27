@@ -289,4 +289,26 @@
 		</modifySql>
 	</changeSet>
 
+	<changeSet id="TRUNK-6935-merge-patients" author="debayanCODES-1">
+		<preConditions onFail="MARK_RAN">
+			<sqlCheck expectedResult="0">SELECT COUNT(*) FROM privilege WHERE privilege = 'Merge Patients'</sqlCheck>
+		</preConditions>
+		<insert tableName="privilege">
+			<column name="privilege" value="Merge Patients"/>
+			<column name="description" value="Able to merge patients"/>
+			<column name="uuid" value="bcdb9a4e-37c3-45bb-a045-4d6e24219577"/>
+		</insert>
+	</changeSet>
+
+	<changeSet id="TRUNK-6935-existing-roles" author="debayanCODES-1">
+		<comment>Preserve access for existing roles. Inherited privileges follow the same role hierarchy.</comment>
+		<sql>
+			INSERT INTO role_privilege (role, privilege)
+			SELECT rp.role, 'Merge Patients' FROM role_privilege rp
+			WHERE rp.privilege = 'Edit Patients'
+			AND NOT EXISTS (SELECT 1 FROM role_privilege existing
+				WHERE existing.role = rp.role AND existing.privilege = 'Merge Patients')
+		</sql>
+	</changeSet>
+
 </databaseChangeLog>

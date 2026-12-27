@@ -86,6 +86,7 @@
 	<bean id="serviceContext" class="org.openmrs.api.context.ServiceContext" factory-method="getInstance"
 		  destroy-method="destroyInstance">
 		<property name="patientService" ref="patientService"/>
+		<property name="patientMergeService" ref="patientMergeService"/>
 		<property name="personService" ref="personService"/>
 		<property name="conceptService" ref="conceptService"/>
 		<property name="userService" ref="userService"/>

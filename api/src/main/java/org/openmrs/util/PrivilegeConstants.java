@@ -270,6 +270,9 @@ public class PrivilegeConstants {
 	@AddOnStartup(description = "Able to edit patients")
 	public static final String EDIT_PATIENTS = "Edit Patients";
 
+	@AddOnStartup(description = "Able to merge patients")
+	public static final String MERGE_PATIENTS = "Merge Patients";
+
 	@AddOnStartup(description = "Able to delete patients")
 	public static final String DELETE_PATIENTS = "Delete Patients";
 
