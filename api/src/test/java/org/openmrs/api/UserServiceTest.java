@@ -83,6 +83,7 @@ import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.startsWith;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -1304,8 +1305,8 @@ public class UserServiceTest extends BaseContextSensitiveTest {
 	 */
 	@Test
 	public void purgePrivilege_shouldReturnIfPrivilegeIsNull() {
-		userService.purgePrivilege(null);
-		userService.purgePrivilege(new Privilege());
+		assertDoesNotThrow(() -> userService.purgePrivilege(null));
+		assertDoesNotThrow(() -> userService.purgePrivilege(new Privilege()));
 	}
 
 	/**
