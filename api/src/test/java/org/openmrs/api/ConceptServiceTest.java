@@ -4361,4 +4361,32 @@ public class ConceptServiceTest extends BaseContextSensitiveTest {
 		assertTrue(criteria.getUuids().isEmpty());
 		assertTrue(criteria.getMappings().isEmpty());
 	}
+	/**
+	 * @see ConceptService#saveConcept(Concept)
+	 */
+	@Test
+	public void saveConcept_shouldSaveANullAllowDecimalAsFalse() {
+		ConceptNumeric conceptNumeric = conceptService.getConceptNumeric(5089);
+		assertTrue(conceptNumeric.getAllowDecimal());
+
+		conceptNumeric.setAllowDecimal(null);
+		conceptService.saveConcept(conceptNumeric);
+		Context.flushSession();
+
+		List<List<Object>> rows = Context.getAdministrationService()
+			.executeSQL("SELECT allow_decimal FROM concept_numeric WHERE concept_id = 5089", true);
+		assertEquals(false, rows.get(0).get(0));
+	}
+
+	/**
+	 * @see ConceptService#getConceptNumeric(Integer)
+	 */
+	@Test
+	public void getConceptNumeric_shouldNotDetachTheConceptOfALoadedReferenceRange() {
+		ConceptReferenceRange range = conceptService.getConceptReferenceRangesByConceptId(5089).get(0);
+
+		conceptService.getConceptNumeric(5089);
+
+		assertFalse(range.getConceptNumeric().getNames().isEmpty());
+	}
 }
