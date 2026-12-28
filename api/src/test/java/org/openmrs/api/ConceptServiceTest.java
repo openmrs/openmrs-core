@@ -4361,6 +4361,7 @@ public class ConceptServiceTest extends BaseContextSensitiveTest {
 		assertTrue(criteria.getUuids().isEmpty());
 		assertTrue(criteria.getMappings().isEmpty());
 	}
+
 	/**
 	 * @see ConceptService#saveConcept(Concept)
 	 */
@@ -4374,7 +4375,7 @@ public class ConceptServiceTest extends BaseContextSensitiveTest {
 		Context.flushSession();
 
 		List<List<Object>> rows = Context.getAdministrationService()
-			.executeSQL("SELECT allow_decimal FROM concept_numeric WHERE concept_id = 5089", true);
+		        .executeSQL("SELECT allow_decimal FROM concept_numeric WHERE concept_id = 5089", true);
 		assertEquals(false, rows.get(0).get(0));
 	}
 
