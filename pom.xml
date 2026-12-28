@@ -268,7 +268,7 @@
 			<dependency>
 				<groupId>org.hibernate.validator</groupId>
 				<artifactId>hibernate-validator</artifactId>
-				<version>6.2.0.Final</version>
+				<version>6.2.6.Final</version>
 			</dependency>
 			<dependency>
 				<groupId>org.hibernate.search</groupId>
@@ -1375,7 +1375,7 @@
 			 Hibernate exposing c3p0 at compile scope, which it stopped doing in 6.x -->
 		<c3p0Version>0.9.5.5</c3p0Version>
 		<!-- hibernateSearchVersion needs to be adjusted if hibernateVersion changes -->
-		<hibernateSearchVersion>6.2.4.Final</hibernateSearchVersion>
+		<hibernateSearchVersion>6.2.5.Final</hibernateSearchVersion>
 		<luceneVersion>8.11.2</luceneVersion>
 		<!-- ininispanVersion needs to be adjusted if hibernateVersion changes -->
 		<infinispanVersion>13.0.22.Final</infinispanVersion>
