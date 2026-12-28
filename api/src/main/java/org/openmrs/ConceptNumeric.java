@@ -253,7 +253,7 @@ public class ConceptNumeric extends Concept {
 	@Access(AccessType.PROPERTY)
 	@Column(name = "allow_decimal", nullable = false)
 	public Boolean getAllowDecimal() {
-		return Boolean.TRUE.equals(allowDecimal);
+		return allowDecimal == null ? Boolean.FALSE : allowDecimal;
 	}
 
 	public void setAllowDecimal(Boolean allowDecimal) {
