@@ -1055,6 +1055,25 @@ public class EncounterServiceTest extends BaseContextSensitiveTest {
 	 * @see EncounterService#voidEncounter(Encounter,String)
 	 */
 	@Test
+	public void voidEncounter_shouldVoidTheEncounterIfItsDispensedDrugOrderIsAlreadyVoided() throws Exception {
+		executeDataSet("org/openmrs/api/include/MedicationDispenseServiceTest-initialData.xml");
+		// encounter 6 has drug order 2, which has a non-voided medication dispense; save the order as voided, as
+		// data from before this check can be
+		getConnection().createStatement().executeUpdate(
+		    "update orders set voided = true, voided_by = 1, date_voided = '2026-12-01', void_reason = 'test' where order_id = 2");
+		Context.clearSession();
+		EncounterService encounterService = Context.getEncounterService();
+		Encounter encounter = encounterService.getEncounter(6);
+
+		encounterService.voidEncounter(encounter, "Just Testing");
+
+		assertTrue(encounter.getVoided());
+	}
+
+	/**
+	 * @see EncounterService#voidEncounter(Encounter,String)
+	 */
+	@Test
 	public void voidEncounter_shouldCascadeToOrders() {
 		EncounterService encounterService = Context.getEncounterService();
 

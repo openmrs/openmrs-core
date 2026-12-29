@@ -86,7 +86,8 @@ public class MedicationDispenseServiceImpl extends BaseOpenmrsService implements
 
 	private void failIfDrugOrderIsVoided(MedicationDispense medicationDispense) {
 		DrugOrder drugOrder = medicationDispense.getDrugOrder();
-		if (medicationDispense.getVoided() || drugOrder == null || !drugOrder.getVoided()) {
+		if (Boolean.TRUE.equals(medicationDispense.getVoided()) || drugOrder == null
+		        || !Boolean.TRUE.equals(drugOrder.getVoided())) {
 			return;
 		}
 		// an active dispense cannot be created for a voided order, moved to one, or unvoided while its order is

@@ -3092,6 +3092,23 @@ public class OrderServiceTest extends BaseContextSensitiveTest {
 	 * @see OrderService#voidOrder(org.openmrs.Order, String)
 	 */
 	@Test
+	public void voidOrder_shouldNotFailIfTheDrugOrderIsAlreadyVoidedAndHasANonVoidedMedicationDispense() throws Exception {
+		executeDataSet(MEDICATION_DISPENSE_DATA);
+		// drug order 2 has a non-voided medication dispense; save it as voided, as data from before this check can be
+		getConnection().createStatement().executeUpdate(
+		    "update orders set voided = true, voided_by = 1, date_voided = '2026-12-01', void_reason = 'test' where order_id = 2");
+		Context.clearSession();
+		Order order = orderService.getOrder(2);
+
+		orderService.voidOrder(order, "None");
+
+		assertTrue(order.getVoided());
+	}
+
+	/**
+	 * @see OrderService#voidOrder(org.openmrs.Order, String)
+	 */
+	@Test
 	public void voidOrder_shouldUnsetDateStoppedOfThePreviousOrderIfTheSpecifiedOrderIsADiscontinuation() {
 		Order order = orderService.getOrder(22);
 		assertEquals(Action.DISCONTINUE, order.getAction());

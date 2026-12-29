@@ -363,6 +363,25 @@ public class HibernateOrderDAO implements OrderDAO {
 	}
 
 	/**
+	 * @see OrderDAO#isSavedAsVoided(Order)
+	 */
+	@Override
+	public boolean isSavedAsVoided(Order order) {
+		if (order.getOrderId() == null) {
+			return false;
+		}
+		NativeQuery<Long> query = sessionFactory.getCurrentSession()
+		        .createNativeQuery("SELECT count(*) FROM orders WHERE order_id = :orderId AND voided = :voided", Long.class);
+		query.setParameter("orderId", order.getOrderId());
+		query.setParameter("voided", true);
+
+		//prevent jpa from flushing the unsaved changes to the order before reading it
+		query.setFlushMode(FlushModeType.COMMIT);
+
+		return query.getSingleResult() > 0;
+	}
+
+	/**
 	 * @see OrderDAO#saveOrderGroup(OrderGroup)
 	 */
 	@Override

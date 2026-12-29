@@ -522,7 +522,9 @@ public class OrderServiceImpl extends BaseOpenmrsService implements OrderService
 		if (!StringUtils.hasLength(voidReason)) {
 			throw new IllegalArgumentException("voidReason cannot be empty or null");
 		}
-		if (hasNonVoidedMedicationDispense(order)) {
+		// an order that is already saved as voided can be voided again (voidEncounter does this, see TRUNK-5996),
+		// even if a dispense still refers to it
+		if (!dao.isSavedAsVoided(order) && hasNonVoidedMedicationDispense(order)) {
 			throw new CannotVoidDispensedOrderException();
 		}
 
