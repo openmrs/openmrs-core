@@ -141,6 +141,14 @@
 			<column name="description" type="varchar(255)"/>
 		</addColumn>
 	</changeSet>
-	
+
+	<changeSet id="TRUNK-6634-2026-12-27" author="karthik120710" dbms="mysql,mariadb">
+		<comment>Fill cohort_member UUIDs left empty by earlier MariaDB upgrades.</comment>
+		<update tableName="cohort_member">
+			<column name="uuid" valueComputed="UUID()"/>
+			<where>uuid = ''</where>
+		</update>
+	</changeSet>
+
 </databaseChangeLog>
 

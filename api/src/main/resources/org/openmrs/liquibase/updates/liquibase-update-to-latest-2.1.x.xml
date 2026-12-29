@@ -278,11 +278,18 @@
 		<modifySql dbms="oracle"><replace replace="name-of-uuid-function" with="SYS_GUID()"/></modifySql>
 	</changeSet>
 	<changeSet id="201610042145-2.2" author="vshankar">
+		<validCheckSum>8:e21714083cfc6eaca753218bdbaebff4</validCheckSum><!-- recorded by 2.4.x to 2.6.x -->
+		<validCheckSum>9:d89980e3db9a3b5c06b645adcb9886f0</validCheckSum><!-- recorded by 2.7.x and 2.8.x -->
 		<preConditions>
 			<columnExists tableName="cohort_member" columnName="uuid"/>
 		</preConditions>
-		<comment>Adding unique constraint to cohort_member.uuid</comment>
+		<comment>Fill empty UUIDs left by 201610042145-2.1 on MariaDB before adding the unique constraint.</comment>
+		<update tableName="cohort_member">
+			<column name="uuid" valueComputed="uuid"/>
+			<where>uuid = ''</where>
+		</update>
 		<addUniqueConstraint tableName="cohort_member" columnNames="uuid"/>
+		<modifySql dbms="mysql,mariadb"><replace replace="= uuid" with="= UUID()"/></modifySql>
 	</changeSet>
 	<changeSet id="201610242135-1" author="vshankar">
 		<preConditions onError="MARK_RAN">
