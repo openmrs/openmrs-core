@@ -393,4 +393,19 @@ public interface VisitService extends OpenmrsService {
 	 */
 	@Authorized(PrivilegeConstants.EDIT_VISITS)
 	public void stopVisits(Date maximumStartDate);
+
+	/**
+	 * Gets a copy of the given visit as it is stored in the database, within the current transaction.
+	 * Changes made to the given object that have not been written to the database are not in the copy,
+	 * and this method does not write them.
+	 * <p>
+	 * The copy is a new object, separate from the current session: it must not be changed or saved. Its
+	 * lazily loaded fields, such as its encounters and attributes, cannot be read.
+	 *
+	 * @param visit the visit to look up
+	 * @return a copy of the stored visit, or null if the visit has not been saved
+	 * @since 3.0.0, 2.9.0
+	 */
+	@Authorized(PrivilegeConstants.GET_VISITS)
+	public Visit getSavedVisit(Visit visit);
 }
