@@ -1,0 +1,16 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<!--
+
+    This Source Code Form is subject to the terms of the Mozilla Public License,
+    v. 2.0. If a copy of the MPL was not distributed with this file, You can
+    obtain one at http://mozilla.org/MPL/2.0/. OpenMRS is also distributed under
+    the terms of the Healthcare Disclaimer located at http://openmrs.org/license.
+
+    Copyright (C) OpenMRS Inc. OpenMRS is a registered trademark and the OpenMRS
+    graphic logo is a trademark of OpenMRS Inc.
+
+-->
+<dataset>
+	<visit visit_id="104" patient_id="8" visit_type_id="1" location_id="1" date_started="2020-03-02 17:00:00.0" creator="1" date_created="2020-03-02 00:00:00.0" voided="false" uuid="a1b2c3d4-0004-4a5b-8c6d-000000000104"/>
+	<visit visit_id="105" patient_id="8" visit_type_id="1" location_id="1" date_started="2020-03-02 18:00:00.0" date_stopped="2020-03-02 18:30:00.0" creator="1" date_created="2020-03-02 00:00:00.0" voided="false" uuid="a1b2c3d4-0005-4a5b-8c6d-000000000105"/>
+</dataset>
