@@ -10,6 +10,7 @@
 package org.openmrs.util;
 
 import java.text.ParseException;
+import java.text.ParsePosition;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
@@ -51,7 +52,13 @@ public class OpenmrsDateFormat extends SimpleDateFormat {
 			}
 		}
 
-		// if we've passed this validation, just call the SimpleDateFormat.parse() method
-		return super.parse(text);
+		// SimpleDateFormat can parse a valid prefix and silently ignore trailing text.
+		ParsePosition position = new ParsePosition(0);
+		Date date = super.parse(text, position);
+		if (date == null || position.getIndex() != text.length()) {
+			int offset = position.getErrorIndex() >= 0 ? position.getErrorIndex() : position.getIndex();
+			throw new ParseException("Unparseable date: \"" + text + "\"", offset);
+		}
+		return date;
 	}
 }
