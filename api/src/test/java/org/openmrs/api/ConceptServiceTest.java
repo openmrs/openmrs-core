@@ -4382,6 +4382,18 @@ public class ConceptServiceTest extends BaseContextSensitiveTest {
 	/**
 	 * @see ConceptService#getConceptNumeric(Integer)
 	 */
+	/**
+	 * @see ConceptService#saveConcept(Concept)
+	 */
+	@Test
+	public void saveConcept_shouldRejectAHandlerThatIsTooLong() {
+		executeDataSet("org/openmrs/api/include/ObsServiceTest-complex.xml");
+		ConceptComplex concept = conceptService.getConceptComplex(8473);
+		concept.setHandler("a".repeat(256));
+
+		assertThrows(ValidationException.class, () -> conceptService.saveConcept(concept));
+	}
+
 	@Test
 	public void getConceptNumeric_shouldNotDetachTheConceptOfALoadedReferenceRange() {
 		ConceptReferenceRange range = conceptService.getConceptReferenceRangesByConceptId(5089).get(0);
