@@ -39,6 +39,7 @@ import jakarta.servlet.http.HttpSessionEvent;
 import jakarta.servlet.http.HttpSessionListener;
 
 import org.apache.logging.log4j.LogManager;
+import org.openmrs.api.cache.RegisteredComponentsCache;
 import org.openmrs.api.context.Context;
 import org.openmrs.module.MandatoryModuleException;
 import org.openmrs.module.Module;
@@ -46,6 +47,7 @@ import org.openmrs.module.ModuleFactory;
 import org.openmrs.module.ModuleMustStartException;
 import org.openmrs.module.web.OpenmrsJspServlet;
 import org.openmrs.module.web.WebModuleUtil;
+import org.openmrs.scheduler.jobrunr.JobRunrServerLifecycle;
 import org.openmrs.util.DatabaseUpdateException;
 import org.openmrs.util.DatabaseUpdater;
 import org.openmrs.util.InputRequiredException;
@@ -86,6 +88,9 @@ public final class Listener extends ContextLoader implements ServletContextListe
 	private static boolean setupNeeded = false;
 
 	private static boolean openmrsStarted = false;
+
+	private static final RegisteredComponentsCache<HttpSessionListener> httpSessionListeners = new RegisteredComponentsCache<>(
+	        HttpSessionListener.class);
 
 	/**
 	 * Boolean flag set on webapp startup marking whether there is a runtime properties file or not. If
@@ -175,18 +180,29 @@ public final class Listener extends ContextLoader implements ServletContextListe
 	 *
 	 * @see HttpSessionListener#sessionDestroyed(HttpSessionEvent)
 	 */
-	private List<HttpSessionListener> getHttpSessionListeners() {
-		List<HttpSessionListener> httpSessionListeners = Collections.emptyList();
-
-		if (openmrsStarted) {
-			try {
-				httpSessionListeners = Context.getRegisteredComponents(HttpSessionListener.class);
-			} catch (Exception e) {
-				log.warn("An error occurred trying to retrieve HttpSessionListener beans from the context", e);
-			}
+	List<HttpSessionListener> getHttpSessionListeners() {
+		if (!openmrsStarted) {
+			return Collections.emptyList();
 		}
 
-		return httpSessionListeners;
+		try {
+			return httpSessionListeners.get();
+		} catch (Exception e) {
+			log.warn("An error occurred trying to retrieve HttpSessionListener beans from the context", e);
+			return Collections.emptyList();
+		}
+	}
+
+	/**
+	 * Sets whether OpenMRS is started.
+	 * <p>
+	 * Package-private for testing so that {@link ListenerTest} can exercise the HttpSessionListener
+	 * caching behavior without requiring a full OpenMRS startup.
+	 *
+	 * @param started true if OpenMRS is started, otherwise false
+	 */
+	static void setOpenmrsStarted(boolean started) {
+		openmrsStarted = started;
 	}
 
 	/**
@@ -202,6 +218,10 @@ public final class Listener extends ContextLoader implements ServletContextListe
 		try {
 			// validate the current JVM version
 			OpenmrsUtil.validateJavaVersion();
+
+			// the application context is refreshed before modules start, so hold off scheduled jobs
+			// until startOpenmrs has started them
+			JobRunrServerLifecycle.deferStartUntilOpenmrsStarted();
 
 			ServletContext servletContext = event.getServletContext();
 
@@ -353,6 +373,9 @@ public final class Listener extends ContextLoader implements ServletContextListe
 			Listener.performWebStartOfModules(servletContext);
 
 			Context.getSchedulerService().onStartup();
+
+			// after module start, so global properties set by module activators are read
+			SessionTimeoutHttpSessionListener.loadSessionTimeout();
 		} catch (Exception t) {
 			try {
 				Context.shutdown();

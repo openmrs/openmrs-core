@@ -892,10 +892,12 @@ public class ObsValidatorTest extends BaseContextSensitiveTest {
 
 	@Test
 	public void shouldSetInterpretationToHighIfObsValueIsAboveHiNormalAndHiCriticalIsNull() {
-		Obs obs = createObsWithReferenceRange(60, 150, 4090, null, 140.0, null, null, null, null);
+		Obs obs = createObsWithReferenceRange(60, 0, 4090, null, 140.0, null, null, null, null);
 
-		// Set obs ID to prevent reference range from being overwritten by database values
+		// Set obs ID to prevent reference range from being overwritten by database values, then
+		// change the value, so that the obs is a changed saved obs and its interpretation is set
 		obs.setId(1);
+		obs.setValueNumeric(150.0);
 
 		Errors errors = new BindException(obs, "obs");
 		obsValidator.validate(obs, errors);
@@ -906,16 +908,68 @@ public class ObsValidatorTest extends BaseContextSensitiveTest {
 
 	@Test
 	public void shouldSetInterpretationToLowIfObsValueIsBelowLowNormalAndLowCriticalIsNull() {
-		Obs obs = createObsWithReferenceRange(60, 90, 4090, 100.0, 140.0, null, 180.0, 0.0, 100.0);
+		Obs obs = createObsWithReferenceRange(60, 0, 4090, 100.0, 140.0, null, 180.0, 0.0, 100.0);
 
-		// Set obs ID to prevent reference range from being overwritten by database values
+		// Set obs ID to prevent reference range from being overwritten by database values, then
+		// change the value, so that the obs is a changed saved obs and its interpretation is set
 		obs.setId(1);
+		obs.setValueNumeric(90.0);
 
 		Errors errors = new BindException(obs, "obs");
 		obsValidator.validate(obs, errors);
 
 		assertFalse(errors.hasErrors());
 		assertEquals(Obs.Interpretation.LOW, obs.getInterpretation());
+	}
+
+	/**
+	 * @see ObsValidator#validate(java.lang.Object, org.springframework.validation.Errors)
+	 */
+	@Test
+	public void validate_shouldNotChangeInterpretationOfAnUnchangedSavedObs() {
+		Obs obs = getSavedObsWithReferenceRange();
+		assertNull(obs.getInterpretation());
+		assertFalse(obs.isDirty());
+
+		Errors errors = new BindException(obs, "obs");
+		obsValidator.validate(obs, errors);
+
+		assertFalse(errors.hasErrors());
+		assertNull(obs.getInterpretation());
+		assertFalse(obs.isDirty());
+	}
+
+	/**
+	 * @see ObsValidator#validate(java.lang.Object, org.springframework.validation.Errors)
+	 */
+	@Test
+	public void validate_shouldSetInterpretationOfASavedObsWhoseValueIsChanged() {
+		Obs obs = getSavedObsWithReferenceRange();
+		obs.setValueNumeric(70.0);
+		assertTrue(obs.isDirty());
+
+		Errors errors = new BindException(obs, "obs");
+		obsValidator.validate(obs, errors);
+
+		assertFalse(errors.hasErrors());
+		assertEquals(Obs.Interpretation.HIGH, obs.getInterpretation());
+	}
+
+	/**
+	 * Returns saved obs 7 (concept 5089, value 50.0, no interpretation) with a stored reference range
+	 * of 40-60, like a numeric obs saved before the validator started setting interpretations.
+	 */
+	private Obs getSavedObsWithReferenceRange() {
+		Obs obs = Context.getObsService().getObs(7);
+		// detach it, so that a query run by the validator does not flush changes made by the test
+		obs.getGroupMembers(true).size();
+		Context.evictFromSession(obs);
+		ObsReferenceRange referenceRange = new ObsReferenceRange();
+		referenceRange.setLowNormal(40.0);
+		referenceRange.setHiNormal(60.0);
+		referenceRange.setObs(obs);
+		obs.setReferenceRange(referenceRange);
+		return obs;
 	}
 
 	/**

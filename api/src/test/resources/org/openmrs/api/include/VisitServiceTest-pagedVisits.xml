@@ -1,0 +1,26 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<!--
+
+    This Source Code Form is subject to the terms of the Mozilla Public License,
+    v. 2.0. If a copy of the MPL was not distributed with this file, You can
+    obtain one at http://mozilla.org/MPL/2.0/. OpenMRS is also distributed under
+    the terms of the Healthcare Disclaimer located at http://openmrs.org/license.
+
+    Copyright (C) OpenMRS Inc. OpenMRS is a registered trademark and the OpenMRS
+    graphic logo is a trademark of OpenMRS Inc.
+
+-->
+<dataset>
+  <visit_attribute_type visit_attribute_type_id="9001" name="Ward" datatype="org.openmrs.customdatatype.datatype.FreeTextDatatype" uuid="4f1d9c0e-2b7a-4f6e-9a35-0c6d1f2b9001" creator="1" date_created="2005-01-01 00:00:00.0" min_occurs="0" retired="false" />
+  <visit_attribute_type visit_attribute_type_id="9002" name="Referral" datatype="org.openmrs.customdatatype.datatype.FreeTextDatatype" uuid="4f1d9c0e-2b7a-4f6e-9a35-0c6d1f2b9002" creator="1" date_created="2005-01-01 00:00:00.0" min_occurs="0" retired="false" />
+  <visit_attribute visit_attribute_id="9001" visit_id="1" attribute_type_id="9001" value_reference="Maternity" uuid="4f1d9c0e-2b7a-4f6e-9a35-0c6d1f2ba001" creator="1" date_created="2005-01-01 00:00:00.0" voided="false" />
+  <visit_attribute visit_attribute_id="9002" visit_id="4" attribute_type_id="9001" value_reference="Maternity" uuid="4f1d9c0e-2b7a-4f6e-9a35-0c6d1f2ba002" creator="1" date_created="2005-01-01 00:00:00.0" voided="false" />
+  <visit_attribute visit_attribute_id="9003" visit_id="2" attribute_type_id="9001" value_reference="Maternity" uuid="4f1d9c0e-2b7a-4f6e-9a35-0c6d1f2ba003" creator="1" date_created="2005-01-01 00:00:00.0" voided="true" voided_by="1" date_voided="2005-01-02 00:00:00.0" void_reason="wrong ward" />
+  <visit_attribute visit_attribute_id="9004" visit_id="3" attribute_type_id="9001" value_reference="Surgical" uuid="4f1d9c0e-2b7a-4f6e-9a35-0c6d1f2ba004" creator="1" date_created="2005-01-01 00:00:00.0" voided="false" />
+  <visit_attribute visit_attribute_id="9005" visit_id="5" attribute_type_id="9002" value_reference="Community" uuid="4f1d9c0e-2b7a-4f6e-9a35-0c6d1f2ba005" creator="1" date_created="2005-01-01 00:00:00.0" voided="false" />
+  <visit_attribute visit_attribute_id="9006" visit_id="8" attribute_type_id="9002" value_reference="Maternity" uuid="4f1d9c0e-2b7a-4f6e-9a35-0c6d1f2ba006" creator="1" date_created="2006-01-01 00:00:00.0" voided="false" />
+  <encounter encounter_id="9001" encounter_type="1" patient_id="2" location_id="1" form_id="1" visit_id="1" encounter_datetime="2005-01-01 01:00:00.0" creator="1" date_created="2005-01-01 01:00:00.0" voided="false" uuid="4f1d9c0e-2b7a-4f6e-9a35-0c6d1f2be001"/>
+  <encounter encounter_id="9002" encounter_type="1" patient_id="2" location_id="1" form_id="1" visit_id="1" encounter_datetime="2005-01-01 02:00:00.0" creator="1" date_created="2005-01-01 02:00:00.0" voided="false" uuid="4f1d9c0e-2b7a-4f6e-9a35-0c6d1f2be002"/>
+  <encounter encounter_id="9003" encounter_type="1" patient_id="2" location_id="1" form_id="1" visit_id="2" encounter_datetime="2005-01-02 01:00:00.0" creator="1" date_created="2005-01-02 01:00:00.0" voided="false" uuid="4f1d9c0e-2b7a-4f6e-9a35-0c6d1f2be003"/>
+  <encounter encounter_id="9004" encounter_type="1" patient_id="2" location_id="1" form_id="1" visit_id="3" encounter_datetime="2005-01-03 01:00:00.0" creator="1" date_created="2005-01-03 01:00:00.0" voided="false" uuid="4f1d9c0e-2b7a-4f6e-9a35-0c6d1f2be004"/>
+</dataset>

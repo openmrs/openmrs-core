@@ -15,10 +15,12 @@ import java.util.Date;
 import java.util.List;
 import java.util.Map;
 
+import jakarta.persistence.TypedQuery;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
+import jakarta.persistence.criteria.Subquery;
 
 import org.apache.commons.collections.CollectionUtils;
 import org.hibernate.Session;
@@ -255,6 +257,49 @@ public class HibernateVisitDAO implements VisitDAO {
 		CriteriaQuery<Visit> cq = cb.createQuery(Visit.class);
 		Root<Visit> root = cq.from(Visit.class);
 
+		// visitId breaks ties between visits with the same start, so pages never overlap or skip a visit
+		cq.where(getVisitPredicates(cb, cq, root, criteria)).orderBy(cb.desc(root.get("startDatetime")),
+		    cb.desc(root.get("visitId")));
+
+		TypedQuery<Visit> query = session.createQuery(cq);
+
+		Integer startIndex = criteria.getStartIndex();
+		if (startIndex != null && startIndex > 0) {
+			query.setFirstResult(startIndex);
+		}
+
+		Integer maxResults = criteria.getMaxResults();
+		if (maxResults != null && maxResults > 0) {
+			query.setMaxResults(maxResults);
+		}
+
+		return query.getResultList();
+	}
+
+	/**
+	 * @see org.openmrs.api.db.VisitDAO#getVisitCount(org.openmrs.parameter.VisitSearchCriteria)
+	 */
+	@Override
+	public Long getVisitCount(VisitSearchCriteria criteria) throws DAOException {
+		Session session = sessionFactory.getCurrentSession();
+		CriteriaBuilder cb = session.getCriteriaBuilder();
+		CriteriaQuery<Long> cq = cb.createQuery(Long.class);
+		Root<Visit> root = cq.from(Visit.class);
+
+		cq.select(cb.count(root)).where(getVisitPredicates(cb, cq, root, criteria));
+
+		return session.createQuery(cq).getSingleResult();
+	}
+
+	/**
+	 * Translates everything in the criteria except its paging into predicates on a Visit root, so a
+	 * page and the count of all pages always agree on which visits match.
+	 * <p>
+	 * A visit matches the serialized attribute values if it has a non-voided attribute matching
+	 * <em>any</em> of them; an empty map therefore matches no visits.
+	 */
+	private Predicate[] getVisitPredicates(CriteriaBuilder cb, CriteriaQuery<?> cq, Root<Visit> root,
+	        VisitSearchCriteria criteria) {
 		List<Predicate> predicates = new ArrayList<>();
 
 		if (criteria.getVisitTypes() != null && !criteria.getVisitTypes().isEmpty()) {
@@ -292,17 +337,23 @@ public class HibernateVisitDAO implements VisitDAO {
 			predicates.add(cb.isFalse(root.get("voided")));
 		}
 
-		cq.where(predicates.toArray(new Predicate[] {})).orderBy(cb.desc(root.get("startDatetime")),
-		    cb.desc(root.get("visitId")));
+		Map<VisitAttributeType, String> serializedAttributeValues = criteria.getSerializedAttributeValues();
+		if (serializedAttributeValues != null) {
+			Subquery<Integer> subquery = cq.subquery(Integer.class);
+			Root<VisitAttribute> attribute = subquery.from(VisitAttribute.class);
 
-		List<Visit> visits = session.createQuery(cq).getResultList();
+			List<Predicate> anyValueMatches = new ArrayList<>();
+			for (Map.Entry<VisitAttributeType, String> entry : serializedAttributeValues.entrySet()) {
+				anyValueMatches.add(cb.and(cb.equal(attribute.get("attributeType"), entry.getKey()),
+				    cb.equal(attribute.get("valueReference"), entry.getValue())));
+			}
 
-		if (criteria.getSerializedAttributeValues() != null) {
-			CollectionUtils.filter(visits,
-			    new AttributeMatcherPredicate<Visit, VisitAttributeType>(criteria.getSerializedAttributeValues()));
+			subquery.select(attribute.get("owner").get("visitId")).where(cb.isFalse(attribute.get("voided")),
+			    cb.or(anyValueMatches.toArray(new Predicate[0])));
+			predicates.add(root.get("visitId").in(subquery));
 		}
 
-		return visits;
+		return predicates.toArray(new Predicate[0]);
 	}
 
 	/**
