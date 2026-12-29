@@ -20,6 +20,7 @@ import java.util.List;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.openmrs.test.Containers;
 import org.testcontainers.containers.MariaDBContainer;
 
 import liquibase.Contexts;
@@ -33,18 +34,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Integration test that proves changeset execution on MariaDB via the MariaDB JDBC driver. Runs the
- * 1.9.x snapshot plus updates through 2.1.x on a live container and verifies that
- * {@code cohort_member} has a primary key — a check that fails on master (where those changesets
- * carry {@code dbms="mysql"} and are skipped by the MariaDB driver) and passes after the fix
- * ({@code dbms="mysql,mariadb"}).
+ * Upgrades the 1.9.x snapshot through 2.1.x on MariaDB and verifies that existing cohort members
+ * receive distinct UUIDs and an auto-incrementing primary key.
  */
 public class MariaDbChangeSetCompatibilityIT {
 
 	private static final List<String> CHANGELOGS = Collections
 	        .unmodifiableList(Arrays.asList("org/openmrs/liquibase/snapshots/schema-only/liquibase-schema-only-1.9.x.xml",
 	            "org/openmrs/liquibase/snapshots/core-data/liquibase-core-data-1.9.x.xml",
-	            "org/openmrs/liquibase/updates/liquibase-update-to-latest-1.9.x.xml",
 	            "org/openmrs/liquibase/updates/liquibase-update-to-latest-2.0.x.xml",
 	            "org/openmrs/liquibase/updates/liquibase-update-to-latest-2.1.x.xml"));
 
@@ -52,11 +49,7 @@ public class MariaDbChangeSetCompatibilityIT {
 
 	@BeforeAll
 	static void startContainer() {
-		mariadb = new MariaDBContainer<>("mariadb:10.11.7").withUsername("test").withPassword("test")
-		        .withDatabaseName("openmrs").withUrlParam("autoReconnect", "true")
-		        .withUrlParam("sessionVariables", "default_storage_engine=InnoDB").withUrlParam("useUnicode", "true")
-		        .withUrlParam("characterEncoding", "UTF-8")
-		        .withCommand("mysqld --character-set-server=utf8 --collation-server=utf8_general_ci");
+		mariadb = Containers.newMariaDBContainer().withReuse(false);
 		mariadb.start();
 	}
 
@@ -68,7 +61,7 @@ public class MariaDbChangeSetCompatibilityIT {
 	}
 
 	@Test
-	public void cohortMember_shouldHavePrimaryKeyAfterRunningChangelogsOnMariaDb() throws Exception {
+	public void cohortMember_shouldHaveAutoIncrementingPrimaryKeyAndDistinctUuidsAfterMariaDbUpgrade() throws Exception {
 		Class.forName("org.mariadb.jdbc.Driver");
 
 		try (Connection conn = DriverManager.getConnection(mariadb.getJdbcUrl(), mariadb.getUsername(),
@@ -82,20 +75,29 @@ public class MariaDbChangeSetCompatibilityIT {
 				new Liquibase(changelog,
 				        new ClassLoaderResourceAccessor(MariaDbChangeSetCompatibilityIT.class.getClassLoader()), liquibaseDb)
 				        .update(new Contexts("some context"));
+				if (changelog.contains("core-data")) {
+					try (Statement stmt = conn.createStatement()) {
+						stmt.execute("INSERT INTO patient (patient_id, creator, date_created) VALUES (1, 1, NOW())");
+						stmt.execute(
+						    "INSERT INTO cohort (name, creator, date_created) VALUES ('A', 1, NOW()), ('B', 1, NOW())");
+						stmt.execute("INSERT INTO cohort_member (cohort_id, patient_id) SELECT cohort_id, 1 FROM cohort");
+					}
+				}
 				liquibaseDb.getConnection().commit();
 			}
 		}
 
-		try (Connection conn = DriverManager
-		        .getConnection(mariadb.getJdbcUrl(), mariadb.getUsername(), mariadb.getPassword());
-		        Statement stmt = conn.createStatement();
-		        ResultSet rs = stmt.executeQuery(
-		            "SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS" + " WHERE TABLE_SCHEMA = DATABASE()"
-		                    + " AND TABLE_NAME = 'cohort_member'" + " AND CONSTRAINT_TYPE = 'PRIMARY KEY'")) {
-			assertTrue(rs.next());
-			assertEquals(1, rs.getInt(1),
-			    "cohort_member must have a primary key; without this fix, dbms='mysql' changesets are"
-			            + " skipped by the MariaDB driver so the primary key is never created");
+		try (Connection conn = DriverManager.getConnection(mariadb.getJdbcUrl(), mariadb.getUsername(),
+		    mariadb.getPassword()); Statement stmt = conn.createStatement()) {
+			try (ResultSet rs = stmt.executeQuery("SHOW COLUMNS FROM cohort_member WHERE Field = 'cohort_member_id'")) {
+				assertTrue(rs.next());
+				assertEquals("PRI", rs.getString("Key"));
+				assertEquals("auto_increment", rs.getString("Extra"));
+			}
+			try (ResultSet rs = stmt.executeQuery("SELECT COUNT(DISTINCT uuid) FROM cohort_member WHERE uuid <> ''")) {
+				assertTrue(rs.next());
+				assertEquals(2, rs.getInt(1));
+			}
 		}
 	}
 }
