@@ -181,4 +181,10 @@ public interface VisitDAO {
 	 */
 	public Visit getNextVisit(Visit previousVisit, Collection<VisitType> visitTypes, Date maximumStartDate);
 
+	/**
+	 * @see org.openmrs.api.VisitService#getSavedVisit(Visit)
+	 * @since 3.0.0
+	 */
+	Visit getSavedVisit(Visit visit);
+
 }

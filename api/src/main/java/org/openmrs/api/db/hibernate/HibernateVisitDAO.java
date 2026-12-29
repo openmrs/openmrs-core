@@ -23,6 +23,7 @@ import jakarta.persistence.criteria.Root;
 import jakarta.persistence.criteria.Subquery;
 
 import org.apache.commons.collections.CollectionUtils;
+import org.hibernate.CacheMode;
 import org.hibernate.Session;
 import org.hibernate.SessionFactory;
 import org.openmrs.Concept;
@@ -443,4 +444,26 @@ public class HibernateVisitDAO implements VisitDAO {
 
 		return session.createQuery(cq).setMaxResults(1).uniqueResult();
 	}
+
+	/**
+	 * @see org.openmrs.api.db.VisitDAO#getSavedVisit(Visit)
+	 */
+	@Override
+	@Transactional(readOnly = true)
+	public Visit getSavedVisit(Visit visit) {
+		if (visit.getVisitId() == null) {
+			return null;
+		}
+
+		// A second session on the same connection has its own persistence context. It loads a new Visit
+		// from the database, within the current transaction, instead of returning the instance already in
+		// the current session, and it does not write that session's pending changes.
+		try (Session session = getCurrentSession().sessionWithOptions().connection().open()) {
+			// Read the second-level cache but don't add to it: otherwise an entity created earlier in this
+			// transaction would stay in the shared cache after a rollback
+			session.setCacheMode(CacheMode.GET);
+			return session.get(Visit.class, visit.getVisitId());
+		}
+	}
+
 }

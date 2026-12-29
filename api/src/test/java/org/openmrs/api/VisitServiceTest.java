@@ -50,7 +50,9 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -989,6 +991,52 @@ public class VisitServiceTest extends BaseContextSensitiveTest {
 		assertEquals(3, visitTypes.size(), "get all visit types including retired");
 		visitTypes = visitService.getAllVisitTypes(false);
 		assertEquals(2, visitTypes.size(), "get all visit types excluding retired");
+	}
+
+	/**
+	 * @see VisitService#getSavedVisit(Visit)
+	 */
+	@Test
+	public void getSavedVisit_shouldReturnACopyWithTheStoredValuesWhenTheLoadedVisitHasBeenModified() {
+		Visit visit = visitService.getVisit(2);
+		Date storedStart = visit.getStartDatetime();
+		Integer storedPatientId = visit.getPatient().getPatientId();
+		assertNull(visit.getStopDatetime());
+		assertFalse(visit.getVoided());
+
+		Date newStart = new Date(storedStart.getTime() + 24L * 60 * 60 * 1000);
+		Date newStop = new Date(storedStart.getTime() + 2 * 24L * 60 * 60 * 1000);
+		Patient newPatient = Context.getPatientService().getPatient(7);
+		visit.setStartDatetime(newStart);
+		visit.setStopDatetime(newStop);
+		visit.setPatient(newPatient);
+		visit.setVoided(true);
+
+		Visit savedVisit = visitService.getSavedVisit(visit);
+
+		assertNotSame(visit, savedVisit);
+		assertEquals(visit.getVisitId(), savedVisit.getVisitId());
+		assertEquals(storedStart.getTime(), savedVisit.getStartDatetime().getTime());
+		assertNull(savedVisit.getStopDatetime());
+		assertEquals(storedPatientId, savedVisit.getPatient().getPatientId());
+		assertFalse(savedVisit.getVoided());
+
+		// The loaded visit keeps its unsaved changes
+		assertEquals(newStart, visit.getStartDatetime());
+		assertEquals(newStop, visit.getStopDatetime());
+		assertSame(newPatient, visit.getPatient());
+		assertTrue(visit.getVoided());
+	}
+
+	/**
+	 * @see VisitService#getSavedVisit(Visit)
+	 */
+	@Test
+	public void getSavedVisit_shouldReturnNullForAnUnsavedVisit() {
+		Visit visit = new Visit();
+		visit.setStartDatetime(new Date());
+
+		assertNull(visitService.getSavedVisit(visit));
 	}
 
 	private int getNumberOfAllVisitsIncludingVoided() {

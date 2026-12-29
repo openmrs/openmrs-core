@@ -457,4 +457,13 @@ public class VisitServiceImpl extends BaseOpenmrsService implements VisitService
 		return Arrays.asList(Visit.class, VisitType.class, VisitAttribute.class, VisitAttributeType.class);
 	}
 
+	/**
+	 * @see org.openmrs.api.VisitService#getSavedVisit(org.openmrs.Visit)
+	 */
+	@Override
+	@Transactional(readOnly = true)
+	public Visit getSavedVisit(Visit visit) {
+		return dao.getSavedVisit(visit);
+	}
+
 }
