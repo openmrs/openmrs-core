@@ -31,9 +31,7 @@ import org.infinispan.remoting.transport.jgroups.JGroupsTransport;
 import org.infinispan.spring.embedded.provider.SpringEmbeddedCacheManager;
 import org.jgroups.JChannel;
 import org.jgroups.conf.ConfiguratorFactory;
-import org.jgroups.conf.ProtocolConfiguration;
 import org.jgroups.conf.ProtocolStackConfigurator;
-import org.jgroups.protocols.TP;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -124,8 +122,9 @@ public class CacheConfig {
 	}
 
 	/**
-	 * Wires the api cache onto its own JGroups channel, one port above the hibernate cache channel, so
-	 * the two clusters do not share a transport.
+	 * Wires the api cache onto its own JGroups channel, so that it does not share a transport with the
+	 * hibernate cache. The port is cache.api.bind.port or, when that is not set, one above
+	 * jgroups.bind.port (7800 by default).
 	 */
 	void configureApiClusterTransport(ConfigurationBuilderHolder baseConfigBuilder) throws Exception {
 		String channelConfig = getJChannelConfig(cacheStack);
@@ -149,36 +148,15 @@ public class CacheConfig {
 	}
 
 	/**
-	 * Builds the api channel with its bind port set directly on the parsed configuration. DNS_PING
-	 * caches the transport bind port at init() (when the channel is built), so setting it only on the
-	 * transport afterwards would leave discovery on the old port and the api cluster would never form.
-	 * Setting it on the parsed config - rather than the global jgroups.bind.port system property -
-	 * means building this channel cannot disturb the hibernate cache channel built elsewhere in the
-	 * same JVM. The channel is then checked against the requested port: a stack that never declared
-	 * {@code bind_port} cannot be rewritten, and building on the wrong port would only show up much
-	 * later as an api cluster that never forms, so fail here instead.
-	 *
-	 * @param channelConfig classpath or file location of the JGroups stack to build
-	 * @param bindPort the port the api channel must be built on
-	 * @return a channel bound to {@code bindPort}
-	 * @throws IllegalStateException if the stack did not pick up {@code bindPort}
+	 * Builds the api channel on the given port. The port has to be in the configuration before the
+	 * channel is built: DNS_PING copies it from the transport at that moment, so a port set afterwards
+	 * leaves discovery on the old one and the api cluster may not form.
 	 */
 	JChannel buildApiChannel(String channelConfig, int bindPort) throws Exception {
 		ProtocolStackConfigurator configurator = ConfiguratorFactory.getStackConfigurator(channelConfig);
-		for (ProtocolConfiguration protocol : configurator.getProtocolStack()) {
-			if (protocol.getProperties().containsKey("bind_port")) {
-				protocol.getProperties().put("bind_port", Integer.toString(bindPort));
-			}
-		}
-		JChannel channel = new JChannel(configurator);
-		TP transport = channel.getProtocolStack().getTransport();
-		if (transport.getBindPort() != bindPort) {
-			channel.close();
-			throw new IllegalStateException("bind_port " + bindPort + " was not applied to the api channel (transport is on "
-			        + transport.getBindPort()
-			        + "), so DNS_PING would discover on the wrong port and the api cluster would never form");
-		}
-		return channel;
+		// JGroups takes the first protocol of a stack as its transport
+		configurator.getProtocolStack().get(0).getProperties().put("bind_port", Integer.toString(bindPort));
+		return new JChannel(configurator);
 	}
 
 	private static InputStream buildFullConfig(Yaml yaml, URL configFile, Set<String> templateNames, String cacheType)

@@ -10,8 +10,6 @@
 package org.openmrs.api.cache;
 
 import java.lang.reflect.Field;
-import java.nio.file.Files;
-import java.nio.file.Path;
 
 import org.infinispan.configuration.global.TransportConfiguration;
 import org.infinispan.configuration.parsing.ConfigurationBuilderHolder;
@@ -24,14 +22,11 @@ import org.jgroups.protocols.dns.DNS_PING;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Covers the cluster-mode transport wiring of {@link CacheConfig}. The api cache runs on its own
@@ -115,18 +110,11 @@ class CacheConfigClusterTransportTest {
 	}
 
 	@Test
-	void buildApiChannel_shouldFailLoudlyWhenTheStackHasNoBindPort(@TempDir Path tempDir) throws Exception {
-		// A stack that never declares bind_port cannot be rewritten, so the channel would silently
-		// come up on the transport default and the api cluster would never form. Fail at build time.
-		Path stackWithoutBindPort = tempDir.resolve("no-bind-port.xml");
-		Files.writeString(stackWithoutBindPort, "<config><TCP port_range=\"10\"/></config>");
-
-		CacheConfig cacheConfig = new CacheConfig();
-		String stackPath = stackWithoutBindPort.toString();
-		IllegalStateException error = assertThrows(IllegalStateException.class,
-		    () -> cacheConfig.buildApiChannel(stackPath, 7809));
-
-		assertTrue(error.getMessage().contains("bind_port"), error.getMessage());
+	void buildApiChannel_shouldApplyThePortToAStackWithoutBindPort() throws Exception {
+		// JGroups' own udp.xml leaves out bind_port
+		try (JChannel channel = new CacheConfig().buildApiChannel("udp.xml", 7801)) {
+			assertEquals(7801, channel.getProtocolStack().getTransport().getBindPort());
+		}
 	}
 
 	@Test
@@ -150,6 +138,23 @@ class CacheConfigClusterTransportTest {
 		}
 	}
 
+	@Test
+	void configureApiClusterTransport_shouldBindAndDiscoverOnTheConfiguredApiPort() throws Exception {
+		System.setProperty(DNS_QUERY, "openmrs-headless.default.svc.cluster.local");
+		CacheConfig cacheConfig = cacheConfigWithStack("kubernetes");
+		ReflectionTestUtils.setField(cacheConfig, "apiCacheBindPort", "7950");
+		ConfigurationBuilderHolder holder = new ParserRegistry().parseFile("infinispan-api.xml");
+
+		cacheConfig.configureApiClusterTransport(holder);
+
+		JGroupsTransport transport = (JGroupsTransport) holder.getGlobalConfigurationBuilder().build().transport()
+		        .transport();
+		try (JChannel channel = transport.getChannel()) {
+			assertEquals(7950, channel.getProtocolStack().getTransport().getBindPort());
+			assertEquals(7950, dnsPingDiscoveryPort(channel));
+		}
+	}
+
 	/**
 	 * Regression guard for the discovery-port bug. On the kubernetes stack, DNS_PING uses A records
 	 * (which carry no port) and caches the transport bind port at init(), when the channel is built.
@@ -165,15 +170,6 @@ class CacheConfigClusterTransportTest {
 		System.setProperty(DNS_QUERY, "openmrs-headless.default.svc.cluster.local");
 		CacheConfig cacheConfig = new CacheConfig();
 		String config = cacheConfig.getJChannelConfig("kubernetes");
-
-		// The pre-fix approach: build on the base port, then move only the transport. DNS_PING has
-		// already cached the base port at init(), so discovery would probe the wrong port.
-		try (JChannel builtThenMoved = new JChannel(config)) {
-			builtThenMoved.getProtocolStack().getTransport().setBindPort(7801);
-			assertEquals(7801, builtThenMoved.getProtocolStack().getTransport().getBindPort());
-			assertEquals(7800, dnsPingDiscoveryPort(builtThenMoved),
-			    "setting the port only on the transport leaves DNS_PING on the base port - this was the bug");
-		}
 
 		// buildApiChannel builds on the api port, so DNS_PING caches the api port for discovery.
 		try (JChannel channel = cacheConfig.buildApiChannel(config, 7801)) {
