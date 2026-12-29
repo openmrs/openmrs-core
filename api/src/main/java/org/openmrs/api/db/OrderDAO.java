@@ -252,6 +252,16 @@ public interface OrderDAO {
 	public List<Object[]> getOrderFromDatabase(Order order, boolean isOrderADrugOrder) throws APIException;
 
 	/**
+	 * Checks whether the given order is saved as voided in the database, ignoring any unsaved changes
+	 * to it.
+	 *
+	 * @param order the order to check
+	 * @return true if the order is saved and voided in the database
+	 * @since 3.0.0
+	 */
+	public boolean isSavedAsVoided(Order order);
+
+	/**
 	 * Saves an orderGroup to the database
 	 *
 	 * @param orderGroup

@@ -109,6 +109,8 @@ import static org.openmrs.test.TestUtil.containsId;
  */
 public class OrderServiceTest extends BaseContextSensitiveTest {
 
+	private static final String MEDICATION_DISPENSE_DATA = "org/openmrs/api/include/MedicationDispenseServiceTest-initialData.xml";
+
 	private static final String OTHER_ORDER_FREQUENCIES_XML = "org/openmrs/api/include/OrderServiceTest-otherOrderFrequencies.xml";
 
 	protected static final String ORDER_SET = "org/openmrs/api/include/OrderSetServiceTest-general.xml";
@@ -3056,6 +3058,51 @@ public class OrderServiceTest extends BaseContextSensitiveTest {
 		assertNotNull(order.getDateVoided());
 		assertNotNull(order.getVoidedBy());
 		assertNotNull(order.getVoidReason());
+	}
+
+	/**
+	 * @see OrderService#voidOrder(org.openmrs.Order, String)
+	 */
+	@Test
+	public void voidOrder_shouldFailIfTheDrugOrderHasANonVoidedMedicationDispense() {
+		executeDataSet(MEDICATION_DISPENSE_DATA);
+		Order order = orderService.getOrder(2);
+
+		CannotVoidDispensedOrderException exception = assertThrows(CannotVoidDispensedOrderException.class,
+		    () -> orderService.voidOrder(order, "None"));
+		assertThat(exception.getMessage(), is(messageSourceService.getMessage("Order.cannot.void.dispensed", null, null)));
+	}
+
+	/**
+	 * @see OrderService#voidOrder(org.openmrs.Order, String)
+	 */
+	@Test
+	public void voidOrder_shouldVoidADrugOrderWhoseMedicationDispensesAreAllVoided() {
+		executeDataSet(MEDICATION_DISPENSE_DATA);
+		MedicationDispenseService medicationDispenseService = Context.getMedicationDispenseService();
+		medicationDispenseService.voidMedicationDispense(medicationDispenseService.getMedicationDispense(1), "None");
+		Order order = orderService.getOrder(2);
+
+		orderService.voidOrder(order, "None");
+
+		assertTrue(order.getVoided());
+	}
+
+	/**
+	 * @see OrderService#voidOrder(org.openmrs.Order, String)
+	 */
+	@Test
+	public void voidOrder_shouldNotFailIfTheDrugOrderIsAlreadyVoidedAndHasANonVoidedMedicationDispense() throws Exception {
+		executeDataSet(MEDICATION_DISPENSE_DATA);
+		// drug order 2 has a non-voided medication dispense; save it as voided, as data from before this check can be
+		getConnection().createStatement().executeUpdate(
+		    "update orders set voided = true, voided_by = 1, date_voided = '2026-12-01', void_reason = 'test' where order_id = 2");
+		Context.clearSession();
+		Order order = orderService.getOrder(2);
+
+		orderService.voidOrder(order, "None");
+
+		assertTrue(order.getVoided());
 	}
 
 	/**
