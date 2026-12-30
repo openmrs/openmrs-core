@@ -1078,4 +1078,23 @@ public class Order extends BaseCustomizableData<OrderAttribute> implements FormR
 	public void setFormField(String namespace, String formFieldPath) {
 		formNamespaceAndPath = BaseFormRecordableOpenmrsData.getFormNamespaceAndPath(namespace, formFieldPath);
 	}
+
+	/**
+	 * @return the uuid of the order type to use when none is set, or null if this kind of order has no
+	 *         default. Subclasses that override this must also override
+	 *         {@link #getDefaultOrderTypeClass()}.
+	 * @since 3.0.0
+	 */
+	public String getDefaultOrderTypeUuid() {
+		return null;
+	}
+
+	/**
+	 * @return the order class used to look up the default order type, or null if there is no default.
+	 *         Subclasses that override this must also override {@link #getDefaultOrderTypeUuid()}.
+	 * @since 3.0.0
+	 */
+	public Class<? extends Order> getDefaultOrderTypeClass() {
+		return null;
+	}
 }
