@@ -63,7 +63,7 @@ public class PersonName extends BaseChangeableOpenmrsData implements java.io.Ser
 	@AssociationInverseSide(inversePath = @ObjectPath({ @PropertyValue(propertyName = "names") }))
 	private Person person;
 
-	private Boolean preferred = false;
+	private boolean preferred;
 
 	@FullTextField(name = "givenNameExact", analyzer = SearchAnalysis.EXACT_ANALYZER)
 	@FullTextField(name = "givenNameStart", analyzer = SearchAnalysis.START_ANALYZER, searchAnalyzer = SearchAnalysis.EXACT_ANALYZER)
@@ -195,12 +195,8 @@ public class PersonName extends BaseChangeableOpenmrsData implements java.io.Ser
 			newName.setDateVoided((Date) pn.getDateVoided().clone());
 		}
 
-		if (pn.getPreferred() != null) {
-			newName.setPreferred(pn.getPreferred());
-		}
-		if (pn.getVoided() != null) {
-			newName.setVoided(pn.getVoided());
-		}
+		newName.setPreferred(pn.isPreferred());
+		newName.setVoided(pn.getVoided());
 
 		newName.setPerson(pn.getPerson());
 		newName.setVoidedBy(pn.getVoidedBy());
@@ -374,26 +370,25 @@ public class PersonName extends BaseChangeableOpenmrsData implements java.io.Ser
 
 	/**
 	 * @return Returns the preferred.
-	 * @deprecated as of 2.0, use {@link #getPreferred()}
 	 */
-	@Deprecated
 	@JsonIgnore
-	public Boolean isPreferred() {
-		return getPreferred();
+	public boolean isPreferred() {
+		return preferred;
 	}
 
+	/**
+	 * @deprecated as of 2.0, use {@link #isPreferred()}
+	 */
+	@Deprecated
 	public Boolean getPreferred() {
-		if (preferred == null) {
-			return Boolean.FALSE;
-		}
-		return preferred;
+		return isPreferred();
 	}
 
 	/**
 	 * @param preferred The preferred to set.
 	 */
 	public void setPreferred(Boolean preferred) {
-		this.preferred = preferred;
+		this.preferred = Boolean.TRUE.equals(preferred);
 	}
 
 	/**
@@ -481,7 +476,7 @@ public class PersonName extends BaseChangeableOpenmrsData implements java.io.Ser
 	 */
 	@Override
 	public String toString() {
-		//This should not be changed due to extensive usage in UI.
+		// This should not be changed due to extensive usage in UI.
 		return getFullName();
 	}
 
@@ -548,9 +543,9 @@ public class PersonName extends BaseChangeableOpenmrsData implements java.io.Ser
 
 		@Override
 		public int compare(PersonName pn1, PersonName pn2) {
-			int ret = pn1.getVoided().compareTo(pn2.getVoided());
+			int ret = Boolean.compare(pn1.getVoided(), pn2.getVoided());
 			if (ret == 0) {
-				ret = pn2.getPreferred().compareTo(pn1.getPreferred());
+				ret = Boolean.compare(pn2.isPreferred(), pn1.isPreferred());
 			}
 			if (ret == 0) {
 				ret = OpenmrsUtil.compareWithNullAsGreatest(pn1.getFamilyName(), pn2.getFamilyName());

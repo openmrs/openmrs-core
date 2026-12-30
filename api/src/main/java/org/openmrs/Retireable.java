@@ -27,18 +27,20 @@ import java.util.Date;
 public interface Retireable extends OpenmrsObject {
 
 	/**
-	 * @return Boolean - whether of not this object is retired
-	 * @deprecated as of 2.0, use {@link #getRetired()}
+	 * @return boolean - whether of not this object is retired
 	 */
-	@Deprecated
-	public Boolean isRetired();
-
-	public Boolean getRetired();
+	public boolean isRetired();
 
 	/**
-	 * @param retired - whether of not this object is retired
+	 * @deprecated as of 3.0.0, use {@link #isRetired()}
 	 */
-	public void setRetired(Boolean retired);
+	@Deprecated(since = "3.0.0")
+	public boolean getRetired();
+
+	/**
+	 * @param retired whether or not this object is retired
+	 */
+	public void setRetired(boolean retired);
 
 	/**
 	 * @return User - the user who retired the object
