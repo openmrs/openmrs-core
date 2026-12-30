@@ -40,6 +40,10 @@ import org.slf4j.LoggerFactory;
  * dropped by a migration that then failed to recreate it (v014 and v016 both drop it first), which
  * fails that migration's own DROP VIEW on every retry.
  * <p>
+ * The checks, the repair and JobRunr's own migrations run under one MySQL advisory lock, so a
+ * second server starting at the same time waits and re-checks instead of dropping a table the first
+ * has just repaired.
+ * <p>
  * 2.9.x repairs the same states and also runs MySQL 5.6 variants of v001 and v014. The variants are
  * deliberately not ported: this version does not run on MySQL below 8 (JobRunr's v016 recreates the
  * stats view with a CTE), and the 5.6 stats view a fixed 2.9.x leaves is replaced by JobRunr's own
@@ -71,16 +75,69 @@ class JobRunrStorageProviderFactory {
 	private static final String JOBRUNR_JOB_STATS_MIGRATION = "/org/jobrunr/storage/sql/common/migrations/"
 	        + "v016__alter_jobs_stats_add_awaiting_jobs.sql";
 
+	/**
+	 * A MySQL advisory lock serializing the checks, the repair and JobRunr's migrations across servers.
+	 */
+	private static final String REPAIR_LOCK = "org.openmrs.jobrunr.repair";
+
+	/**
+	 * Seconds to wait for another server's repair and migrations before starting without the repair.
+	 */
+	private static final int REPAIR_LOCK_TIMEOUT_SECONDS = 300;
+
 	private JobRunrStorageProviderFactory() {
 	}
 
 	static StorageProvider create(DataSource dataSource) {
-		if (isMySql(dataSource)) {
-			dropLeftoverJobsTable(dataSource);
-			ensureJobStatsView(dataSource);
+		if (!isMySql(dataSource)) {
+			return SqlStorageProviderFactory.using(dataSource);
 		}
 
+		try (Connection connection = dataSource.getConnection()) {
+			if (acquireRepairLock(connection)) {
+				try {
+					dropLeftoverJobsTable(connection);
+					ensureJobStatsView(connection);
+					return SqlStorageProviderFactory.using(dataSource);
+				} finally {
+					releaseRepairLock(connection);
+				}
+			}
+			log.warn("Timed out waiting for the lock serializing JobRunr schema repair across servers. Starting without "
+			        + "looking for a schema left by a migration that did not complete.");
+		} catch (SQLException e) {
+			log.warn("Failed to take the lock serializing JobRunr schema repair across servers. Starting without "
+			        + "looking for a schema left by a migration that did not complete.",
+			    e);
+		}
 		return SqlStorageProviderFactory.using(dataSource);
+	}
+
+	/**
+	 * Takes {@value #REPAIR_LOCK} so that of two servers starting at once against a damaged database,
+	 * one repairs and migrates while the other waits and then sees the migrations as recorded, instead
+	 * of dropping the table the first has just repaired. Returns false when the wait times out.
+	 */
+	private static boolean acquireRepairLock(Connection connection) throws SQLException {
+		try (PreparedStatement statement = connection.prepareStatement("select get_lock(?, ?)")) {
+			statement.setString(1, REPAIR_LOCK);
+			statement.setInt(2, REPAIR_LOCK_TIMEOUT_SECONDS);
+			try (ResultSet resultSet = statement.executeQuery()) {
+				return resultSet.next() && resultSet.getInt(1) == 1;
+			}
+		}
+	}
+
+	/**
+	 * Released explicitly: a pooled connection keeps its session, and with it the lock, when closed.
+	 */
+	private static void releaseRepairLock(Connection connection) {
+		try (PreparedStatement statement = connection.prepareStatement("select release_lock(?)")) {
+			statement.setString(1, REPAIR_LOCK);
+			statement.executeQuery().close();
+		} catch (SQLException e) {
+			log.warn("Failed to release the lock serializing JobRunr schema repair across servers", e);
+		}
 	}
 
 	private static boolean isMySql(DataSource dataSource) {
@@ -98,8 +155,8 @@ class JobRunrStorageProviderFactory {
 	 * an empty table is dropped, which is all a v001 that never completed can leave: JobRunr runs no
 	 * job until its schema is there.
 	 */
-	private static void dropLeftoverJobsTable(DataSource dataSource) {
-		try (Connection connection = dataSource.getConnection()) {
+	private static void dropLeftoverJobsTable(Connection connection) {
+		try {
 			if (!tableExists(connection, JOBS_TABLE) || isMigrationApplied(connection, JOB_TABLE_MIGRATION)
 			        || !isJobsTableEmpty(connection)) {
 				return;
@@ -152,8 +209,8 @@ class JobRunrStorageProviderFactory {
 	 * dropped by hand, serves job stats again too. Failing leaves JobRunr to report what it makes of
 	 * the database, so it does not fail startup, and the next start tries again.
 	 */
-	private static void ensureJobStatsView(DataSource dataSource) {
-		try (Connection connection = dataSource.getConnection()) {
+	private static void ensureJobStatsView(Connection connection) {
+		try {
 			// nothing to do before the migrations creating the view and the tables it reads have run
 			if (!tableExists(connection, METADATA_TABLE) || viewExists(connection, JOB_STATS_VIEW)) {
 				return;

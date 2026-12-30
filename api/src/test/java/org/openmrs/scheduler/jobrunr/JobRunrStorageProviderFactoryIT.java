@@ -13,6 +13,10 @@ import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
 
@@ -88,6 +92,32 @@ public class JobRunrStorageProviderFactoryIT {
 		try (StorageProvider storageProvider = JobRunrStorageProviderFactory.create(dataSource)) {
 			assertEquals(0L, storageProvider.getJobStats().getTotal().longValue());
 		}
+	}
+
+	/**
+	 * The checks, the repair and the migrations of both servers run under one advisory lock, so the
+	 * second waits and sees v001 as recorded instead of dropping the table the first just repaired.
+	 */
+	@Test
+	public void shouldStartTwoServersAtOnceAgainstAHalfMigratedDatabase() throws Exception {
+		DataSource dataSource = dataSource();
+		execute(dataSource, "create table jobrunr_jobs (id nchar(36) primary key)");
+
+		ExecutorService servers = Executors.newFixedThreadPool(2);
+		try {
+			List<Future<StorageProvider>> started = servers
+			        .invokeAll(List.of(() -> JobRunrStorageProviderFactory.create(dataSource),
+			            () -> JobRunrStorageProviderFactory.create(dataSource)));
+			for (Future<StorageProvider> server : started) {
+				try (StorageProvider storageProvider = server.get()) {
+					assertEquals(0L, storageProvider.getJobStats().getTotal().longValue());
+				}
+			}
+		} finally {
+			servers.shutdown();
+		}
+
+		assertTrue(appliedMigrations(dataSource).contains("v016__alter_jobs_stats_add_awaiting_jobs.sql"));
 	}
 
 	/** A table holding rows is not one a migration left behind, whatever JobRunr has recorded. */
