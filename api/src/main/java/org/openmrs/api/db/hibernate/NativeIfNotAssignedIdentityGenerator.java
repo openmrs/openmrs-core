@@ -69,4 +69,9 @@ public class NativeIfNotAssignedIdentityGenerator extends IdentityGenerator impl
 		EntityPersister persister = session.getEntityPersister(entityName, entity);
 		return persister.getIdentifier(entity, session) == null;
 	}
+
+	@Override
+	public boolean allowAssignedIdentifiers() {
+		return true;
+	}
 }
