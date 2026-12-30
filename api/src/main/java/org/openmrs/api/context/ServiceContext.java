@@ -35,6 +35,7 @@ import org.openmrs.api.ObsService;
 import org.openmrs.api.OpenmrsService;
 import org.openmrs.api.OrderService;
 import org.openmrs.api.OrderSetService;
+import org.openmrs.api.PatientMergeService;
 import org.openmrs.api.PatientService;
 import org.openmrs.api.PersonService;
 import org.openmrs.api.ProgramWorkflowService;
@@ -473,6 +474,15 @@ public class ServiceContext implements ApplicationContextAware {
 	 */
 	public void setPatientService(PatientService patientService) {
 		setService(PatientService.class, patientService);
+	}
+
+	/**
+	 * Register the transactional merge service for module callers using Context.getService.
+	 *
+	 * @since 3.0.0
+	 */
+	public void setPatientMergeService(PatientMergeService patientMergeService) {
+		setService(PatientMergeService.class, patientMergeService);
 	}
 
 	/**

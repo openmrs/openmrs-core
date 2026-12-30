@@ -18,6 +18,7 @@ import java.util.Date;
 import java.util.GregorianCalendar;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
@@ -57,12 +58,16 @@ import org.openmrs.RelationshipType;
 import org.openmrs.User;
 import org.openmrs.Visit;
 import org.openmrs.api.context.Context;
+import org.openmrs.api.db.PatientDAO;
+import org.openmrs.api.impl.PatientMergeServiceImpl;
 import org.openmrs.api.impl.PatientServiceImpl;
 import org.openmrs.api.impl.PatientServiceImplTest;
 import org.openmrs.comparator.PatientIdentifierTypeDefaultComparator;
 import org.openmrs.parameter.MedicationDispenseCriteria;
 import org.openmrs.parameter.MedicationDispenseCriteriaBuilder;
 import org.openmrs.patient.IdentifierValidator;
+import org.openmrs.patient.PatientMergeContext;
+import org.openmrs.patient.PatientMergeParticipant;
 import org.openmrs.patient.impl.LuhnIdentifierValidator;
 import org.openmrs.person.PersonMergeLog;
 import org.openmrs.person.PersonMergeLogData;
@@ -72,6 +77,10 @@ import org.openmrs.test.jupiter.BaseContextSensitiveTest;
 import org.openmrs.util.OpenmrsConstants;
 import org.openmrs.util.OpenmrsUtil;
 import org.openmrs.util.PrivilegeConstants;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.support.DefaultListableBeanFactory;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.AnnotationAwareOrderComparator;
 import org.springframework.security.access.AccessDeniedException;
 
 import static org.hamcrest.MatcherAssert.assertThat;
@@ -100,6 +109,9 @@ import static org.openmrs.util.NameMatcher.containsFullName;
  * dependencies.
  */
 public class PatientServiceTest extends BaseContextSensitiveTest {
+
+	@Autowired
+	private PatientDAO mergePatientDao;
 
 	/**
 	 * Restricts search-index rebuilds to the entity types patient searches actually query, instead of
@@ -660,6 +672,19 @@ public class PatientServiceTest extends BaseContextSensitiveTest {
 	@Test
 	public void mergePatients_shouldNotMergePatientWithItself() throws Exception {
 		assertThrows(APIException.class, () -> Context.getPatientService().mergePatients(new Patient(2), new Patient(2)));
+	}
+
+	@Test
+	public void mergePatients_shouldRejectMissingIdsOnEitherPatient() {
+		Patient saved = patientService.getPatient(2);
+		String message = Context.getMessageSourceService().getMessage("Patient.merge.missingId");
+		APIException missingPreferred = assertThrows(APIException.class,
+		    () -> patientService.mergePatients(new Patient(), saved));
+		APIException missingOther = assertThrows(APIException.class,
+		    () -> patientService.mergePatients(saved, new Patient()));
+		assertEquals(message, missingPreferred.getMessage());
+		assertEquals(message, missingOther.getMessage());
+		assertFalse(saved.getVoided());
 	}
 
 	/**
@@ -3022,11 +3047,12 @@ public class PatientServiceTest extends BaseContextSensitiveTest {
 	 * locations, patients - are here because saving the moved data triggers validators and change
 	 * checks that read that metadata through the service proxies.)
 	 */
-	private static final String[] MERGE_PRIVILEGES = { PrivilegeConstants.EDIT_PATIENTS, PrivilegeConstants.DELETE_PATIENTS,
-	        PrivilegeConstants.EDIT_PERSONS, PrivilegeConstants.GET_PATIENTS, PrivilegeConstants.GET_CONCEPTS,
-	        PrivilegeConstants.GET_GLOBAL_PROPERTIES, PrivilegeConstants.GET_LOCATIONS, PrivilegeConstants.GET_ORDERS,
-	        PrivilegeConstants.GET_VISITS, PrivilegeConstants.EDIT_VISITS, PrivilegeConstants.GET_VISIT_ATTRIBUTE_TYPES,
-	        PrivilegeConstants.GET_ENCOUNTERS, PrivilegeConstants.EDIT_ENCOUNTERS, PrivilegeConstants.GET_PATIENT_PROGRAMS,
+	private static final String[] MERGE_PRIVILEGES = { PrivilegeConstants.MERGE_PATIENTS, PrivilegeConstants.EDIT_PATIENTS,
+	        PrivilegeConstants.DELETE_PATIENTS, PrivilegeConstants.EDIT_PERSONS, PrivilegeConstants.GET_PATIENTS,
+	        PrivilegeConstants.GET_CONCEPTS, PrivilegeConstants.GET_GLOBAL_PROPERTIES, PrivilegeConstants.GET_LOCATIONS,
+	        PrivilegeConstants.GET_ORDERS, PrivilegeConstants.GET_VISITS, PrivilegeConstants.EDIT_VISITS,
+	        PrivilegeConstants.GET_VISIT_ATTRIBUTE_TYPES, PrivilegeConstants.GET_ENCOUNTERS,
+	        PrivilegeConstants.EDIT_ENCOUNTERS, PrivilegeConstants.GET_PATIENT_PROGRAMS,
 	        PrivilegeConstants.EDIT_PATIENT_PROGRAMS, PrivilegeConstants.GET_RELATIONSHIPS,
 	        PrivilegeConstants.EDIT_RELATIONSHIPS, PrivilegeConstants.DELETE_RELATIONSHIPS, PrivilegeConstants.GET_OBS,
 	        PrivilegeConstants.EDIT_OBS, PrivilegeConstants.GET_CONDITIONS, PrivilegeConstants.EDIT_CONDITIONS,
@@ -3034,9 +3060,10 @@ public class PatientServiceTest extends BaseContextSensitiveTest {
 	        PrivilegeConstants.EDIT_MEDICATION_DISPENSE, PrivilegeConstants.GET_USERS, PrivilegeConstants.EDIT_USERS };
 
 	private PersonMergeLog mergeAndRetrieveAudit(Patient preferred, Patient notPreferred) throws SerializationException {
+		int previous = personService.getAllPersonMergeLogs(false).size();
 		mergePatientsAsNonSuperUser(preferred, notPreferred);
 		List<PersonMergeLog> result = personService.getAllPersonMergeLogs(true);
-		assertTrue(result.size() > 0, "person merge was not audited");
+		assertEquals(previous + 1, result.size(), "expected one audit log per merge");
 		return result.get(0);
 	}
 
@@ -3620,6 +3647,94 @@ public class PatientServiceTest extends BaseContextSensitiveTest {
 		APIException exception = assertThrows(APIException.class,
 		    () -> patientService.mergePatients(preferredPatient, notPreferredPatient));
 		assertThat(exception.getMessage(), is(message));
+	}
+
+	@Test
+	public void mergePatients_shouldRunAllValidationBeforeChangesAndUseSpringOrder() throws Exception {
+		List<String> events = new ArrayList<>();
+		class Participant implements PatientMergeParticipant, Ordered {
+
+			private final int order;
+
+			Participant(int order) {
+				this.order = order;
+			}
+
+			@Override
+			public int getOrder() {
+				return order;
+			}
+
+			@Override
+			public void validateMerge(PatientMergeContext context) {
+				events.add("validate" + order);
+			}
+
+			@Override
+			public void beforeCoreMerge(PatientMergeContext context) {
+				assertFalse(context.getNotPreferred().getVoided());
+				events.add("before" + order);
+			}
+
+			@Override
+			public void onCoreMerged(PatientMergeContext context) {
+				assertTrue(context.getNotPreferred().getVoided());
+				events.add("after" + order);
+			}
+		}
+
+		DefaultListableBeanFactory factory = new DefaultListableBeanFactory();
+		factory.setDependencyComparator(AnnotationAwareOrderComparator.INSTANCE);
+		factory.registerSingleton("second", new Participant(2));
+		factory.registerSingleton("first", new Participant(1));
+		PatientMergeService service = new PatientMergeServiceImpl(factory.getBeanProvider(PatientMergeParticipant.class),
+		        mergePatientDao);
+		Patient preferred = patientService.getPatient(2);
+		Patient other = patientService.getPatient(7);
+		voidOrders(Collections.singleton(other));
+		service.mergePatients(preferred, other, Map.of());
+		assertEquals(List.of("validate1", "validate2", "before1", "before2", "after1", "after2"), events);
+	}
+
+	@Test
+	public void mergePatients_shouldRequireMergePrivilegeForBothEntryPoints() throws Exception {
+		Patient preferred = patientService.getPatient(2);
+		Patient other = patientService.getPatient(7);
+		Context.becomeUser(Context.getUserService().getUserByUsername("butch").getSystemId());
+		Context.addProxyPrivilege(PrivilegeConstants.EDIT_PATIENTS);
+		try {
+			assertThrows(APIAuthenticationException.class, () -> patientService.mergePatients(preferred, other));
+			assertThrows(APIAuthenticationException.class,
+			    () -> Context.getService(PatientMergeService.class).mergePatients(preferred, other, Map.of()));
+		} finally {
+			Context.removeProxyPrivilege(PrivilegeConstants.EDIT_PATIENTS);
+			authenticate();
+		}
+	}
+
+	@Test
+	public void mergePatients_shouldAllowExplicitOrderCheckOverride() throws Exception {
+		Patient preferred = patientService.getPatient(2);
+		Patient other = patientService.getPatient(7);
+		Context.getService(PatientMergeService.class).mergePatients(preferred, other,
+		    Map.of(PatientMergeService.REQUIRE_NO_ACTIVE_ORDER_OF_SAME_TYPE, false));
+		assertTrue(other.getVoided());
+	}
+
+	@Test
+	public void mergePatients_shouldSkipExcludedAttributeType() throws Exception {
+		Patient preferred = patientService.getPatient(999);
+		Patient other = patientService.getPatient(2);
+		voidOrders(Collections.singleton(other));
+		PersonAttribute attribute = new PersonAttribute();
+		attribute.setValue("5089");
+		attribute.setAttributeType(personService.getPersonAttributeType(1));
+		other.addAttribute(attribute);
+		patientService.savePatient(other);
+
+		Context.getService(PatientMergeService.class).mergePatients(preferred, other,
+		    Map.of(PatientMergeService.PERSON_ATTRIBUTES_TO_IGNORE, List.of(attribute.getAttributeType().getUuid())));
+		assertFalse(preferred.getActiveAttributes().stream().anyMatch(a -> "5089".equals(a.getValue())));
 	}
 
 	/**
