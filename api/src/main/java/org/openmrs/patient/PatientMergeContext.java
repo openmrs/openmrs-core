@@ -9,7 +9,9 @@
  */
 package org.openmrs.patient;
 
+import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 
 import org.openmrs.Patient;
 import org.openmrs.person.PersonMergeLogData;
@@ -33,7 +35,9 @@ public class PatientMergeContext {
 	public PatientMergeContext(Patient preferred, Patient notPreferred, Map<String, Object> configuration) {
 		this.preferred = preferred;
 		this.notPreferred = notPreferred;
-		this.configuration = Map.copyOf(configuration);
+		Map<String, Object> options = configuration == null ? new HashMap<>() : new HashMap<>(configuration);
+		options.values().removeIf(Objects::isNull);
+		this.configuration = Map.copyOf(options);
 	}
 
 	public Patient getPreferred() {
