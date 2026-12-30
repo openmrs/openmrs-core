@@ -120,6 +120,23 @@ public class HibernateSessionFactoryBean extends LocalSessionFactoryBean impleme
 	}
 
 	/**
+	 * Publishes the configured JGroups stack so the Hibernate second-level cache uses it when
+	 * clustered. Infinispan reads the stack from a JVM system property, not the Hibernate property, so
+	 * without this the cache falls back to multicast discovery and never forms a cluster on Kubernetes
+	 * (TRUNK-6938). An operator's own {@code -Dhibernate.cache.infinispan.jgroups_cfg} is left
+	 * untouched.
+	 */
+	void configureSecondLevelCacheJGroupsStack(Properties props) {
+		String jChannelConfig = cacheConfig.getJChannelConfig(cacheStack);
+		props.put("hibernate.cache.infinispan.jgroups_cfg", jChannelConfig);
+		// keep an operator's pinned stack, which may be an authenticated or encrypted channel
+		if ("cluster".equalsIgnoreCase(cacheType.trim())
+		        && System.getProperty("hibernate.cache.infinispan.jgroups_cfg") == null) {
+			System.setProperty("hibernate.cache.infinispan.jgroups_cfg", jChannelConfig);
+		}
+	}
+
+	/**
 	 * Overridden to populate mappings from modules.
 	 */
 	@Override
@@ -163,8 +180,7 @@ public class HibernateSessionFactoryBean extends LocalSessionFactoryBean impleme
 			OpenmrsUtil.loadProperties(props, propertyStream);
 			propertyStream.close();
 
-			String jChannelConfig = cacheConfig.getJChannelConfig(cacheStack);
-			props.put("hibernate.cache.infinispan.jgroups_cfg", jChannelConfig);
+			configureSecondLevelCacheJGroupsStack(props);
 
 			// Load infinispan config based on selected cache type
 			String local = "local".equalsIgnoreCase(cacheType.trim()) ? "-local" : "";
