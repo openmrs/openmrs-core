@@ -22,7 +22,6 @@ import org.openmrs.obs.ComplexObsHandler;
  *
  * @since 1.5
  */
-
 @Entity
 @Table(name = "concept_complex")
 @PrimaryKeyJoinColumn(name = "concept_id")
