@@ -57,6 +57,7 @@ import org.openmrs.util.OpenmrsUtil;
 import org.openmrs.web.filter.initialization.DatabaseDetective;
 import org.openmrs.web.filter.initialization.InitializationFilter;
 import org.openmrs.web.filter.update.UpdateFilter;
+import org.openmrs.web.session.DistributedHttpSessionCondition;
 import org.owasp.csrfguard.CsrfGuard;
 import org.owasp.csrfguard.CsrfGuardServletContextListener;
 import org.slf4j.LoggerFactory;
@@ -308,6 +309,16 @@ public final class Listener extends ContextLoader implements ServletContextListe
 					csrfGuardProperties.setProperty(property, runtimeProperties.getProperty(property));
 				}
 			});
+		}
+
+		if (DistributedHttpSessionCondition.isEnabled()) {
+			// The distributed HTTP session needs the CSRF tokens in the session (so they replicate across
+			// nodes) and the login form, which is served without a session, rejected unless it carries a
+			// token. Enforce both here so an operator's own csrfguard.properties, copied from an earlier
+			// release into the application data directory, cannot silently leave them off.
+			csrfGuardProperties.setProperty("org.owasp.csrfguard.TokenHolder",
+			    "org.openmrs.web.security.csrf.SessionBackedTokenHolder");
+			csrfGuardProperties.setProperty("org.owasp.csrfguard.ValidateWhenNoSessionExists", "true");
 		}
 
 		CsrfGuard.load(csrfGuardProperties);
