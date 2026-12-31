@@ -27,10 +27,12 @@ import org.springframework.test.util.ReflectionTestUtils;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Covers the cluster-mode transport wiring of {@link CacheConfig}. The api cache runs on its own
- * JGroups channel one port above the hibernate cache channel; these tests build the channel
+ * JGroups channel, separate from the hibernate cache channel; these tests build the channel
  * (without connecting it, so no networking is needed) and assert it binds the api port without
  * mutating the shared {@code jgroups.bind.port} property.
  */
@@ -153,6 +155,16 @@ class CacheConfigClusterTransportTest {
 			assertEquals(7950, channel.getProtocolStack().getTransport().getBindPort());
 			assertEquals(7950, dnsPingDiscoveryPort(channel));
 		}
+	}
+
+	@Test
+	void configureApiClusterTransport_shouldFailOnAnUnknownStack() throws Exception {
+		CacheConfig cacheConfig = cacheConfigWithStack("k8s");
+		ConfigurationBuilderHolder holder = new ParserRegistry().parseFile("infinispan-api.xml");
+
+		Exception e = assertThrows(Exception.class, () -> cacheConfig.configureApiClusterTransport(holder));
+
+		assertTrue(e.getMessage().contains("k8s"), e.getMessage());
 	}
 
 	/**

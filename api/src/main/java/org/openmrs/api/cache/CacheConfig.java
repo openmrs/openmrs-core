@@ -138,7 +138,6 @@ public class CacheConfig {
 		        .transport(transport);
 	}
 
-	// The api channel runs alongside the hibernate cache channel, one port above it.
 	String nextPortAfterHibernateChannel() {
 		String hibernateCacheBindPort = System.getProperty(JGROUPS_BIND_PORT_PROPERTY);
 		if (hibernateCacheBindPort == null) {
@@ -221,7 +220,8 @@ public class CacheConfig {
 
 	public String getJChannelConfig(String cacheStack) {
 		String jChannelConfig;
-		switch (cacheStack.trim()) {
+		String trimmed = cacheStack.trim();
+		switch (trimmed) {
 			case "tcp":
 				jChannelConfig = "default-configs/default-jgroups-tcp.xml";
 				break;
@@ -240,8 +240,13 @@ public class CacheConfig {
 			case "azure":
 				jChannelConfig = "default-configs/default-jgroups-azure.xml";
 				break;
-			default:
+			case "udp", "":
 				jChannelConfig = "default-configs/default-jgroups-udp.xml";
+				break;
+			default:
+				// If not a known short name, treat as a stack config resource (classpath:/file:/URL or XML path)
+				jChannelConfig = trimmed;
+				break;
 		}
 		return jChannelConfig;
 	}
