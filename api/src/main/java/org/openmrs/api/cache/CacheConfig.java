@@ -30,10 +30,8 @@ import org.infinispan.manager.DefaultCacheManager;
 import org.infinispan.remoting.transport.jgroups.JGroupsTransport;
 import org.infinispan.spring.embedded.provider.SpringEmbeddedCacheManager;
 import org.jgroups.JChannel;
-import org.jgroups.protocols.TCP;
-import org.jgroups.protocols.TP;
-import org.jgroups.protocols.TUNNEL;
-import org.jgroups.protocols.UDP;
+import org.jgroups.conf.ConfiguratorFactory;
+import org.jgroups.conf.ProtocolStackConfigurator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -72,6 +70,10 @@ public class CacheConfig {
 	static final Set<String> EXTERNAL_READ_CACHES = Set.of("userSearchLocales", "conceptIdsByMapping",
 	    "serializerWhiteListTypes", RolePrivilegeCache.CACHE_NAME, GlobalPropertyCache.CACHE_NAME);
 
+	private static final String JGROUPS_BIND_PORT_PROPERTY = "jgroups.bind.port";
+
+	private static final String DEFAULT_JGROUPS_BIND_PORT = "7800";
+
 	@Value("${cache.type:local}")
 	private String cacheType;
 
@@ -84,8 +86,6 @@ public class CacheConfig {
 	@Value("${cache.api.bind.port:}")
 	private String apiCacheBindPort;
 
-	private String jChannelConfig;
-
 	@Bean(name = "apiCacheManager", destroyMethod = "stop")
 	public SpringEmbeddedCacheManager apiCacheManager() throws Exception {
 		if (StringUtils.isBlank(cacheConfig)) {
@@ -96,26 +96,7 @@ public class CacheConfig {
 		ParserRegistry parser = new ParserRegistry();
 		ConfigurationBuilderHolder baseConfigBuilder = parser.parseFile(cacheConfig);
 		if (cacheType.trim().equals("cluster")) {
-			jChannelConfig = getJChannelConfig(cacheStack);
-			JChannel jchannel = new JChannel(jChannelConfig);
-			Class<? extends TP> protocolClass = TCP.class;
-			if (cacheStack.trim().isEmpty() || cacheStack.trim().equals("udp")) {
-				protocolClass = UDP.class;
-			} else if (cacheStack.trim().equals("tunnel")) {
-				protocolClass = TUNNEL.class;
-			}
-			TP protocol = jchannel.getProtocolStack().findProtocol(protocolClass);
-			if (StringUtils.isBlank(apiCacheBindPort)) {
-				String hibernateCacheBindPort = System.getProperty("jgroups.bind.port");
-				if (hibernateCacheBindPort == null) {
-					hibernateCacheBindPort = "7800";
-				}
-				apiCacheBindPort = String.valueOf(Integer.parseInt(hibernateCacheBindPort) + 1);
-			}
-			protocol.setBindPort(Integer.parseInt(apiCacheBindPort));
-			JGroupsTransport transport = new JGroupsTransport(jchannel);
-			baseConfigBuilder.getGlobalConfigurationBuilder().transport().clusterName("infinispan-api-cluster")
-			        .transport(transport);
+			configureApiClusterTransport(baseConfigBuilder);
 		}
 		// Determine cache type based on loaded template for "entity"
 		String cacheType = baseConfigBuilder.getNamedConfigurationBuilders().get("entity").build().elementName();
@@ -138,6 +119,43 @@ public class CacheConfig {
 
 		DefaultCacheManager cacheManager = new DefaultCacheManager(baseConfigBuilder, true);
 		return new ExternalReadSpringCacheManager(cacheManager, EXTERNAL_READ_CACHES);
+	}
+
+	/**
+	 * Wires the api cache onto its own JGroups channel, so that it does not share a transport with the
+	 * hibernate cache. The port is cache.api.bind.port or, when that is not set, one above
+	 * jgroups.bind.port (7800 by default).
+	 */
+	void configureApiClusterTransport(ConfigurationBuilderHolder baseConfigBuilder) throws Exception {
+		String channelConfig = getJChannelConfig(cacheStack);
+		if (StringUtils.isBlank(apiCacheBindPort)) {
+			apiCacheBindPort = nextPortAfterHibernateChannel();
+		}
+		int apiPort = Integer.parseInt(apiCacheBindPort);
+		JChannel jchannel = buildApiChannel(channelConfig, apiPort);
+		JGroupsTransport transport = new JGroupsTransport(jchannel);
+		baseConfigBuilder.getGlobalConfigurationBuilder().transport().clusterName("infinispan-api-cluster")
+		        .transport(transport);
+	}
+
+	String nextPortAfterHibernateChannel() {
+		String hibernateCacheBindPort = System.getProperty(JGROUPS_BIND_PORT_PROPERTY);
+		if (hibernateCacheBindPort == null) {
+			hibernateCacheBindPort = DEFAULT_JGROUPS_BIND_PORT;
+		}
+		return String.valueOf(Integer.parseInt(hibernateCacheBindPort) + 1);
+	}
+
+	/**
+	 * Builds the api channel on the given port. The port has to be in the configuration before the
+	 * channel is built: DNS_PING copies it from the transport at that moment, so a port set afterwards
+	 * leaves discovery on the old one and the api cluster may not form.
+	 */
+	JChannel buildApiChannel(String channelConfig, int bindPort) throws Exception {
+		ProtocolStackConfigurator configurator = ConfiguratorFactory.getStackConfigurator(channelConfig);
+		// JGroups takes the first protocol of a stack as its transport
+		configurator.getProtocolStack().get(0).getProperties().put("bind_port", Integer.toString(bindPort));
+		return new JChannel(configurator);
 	}
 
 	private static InputStream buildFullConfig(Yaml yaml, URL configFile, Set<String> templateNames, String cacheType)
@@ -202,7 +220,8 @@ public class CacheConfig {
 
 	public String getJChannelConfig(String cacheStack) {
 		String jChannelConfig;
-		switch (cacheStack.trim()) {
+		String trimmed = cacheStack.trim();
+		switch (trimmed) {
 			case "tcp":
 				jChannelConfig = "default-configs/default-jgroups-tcp.xml";
 				break;
@@ -221,8 +240,13 @@ public class CacheConfig {
 			case "azure":
 				jChannelConfig = "default-configs/default-jgroups-azure.xml";
 				break;
-			default:
+			case "udp", "":
 				jChannelConfig = "default-configs/default-jgroups-udp.xml";
+				break;
+			default:
+				// If not a known short name, treat as a stack config resource (classpath:/file:/URL or XML path)
+				jChannelConfig = trimmed;
+				break;
 		}
 		return jChannelConfig;
 	}
