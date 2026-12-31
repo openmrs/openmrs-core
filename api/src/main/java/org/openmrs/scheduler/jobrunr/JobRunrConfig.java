@@ -20,7 +20,6 @@ import org.jobrunr.scheduling.JobRequestScheduler;
 import org.jobrunr.scheduling.JobScheduler;
 import org.jobrunr.server.BackgroundJobServerConfiguration;
 import org.jobrunr.storage.StorageProvider;
-import org.jobrunr.storage.sql.common.SqlStorageProviderFactory;
 import org.jobrunr.utils.mapper.jackson.JacksonJsonMapper;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationContext;
@@ -37,7 +36,7 @@ public class JobRunrConfig {
 
 	@Bean
 	public StorageProvider storageProvider(DataSource dataSource) {
-		return SqlStorageProviderFactory.using(dataSource);
+		return JobRunrStorageProviderFactory.create(dataSource);
 	}
 
 	@Bean
