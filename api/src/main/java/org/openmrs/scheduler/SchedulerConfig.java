@@ -86,6 +86,9 @@ public class SchedulerConfig {
 		dataSource.setMinPoolSize(Integer.parseInt(properties.getProperty("scheduler.datasource.min_size", "2")));
 		dataSource.setMaxPoolSize(Integer.parseInt(properties.getProperty("scheduler.datasource.max_size", "10")));
 		dataSource.setAcquireRetryAttempts(5);
+		// fail a checkout after 30s instead of waiting forever (the c3p0 default), as the Hibernate pool
+		// does; an exhausted pool must not hold JobRunr's poller and heartbeat threads indefinitely
+		dataSource.setCheckoutTimeout(30000);
 		dataSource.setMaxIdleTime(300);
 		dataSource.setIdleConnectionTestPeriod(120);
 		dataSource.setTestConnectionOnCheckin(true);
