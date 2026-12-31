@@ -94,6 +94,8 @@ public class SchedulerConfigTest {
 		try {
 			assertEquals(2, dataSource.getMinPoolSize());
 			assertEquals(10, dataSource.getMaxPoolSize());
+			// a finite checkout timeout, so an exhausted pool fails instead of hanging JobRunr's threads
+			assertEquals(30000, dataSource.getCheckoutTimeout());
 		} finally {
 			DataSources.destroy(dataSource);
 		}
