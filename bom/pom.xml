@@ -51,6 +51,9 @@
 		<!-- springSecurityVersion tracks the Spring Security line built against springVersion -->
 		<springSecurityVersion>7.1.1</springSecurityVersion>
 		<hibernateVersion>7.4.13.Final</hibernateVersion>
+		<!-- the version hibernate-c3p0 brings in at runtime scope; declared so the scheduler's pool does not
+			 depend on Hibernate exposing c3p0 at compile scope, which it stopped doing in 6.x -->
+		<c3p0Version>0.12.0</c3p0Version>
 		<!-- hibernateSearchVersion needs to be adjusted if hibernateVersion changes -->
 		<hibernateSearchVersion>8.3.2.Final</hibernateSearchVersion>
 		<hibernateValidatorVersion>9.1.5.Final</hibernateValidatorVersion>
@@ -282,6 +285,11 @@
 				<groupId>org.hibernate.orm</groupId>
 				<artifactId>hibernate-c3p0</artifactId>
 				<version>${hibernateVersion}</version>
+			</dependency>
+			<dependency>
+				<groupId>com.mchange</groupId>
+				<artifactId>c3p0</artifactId>
+				<version>${c3p0Version}</version>
 			</dependency>
 			<dependency>
 				<groupId>org.hibernate.orm</groupId>
