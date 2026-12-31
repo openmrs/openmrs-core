@@ -723,7 +723,9 @@ public class SchedulerServiceIT extends BaseContextSensitiveNonTransactionalTest
 	
 	private void waitForExecutedCount(int moreThan) throws InterruptedException {
 		long start = System.currentTimeMillis();
-		while (System.currentTimeMillis() - start < 30000) {
+		// 60 seconds, not 30: a freshly registered recurring job waits on JobRunr's polling, so its
+		// first run can arrive only just before the 30-second mark
+		while (System.currentTimeMillis() - start < 60000) {
 			Context.clearSession(); // Needed so that GP is always fetched from DB and not cache
 			Context.clearEntireCache();
 			int executedCount = Integer.parseInt(adminService.getGlobalProperty(EXECUTED_COUNT));
@@ -732,7 +734,7 @@ public class SchedulerServiceIT extends BaseContextSensitiveNonTransactionalTest
 			}
 			Thread.sleep(200);
 		}
-		throw new RuntimeException("Task did not execute within 30s");
+		throw new RuntimeException("Task did not execute within 60s");
 	}
 
 	private String storedTaskColumn(String column, String uuid) throws SQLException {
