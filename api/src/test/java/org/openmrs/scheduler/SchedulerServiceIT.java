@@ -153,6 +153,8 @@ public class SchedulerServiceIT extends BaseContextSensitiveNonTransactionalTest
 		schedulerService.saveTaskDefinition(task);
 
 		schedulerService.scheduleTask(task);
+		// first make sure the task has run at all: a new recurring job's first run waits on JobRunr's polling
+		waitForExecutedCount(1);
 		// the run is recorded even though the task failed, so the recording did reach the database
 		waitForLastExecutionTime(task.getId());
 
@@ -721,7 +723,9 @@ public class SchedulerServiceIT extends BaseContextSensitiveNonTransactionalTest
 	
 	private void waitForExecutedCount(int moreThan) throws InterruptedException {
 		long start = System.currentTimeMillis();
-		while (System.currentTimeMillis() - start < 30000) {
+		// 60 seconds, not 30: a freshly registered recurring job waits on JobRunr's polling, so its
+		// first run can arrive only just before the 30-second mark
+		while (System.currentTimeMillis() - start < 60000) {
 			Context.clearSession(); // Needed so that GP is always fetched from DB and not cache
 			Context.clearEntireCache();
 			int executedCount = Integer.parseInt(adminService.getGlobalProperty(EXECUTED_COUNT));
@@ -730,7 +734,7 @@ public class SchedulerServiceIT extends BaseContextSensitiveNonTransactionalTest
 			}
 			Thread.sleep(200);
 		}
-		throw new RuntimeException("Task did not execute within 30s");
+		throw new RuntimeException("Task did not execute within 60s");
 	}
 
 	private String storedTaskColumn(String column, String uuid) throws SQLException {
@@ -786,6 +790,16 @@ public class SchedulerServiceIT extends BaseContextSensitiveNonTransactionalTest
 
 		@Override
 		public void execute() {
+			// count the run first, through JDBC, so the test can wait for the task to have run at all;
+			// bumping before the entity is dirtied keeps this commit unable to carry the unsaved change
+			try (PreparedStatement statement = Context.getDatabaseConnection()
+			        .prepareStatement("UPDATE global_property SET property_value = property_value + 1 WHERE property = ?")) {
+				statement.setString(1, EXECUTED_COUNT);
+				statement.executeUpdate();
+				statement.getConnection().commit();
+			} catch (SQLException e) {
+				throw new RuntimeException(e);
+			}
 			GlobalProperty property = Context.getAdministrationService().getGlobalPropertyObject(UNSAVED_PROPERTY);
 			property.setPropertyValue("changed by the task");
 			throw new APIException("the task failed after changing a global property");
