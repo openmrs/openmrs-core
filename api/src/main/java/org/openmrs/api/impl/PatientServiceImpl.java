@@ -27,6 +27,7 @@ import org.openmrs.Allergies;
 import org.openmrs.Allergy;
 import org.openmrs.BaseOpenmrsMetadata;
 import org.openmrs.Concept;
+import org.openmrs.ConceptName;
 import org.openmrs.Condition;
 import org.openmrs.Encounter;
 import org.openmrs.Location;
@@ -1099,10 +1100,14 @@ public class PatientServiceImpl extends BaseOpenmrsService implements PatientSer
 					}
 
 					if (obsExit != null) {
+						// Resolve the concept name before mutating the managed obs so any global
+						// property lookup inside Concept.getName() cannot trigger a Hibernate
+						// auto-flush that ImmutableObsInterceptor would reject.
+						ConceptName causeName = cause.getName(); // ABKTODO: presume current locale?
 						// put the right concept and (maybe) text in this
 						// obs
 						obsExit.setValueCoded(cause);
-						obsExit.setValueCodedName(cause.getName()); // ABKTODO: presume current locale?
+						obsExit.setValueCodedName(causeName);
 						obsExit.setObsDatetime(exitDate);
 						Context.getObsService().saveObs(obsExit, "updated by PatientService.saveReasonForExit");
 					}
@@ -1229,33 +1234,41 @@ public class PatientServiceImpl extends BaseOpenmrsService implements PatientSer
 
 					if (currCause != null) {
 						log.debug("Current cause is not null, setting to value_coded");
-						obsDeath.setValueCoded(currCause);
-						obsDeath.setValueCodedName(currCause.getName()); // ABKTODO: presume current locale?
+
+						// Resolve values that may query the database before mutating the managed obs;
+						// otherwise a Hibernate auto-flush runs before saveObs and is rejected by
+						// ImmutableObsInterceptor.
+						ConceptName currCauseName = currCause.getName(); // ABKTODO: presume current locale?
 
 						Date dateDeath = patient.getDeathDate();
 						if (dateDeath == null) {
 							dateDeath = new Date();
 						}
-						obsDeath.setObsDatetime(dateDeath);
 
 						// check if this is an "other" concept - if so, then
 						// we need to add value_text
 						String otherConcept = Context.getAdministrationService().getGlobalProperty("concept.otherNonCoded");
 						Concept conceptOther = Context.getConceptService().getConcept(otherConcept);
+						String valueText;
 						if (conceptOther != null) {
 							if (conceptOther.equals(currCause)) {
 								// seems like this is an other concept -
 								// let's try to get the "other" field info
 								log.debug("Setting value_text as " + otherReason);
-								obsDeath.setValueText(otherReason);
+								valueText = otherReason;
 							} else {
 								log.debug("New concept is NOT the OTHER concept, so setting to blank");
-								obsDeath.setValueText("");
+								valueText = "";
 							}
 						} else {
 							log.debug("Don't seem to know about an OTHER concept, so deleting value_text");
-							obsDeath.setValueText("");
+							valueText = "";
 						}
+
+						obsDeath.setValueCoded(currCause);
+						obsDeath.setValueCodedName(currCauseName);
+						obsDeath.setObsDatetime(dateDeath);
+						obsDeath.setValueText(valueText);
 
 						Context.getObsService().saveObs(obsDeath, "updated by PatientService.saveCauseOfDeathObs");
 					} else {

@@ -69,6 +69,7 @@ import org.openmrs.person.PersonMergeLogData;
 import org.openmrs.serialization.SerializationException;
 import org.openmrs.test.TestUtil;
 import org.openmrs.test.jupiter.BaseContextSensitiveTest;
+import org.openmrs.util.LocaleUtility;
 import org.openmrs.util.OpenmrsConstants;
 import org.openmrs.util.OpenmrsUtil;
 import org.openmrs.util.PrivilegeConstants;
@@ -82,6 +83,7 @@ import static org.hamcrest.collection.IsIterableContainingInAnyOrder.containsInA
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -3785,6 +3787,227 @@ public class PatientServiceTest extends BaseContextSensitiveTest {
 			Context.removeProxyPrivilege(PrivilegeConstants.ADD_ALLERGIES);
 		}
 		assertNotNull(allergy.getAllergyId());
+	}
+
+	private void configureDeathGlobalProperties(String otherNonCoded) {
+		AdministrationService adminService = Context.getAdministrationService();
+		adminService.saveGlobalProperty(new GlobalProperty("concept.causeOfDeath", "21"));
+		adminService.saveGlobalProperty(new GlobalProperty("concept.reasonExitedCare", "4"));
+		adminService.saveGlobalProperty(new GlobalProperty("concept.patientDied", "22"));
+		if (otherNonCoded != null) {
+			adminService.saveGlobalProperty(new GlobalProperty("concept.otherNonCoded", otherNonCoded));
+		}
+	}
+
+	@Test
+	public void processDeath_shouldVersionExistingCauseOfDeathObsWhenDateChanges() {
+		configureDeathGlobalProperties(null);
+		ConceptService conceptService = Context.getConceptService();
+		ObsService obsService = Context.getObsService();
+
+		Patient patient = patientService.getPatient(7);
+		Concept causeOfDeathQuestion = conceptService.getConcept(21);
+		Concept cause = conceptService.getConcept(22);
+		Date originalDate = obsService.getObs(15).getObsDatetime();
+		Date newDeathDate = new GregorianCalendar(2008, Calendar.SEPTEMBER, 2).getTime();
+
+		patientService.processDeath(patient, newDeathDate, cause, null);
+		Context.flushSession();
+		Context.clearSession();
+
+		Obs originalObs = obsService.getObs(15);
+		assertTrue(originalObs.getVoided());
+		assertEquals(originalDate, originalObs.getObsDatetime());
+		assertEquals(cause, originalObs.getValueCoded());
+		assertEquals("updated by PatientService.saveCauseOfDeathObs", originalObs.getVoidReason());
+
+		List<Obs> activeObs = obsService.getObservationsByPersonAndConcept(patientService.getPatient(7),
+		    causeOfDeathQuestion);
+		assertEquals(1, activeObs.size());
+		Obs updatedObs = activeObs.get(0);
+		assertNotEquals(15, updatedObs.getObsId());
+		assertEquals(15, updatedObs.getPreviousVersion().getObsId());
+		assertEquals(newDeathDate, updatedObs.getObsDatetime());
+		assertEquals(cause, updatedObs.getValueCoded());
+		assertEquals(Obs.Status.AMENDED, updatedObs.getStatus());
+	}
+
+	@Test
+	public void processDeath_shouldVersionCauseOfDeathObsWhenCalledAgainWithChangedDateOrCause() {
+		configureDeathGlobalProperties(null);
+		ConceptService conceptService = Context.getConceptService();
+		ObsService obsService = Context.getObsService();
+
+		Patient patient = patientService.getPatient(6);
+		Concept causeOfDeathQuestion = conceptService.getConcept(21);
+		Concept reasonExitedCareQuestion = conceptService.getConcept(4);
+		Concept cause1 = conceptService.getConcept(22);
+		Concept cause2 = conceptService.getConcept(7);
+		Concept cause3 = conceptService.getConcept(8);
+		Date date1 = new GregorianCalendar(2008, Calendar.AUGUST, 15).getTime();
+		Date date2 = new GregorianCalendar(2008, Calendar.SEPTEMBER, 2).getTime();
+		Date date3 = new GregorianCalendar(2008, Calendar.OCTOBER, 5).getTime();
+
+		// First call creates the initial cause of death and exit from care observations
+		patientService.processDeath(patient, date1, cause1, null);
+		Context.flushSession();
+
+		List<Obs> causeObsList = obsService.getObservationsByPersonAndConcept(patient, causeOfDeathQuestion);
+		assertEquals(1, causeObsList.size());
+		Integer firstObsId = causeObsList.get(0).getObsId();
+
+		// Repeating with the same date and cause should leave the existing obs unvoided
+		patientService.processDeath(patient, date1, cause1, null);
+		Context.flushSession();
+		causeObsList = obsService.getObservationsByPersonAndConcept(patient, causeOfDeathQuestion);
+		assertEquals(1, causeObsList.size());
+		assertEquals(firstObsId, causeObsList.get(0).getObsId());
+
+		// Changing only the date should void v1 and save v2
+		patientService.processDeath(patient, date2, cause1, null);
+		Context.flushSession();
+		causeObsList = obsService.getObservationsByPersonAndConcept(patient, causeOfDeathQuestion);
+		assertEquals(1, causeObsList.size());
+		Obs secondObs = causeObsList.get(0);
+		assertNotEquals(firstObsId, secondObs.getObsId());
+		assertEquals(firstObsId, secondObs.getPreviousVersion().getObsId());
+		assertEquals(date2, secondObs.getObsDatetime());
+		assertEquals(cause1, secondObs.getValueCoded());
+		assertTrue(obsService.getObs(firstObsId).getVoided());
+
+		List<Obs> exitObsList = obsService.getObservationsByPersonAndConcept(patient, reasonExitedCareQuestion);
+		assertEquals(1, exitObsList.size());
+		assertEquals(date2, exitObsList.get(0).getObsDatetime());
+
+		// Changing only the cause should void v2 and save v3
+		Integer secondObsId = secondObs.getObsId();
+		patientService.processDeath(patient, date2, cause2, null);
+		Context.flushSession();
+		causeObsList = obsService.getObservationsByPersonAndConcept(patient, causeOfDeathQuestion);
+		assertEquals(1, causeObsList.size());
+		Obs thirdObs = causeObsList.get(0);
+		assertNotEquals(secondObsId, thirdObs.getObsId());
+		assertEquals(secondObsId, thirdObs.getPreviousVersion().getObsId());
+		assertEquals(date2, thirdObs.getObsDatetime());
+		assertEquals(cause2, thirdObs.getValueCoded());
+		assertTrue(obsService.getObs(secondObsId).getVoided());
+
+		// Changing both date and cause should void v3 and save v4
+		Integer thirdObsId = thirdObs.getObsId();
+		patientService.processDeath(patient, date3, cause3, null);
+		Context.flushSession();
+		causeObsList = obsService.getObservationsByPersonAndConcept(patient, causeOfDeathQuestion);
+		assertEquals(1, causeObsList.size());
+		Obs fourthObs = causeObsList.get(0);
+		assertNotEquals(thirdObsId, fourthObs.getObsId());
+		assertEquals(thirdObsId, fourthObs.getPreviousVersion().getObsId());
+		assertEquals(date3, fourthObs.getObsDatetime());
+		assertEquals(cause3, fourthObs.getValueCoded());
+		assertTrue(obsService.getObs(thirdObsId).getVoided());
+	}
+
+	@Test
+	public void processDeath_shouldVersionCauseOfDeathObsWhenOtherNonCodedIsLookedUpByName() {
+		configureDeathGlobalProperties("UNKNOWN");
+		ConceptService conceptService = Context.getConceptService();
+		ObsService obsService = Context.getObsService();
+
+		Patient patient = patientService.getPatient(6);
+		Concept causeOfDeathQuestion = conceptService.getConcept(21);
+		Concept otherConcept = conceptService.getConcept(22);
+		Concept codedCause = conceptService.getConcept(7);
+		Date date1 = new GregorianCalendar(2008, Calendar.AUGUST, 15).getTime();
+		Date date2 = new GregorianCalendar(2008, Calendar.SEPTEMBER, 2).getTime();
+
+		patientService.processDeath(patient, date1, otherConcept, "initial other reason");
+		Context.flushSession();
+
+		Obs firstObs = obsService.getObservationsByPersonAndConcept(patient, causeOfDeathQuestion).get(0);
+		Integer firstObsId = firstObs.getObsId();
+		assertEquals("initial other reason", firstObs.getValueText());
+
+		// Clear locale caches too, to verify Concept.getName() lookups do not trigger a premature flush
+		LocaleUtility.setDefaultLocaleCache(null);
+		LocaleUtility.setLocalesAllowedListCache(null);
+
+		patientService.processDeath(patient, date2, otherConcept, "updated other reason");
+		Context.flushSession();
+
+		Obs secondObs = obsService.getObservationsByPersonAndConcept(patient, causeOfDeathQuestion).get(0);
+		Integer secondObsId = secondObs.getObsId();
+		assertNotEquals(firstObsId, secondObsId);
+		assertEquals(firstObsId, secondObs.getPreviousVersion().getObsId());
+		assertEquals(date2, secondObs.getObsDatetime());
+		assertEquals("updated other reason", secondObs.getValueText());
+		assertTrue(obsService.getObs(firstObsId).getVoided());
+		assertEquals("initial other reason", obsService.getObs(firstObsId).getValueText());
+
+		patientService.processDeath(patient, date2, codedCause, null);
+		Context.flushSession();
+
+		Obs thirdObs = obsService.getObservationsByPersonAndConcept(patient, causeOfDeathQuestion).get(0);
+		assertNotEquals(secondObsId, thirdObs.getObsId());
+		assertEquals(secondObsId, thirdObs.getPreviousVersion().getObsId());
+		assertEquals(codedCause, thirdObs.getValueCoded());
+		assertEquals("", thirdObs.getValueText());
+		assertTrue(obsService.getObs(secondObsId).getVoided());
+	}
+
+	@Test
+	public void processDeath_shouldVersionExistingReasonForExitObsWhenLocaleCachesAreEmpty() {
+		AdministrationService adminService = Context.getAdministrationService();
+		adminService.saveGlobalProperty(new GlobalProperty("concept.reasonExitedCare", "4"));
+		adminService.saveGlobalProperty(new GlobalProperty("concept.patientDied", "22"));
+		ConceptService conceptService = Context.getConceptService();
+		ObsService obsService = Context.getObsService();
+
+		Patient patient = patientService.getPatient(6);
+		Concept reasonExitedCareQuestion = conceptService.getConcept(4);
+		Concept previousReason = conceptService.getConcept(5);
+		Concept patientDiedConcept = conceptService.getConcept(22);
+		Date date1 = new GregorianCalendar(2008, Calendar.AUGUST, 15).getTime();
+		Date date2 = new GregorianCalendar(2008, Calendar.SEPTEMBER, 2).getTime();
+
+		Obs existingExitObs = new Obs(patient, reasonExitedCareQuestion, date1,
+		        Context.getLocationService().getDefaultLocation());
+		existingExitObs.setValueCoded(previousReason);
+		obsService.saveObs(existingExitObs, null);
+		Context.flushSession();
+		Integer firstObsId = existingExitObs.getObsId();
+
+		// Reset both LocaleUtility and GlobalLocaleList caches so Concept.getName() queries
+		// global properties during saveReasonForExitObs
+		GlobalProperty allowedLocales = adminService
+		        .getGlobalPropertyObject(OpenmrsConstants.GLOBAL_PROPERTY_LOCALE_ALLOWED_LIST);
+		String originalAllowedLocales = allowedLocales != null ? allowedLocales.getPropertyValue() : null;
+		if (allowedLocales == null) {
+			allowedLocales = adminService
+			        .saveGlobalProperty(new GlobalProperty(OpenmrsConstants.GLOBAL_PROPERTY_LOCALE_ALLOWED_LIST, "en"));
+		}
+		adminService.purgeGlobalProperty(allowedLocales);
+		LocaleUtility.setDefaultLocaleCache(null);
+		LocaleUtility.setLocalesAllowedListCache(null);
+
+		try {
+			patientService.processDeath(patient, date2, patientDiedConcept, null);
+			Context.flushSession();
+
+			List<Obs> activeExitObs = obsService.getObservationsByPersonAndConcept(patient, reasonExitedCareQuestion);
+			assertEquals(1, activeExitObs.size());
+			Obs updatedObs = activeExitObs.get(0);
+			assertNotEquals(firstObsId, updatedObs.getObsId());
+			assertEquals(firstObsId, updatedObs.getPreviousVersion().getObsId());
+			assertEquals(date2, updatedObs.getObsDatetime());
+			assertEquals(patientDiedConcept, updatedObs.getValueCoded());
+			assertTrue(obsService.getObs(firstObsId).getVoided());
+		} finally {
+			if (originalAllowedLocales != null) {
+				adminService.saveGlobalProperty(
+				    new GlobalProperty(OpenmrsConstants.GLOBAL_PROPERTY_LOCALE_ALLOWED_LIST, originalAllowedLocales));
+			}
+			LocaleUtility.setDefaultLocaleCache(null);
+			LocaleUtility.setLocalesAllowedListCache(null);
+		}
 	}
 
 }
