@@ -69,6 +69,7 @@ import org.openmrs.person.PersonMergeLogData;
 import org.openmrs.serialization.SerializationException;
 import org.openmrs.test.TestUtil;
 import org.openmrs.test.jupiter.BaseContextSensitiveTest;
+import org.openmrs.util.LocaleUtility;
 import org.openmrs.util.OpenmrsConstants;
 import org.openmrs.util.OpenmrsUtil;
 import org.openmrs.util.PrivilegeConstants;
@@ -2035,6 +2036,61 @@ public class PatientServiceTest extends BaseContextSensitiveTest {
 		assertNotEquals(15, causeOfDeathObs.get(0).getObsId().intValue());
 		assertEquals(15, causeOfDeathObs.get(0).getPreviousVersion().getId().intValue());
 		assertEquals(newCause, causeOfDeathObs.get(0).getValueCoded());
+	}
+
+	/**
+	 * With concept.otherNonCoded configured as a concept name rather than an id, the lookup goes
+	 * through the concept name service; editing an "other" cause of death and then switching to a coded
+	 * cause must still save each change as a new version instead of failing on the immutable-obs guard.
+	 * TRUNK-6867
+	 *
+	 * @see PatientService#processDeath(Patient, Date, Concept, String)
+	 */
+	@Test
+	public void processDeath_shouldSaveOtherNonCodedChangesAsVersionsWhenLookedUpByName() throws Exception {
+		setupCauseOfDeathGlobalProperties();
+		// unlike the id "4" used by setupCauseOfDeathGlobalProperties, "UNKNOWN" is a concept name
+		adminService.saveGlobalProperty(new GlobalProperty("concept.otherNonCoded", "UNKNOWN"));
+
+		Patient patient = patientService.getPatient(6);
+		Concept causeOfDeathQuestion = Context.getConceptService().getConcept(21);
+		Concept otherConcept = Context.getConceptService().getConcept(22);
+		Concept codedCause = Context.getConceptService().getConcept(7);
+		Date date1 = TestUtil.createDateTime("2008-08-15");
+		Date date2 = TestUtil.createDateTime("2008-09-02");
+
+		patientService.processDeath(patient, date1, otherConcept, "initial other reason");
+		Context.flushSession();
+
+		Obs firstObs = Context.getObsService().getObservationsByPersonAndConcept(patient, causeOfDeathQuestion).get(0);
+		Integer firstObsId = firstObs.getObsId();
+		assertEquals("initial other reason", firstObs.getValueText());
+
+		// clear the locale caches too, so Concept.getName() queries the database during the next save
+		LocaleUtility.setDefaultLocaleCache(null);
+		LocaleUtility.setLocalesAllowedListCache(null);
+
+		patientService.processDeath(patient, date2, otherConcept, "updated other reason");
+		Context.flushSession();
+
+		Obs secondObs = Context.getObsService().getObservationsByPersonAndConcept(patient, causeOfDeathQuestion).get(0);
+		Integer secondObsId = secondObs.getObsId();
+		assertNotEquals(firstObsId, secondObsId);
+		assertEquals(firstObsId, secondObs.getPreviousVersion().getObsId());
+		assertEquals(date2, secondObs.getObsDatetime());
+		assertEquals("updated other reason", secondObs.getValueText());
+		assertTrue(Context.getObsService().getObs(firstObsId).isVoided());
+		assertEquals("initial other reason", Context.getObsService().getObs(firstObsId).getValueText());
+
+		patientService.processDeath(patient, date2, codedCause, null);
+		Context.flushSession();
+
+		Obs thirdObs = Context.getObsService().getObservationsByPersonAndConcept(patient, causeOfDeathQuestion).get(0);
+		assertNotEquals(secondObsId, thirdObs.getObsId());
+		assertEquals(secondObsId, thirdObs.getPreviousVersion().getObsId());
+		assertEquals(codedCause, thirdObs.getValueCoded());
+		assertEquals("", thirdObs.getValueText());
+		assertTrue(Context.getObsService().getObs(secondObsId).isVoided());
 	}
 
 	/**
